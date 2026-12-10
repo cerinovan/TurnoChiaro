@@ -39,7 +39,7 @@ jobs:
         if: steps.cfg.outputs.skip != 'true'
         run: |
           supabase link --project-ref "$PROJECT_REF" -p "$SUPABASE_DB_PASSWORD"
-          supabase db push -p "$SUPABASE_DB_PASSWORD"
+          supabase db push --yes -p "$SUPABASE_DB_PASSWORD"
       - name: Pubblica il servizio di pubblicazione
         if: steps.cfg.outputs.skip != 'true'
         run: |
