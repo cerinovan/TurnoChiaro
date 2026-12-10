@@ -1,0 +1,34 @@
+const test = require('node:test'), assert = require('node:assert');
+const E = require('../app/engine.js'), D = require('../app/demo.js'), I = require('../app/import-dicembre.js');
+
+function company() {
+  const c = D.build().companies ? D.build().companies[0] : D.build()[0];
+  c.employees = c.employees.slice(0, 2); c.employees[0].firstName = 'Katia'; c.employees[1].firstName = 'Vittoria';
+  return c;
+}
+
+test('importazione di dicembre: settimane complete senza problemi bloccanti, ore come sul foglio', () => {
+  const c = company(), kat = c.employees[0].id;
+  const r = I.apply(c, { storeId: c.stores[0].id, by: 'Test', fullDay: true, retireStores: [c.stores[1].id] });
+  assert.deepStrictEqual(r.created, ['Anna', 'Melissa']);
+  assert.strictEqual(c.employees.length, 4, 'Katia e Vittoria riusate');
+  for (const w of I.WEEKS.slice(1, 4)) {
+    const v = E.validate(E.resolveInput(c, w), c.plans[w].shifts).filter(i => i.level === 'bloccante');
+    assert.deepStrictEqual(v.map(i => i.msg), [], w);
+  }
+  const tot = (name) => { const e = c.employees.find(x => x.firstName === name); return I.WEEKS.flatMap(w => c.plans[w].shifts).filter(s => s.empId === e.id && s.date.startsWith('2026-12')).reduce((n, s) => n + s.end - s.start, 0) / 60; };
+  assert.deepStrictEqual([tot('Katia'), tot('Anna'), tot('Vittoria')], [149, 120, 144]);
+  assert.strictEqual(c.employees.find(e => e.id === kat).weeks['2026-12-21'].target, 29 * 60);
+  // 24/12: fasce del giorno 9–14 e 14–20 richieste, la 9–15 no; compresenza solo nei giorni del foglio.
+  const inp = E.resolveInput(c, '2026-12-21'), day = inp.stores[0].days['2026-12-24'];
+  assert.deepStrictEqual(day.reqs.map(q => E.fmtRange(q.start, q.end)).sort(), ['09:00–14:00', '13:00–19:00', '14:00–20:00']);
+  assert.strictEqual(inp.stores[0].days['2026-12-22'].overlap, false);
+  assert.strictEqual(inp.stores[0].days['2026-12-27'].overlap, true);
+  // L'ultima settimana si completa con «Genera» senza toccare i turni importati.
+  const w = '2026-12-28', g = E.generate(E.resolveInput(c, w), { locked: c.plans[w].shifts });
+  assert.deepStrictEqual(E.validate(E.resolveInput(c, w), g.shifts).filter(i => i.level === 'bloccante'), []);
+  // Rifarla non duplica nulla.
+  const n = [c.templates.length, c.stores.length, c.employees.length, c.authorizations.length];
+  I.apply(c, { storeId: c.stores[0].id, by: 'Test' });
+  assert.deepStrictEqual([c.templates.length, c.stores.length, c.employees.length, c.authorizations.length], n);
+});

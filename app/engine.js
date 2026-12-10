@@ -60,11 +60,12 @@
   // ---------- Risoluzione parametri (ereditarietà) ----------
   /** Orario di apertura di un negozio in una data: eccezione per data > orario negozio > predefinito aziendale. */
   function resolveOpening(company, store, date) {
+    // Un'eccezione per data può cambiare l'orario (ranges) oppure solo compresenza/fasce del giorno (ranges assente).
     const ex = (store.exceptions || {})[date];
-    if (ex) return { ranges: ex.ranges, source: 'eccezione', reason: ex.reason || '' };
-    const d = dow(date);
-    if (store.opening && store.opening[d] !== undefined && store.opening[d] !== null) return { ranges: store.opening[d], source: 'negozio' };
-    return { ranges: company.settings.opening[d] || [], source: 'azienda' };
+    if (ex && Array.isArray(ex.ranges)) return { ranges: ex.ranges, source: 'eccezione', reason: ex.reason || '' };
+    const d = dow(date), reason = ex ? ex.reason || '' : undefined;
+    if (store.opening && store.opening[d] !== undefined && store.opening[d] !== null) return { ranges: store.opening[d], source: 'negozio', reason };
+    return { ranges: company.settings.opening[d] || [], source: 'azienda', reason };
   }
   function storeTemplates(company, store) {
     return company.templates.filter(t => t.enabled && (!t.storeId || t.storeId === store.id) &&
@@ -76,6 +77,8 @@
     return pick((store.staffByDate || {})[date]) ?? pick((store.staffByDow || {})[d]) ?? store.staffPerSlot ?? company.settings.staffPerSlot;
   }
   function overlapRequired(store, date) {
+    const ex = (store.exceptions || {})[date];
+    if (ex && typeof ex.overlap === 'boolean') return ex.overlap;
     const byDate = (store.overlapDates || {})[date];
     if (byDate !== undefined) return !!byDate;
     return !!(store.overlapDays || {})[dow(date)];
@@ -104,6 +107,7 @@
   function resolveInput(company, weekKey) {
     const dates = weekDates(weekKey);
     const tpl = {}; company.templates.forEach(t => { tpl[t.id] = { ...t, duration: t.end - t.start }; });
+    const dayTpl = new Set();
     const stores = company.stores.filter(s => s.active !== false).map(store => {
       const enabled = storeTemplates(company, store);
       const days = {};
@@ -111,10 +115,14 @@
         const op = resolveOpening(company, store, date);
         const reqs = [], excluded = [], slots = [];
         const ovl = overlapRequired(store, date);
-        enabled.forEach(t => {
+        // Fasce richieste solo in quella data (eccezione con templateIds): sostituiscono quelle ordinarie del giorno.
+        const ex = (store.exceptions || {})[date], only = ex && Array.isArray(ex.templateIds) && ex.templateIds.length ? ex.templateIds : null;
+        const list = only ? company.templates.filter(t => t.enabled && only.includes(t.id)) : enabled;
+        if (only) list.forEach(t => dayTpl.add(t.id));
+        list.forEach(t => {
           const fits = within(op.ranges, t.start, t.end);
           if (fits) slots.push(t.id);
-          const wanted = t.type === 'standard' || (t.type === 'overlap' && ovl);
+          const wanted = only ? (t.type !== 'overlap' || ovl) : t.type === 'standard' || (t.type === 'overlap' && ovl);
           if (!wanted || !op.ranges.length) return;
           if (fits) reqs.push({ key: store.id + '|' + date + '|' + t.id, storeId: store.id, date, templateId: t.id, start: t.start, end: t.end, type: t.type, staff: staffFor(company, store, date, t.id) });
           else excluded.push({ templateId: t.id, start: t.start, end: t.end, type: t.type });
@@ -127,10 +135,11 @@
       const t = employeeTarget(company, emp, weekKey);
       const auth = authorizationFor(company, emp.id, weekKey);
       const base = (emp.profile && emp.profile.templateIds) || company.templates.filter(x => x.type !== 'custom').map(x => x.id);
-      const allowedTpl = new Set([...base, ...(auth ? auth.templateIds || [] : [])].filter(id => tpl[id] && tpl[id].enabled));
+      const dayOnly = emp.profile && emp.profile.templateIds ? [] : [...dayTpl];
+      const allowedTpl = new Set([...base, ...dayOnly, ...(auth ? auth.templateIds || [] : [])].filter(id => tpl[id] && tpl[id].enabled));
       const avail = {}; dates.forEach(d => { avail[d] = employeeAvailability(emp, weekKey, d).ranges; });
       return {
-        id: emp.id, name: emp.firstName + ' ' + emp.lastName, baseStoreId: emp.baseStoreId,
+        id: emp.id, name: (emp.firstName + ' ' + (emp.lastName || '')).trim(), baseStoreId: emp.baseStoreId,
         target: t.value, targetSource: t.source, targetAllowed: allowedTargets(company, emp).includes(t.value) || !!(auth && auth.targetMinutes === t.value),
         authorization: auth, allowedTemplateIds: allowedTpl,
         allowedStoreIds: emp.profile && emp.profile.storeIds && emp.profile.storeIds.length ? new Set(emp.profile.storeIds) : null,
