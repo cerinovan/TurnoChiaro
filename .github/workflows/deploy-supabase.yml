@@ -25,10 +25,16 @@ jobs:
             echo "::notice::Supabase non ancora configurato: nessun aggiornamento eseguito."
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: supabase/setup-cli@v1
+      - uses: actions/setup-node@v4
         if: steps.cfg.outputs.skip != 'true'
         with:
-          version: latest
+          node-version: 22
+      - name: Installa Supabase CLI (da npm, versione fissata)
+        if: steps.cfg.outputs.skip != 'true'
+        run: |
+          npm install --no-save --no-package-lock supabase@2.122.1
+          echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
+          node_modules/.bin/supabase --version
       - name: Applica le migrazioni del database
         if: steps.cfg.outputs.skip != 'true'
         run: |
