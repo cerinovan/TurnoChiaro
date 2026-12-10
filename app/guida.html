@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Guida a Turnochiaro</title>
+<meta name="claude:search" content="Guida per chi usa Turnochiaro, l'app per preparare i turni settimanali dei negozi. Spiega passo passo come installarla su iPhone, creare l'account, aggiungere negozi e persone, generare, correggere e pubblicare i turni. Pagina chiara a colonna singola con sezioni numerate, adatta al telefono, come un manuale d'uso.">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* VOICE everyday: un manuale gentile per chi usa l'app ogni settimana, frasi brevi, nessun termine tecnico
+   IDEA il foglietto d'istruzioni plastificato appeso accanto alla cassa
+   PICTURE una mini anteprima del tabellone con le tre caselle da riconoscere (turno, scoperto, extra)
+   COLOUR bianco, inchiostro quasi nero, campo menta come nell'app, rosso e giallo solo negli esempi
+   TYPE Space Grotesk per i titoli, Inter per il testo
+   LAYOUT colonna unica di lettura; indice in una riga scorrevole; su telefono tutto impilato */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b0b0d);--ink:light-dark(#0b0b10,#f2f2f4);--mute:light-dark(#5b5b66,#a4a4ae);--line:light-dark(#dcdce2,#2c2c33);--soft:light-dark(#f4f4f6,#16161a);--mint:light-dark(#b8f5d0,#1f5a3c);--mintink:light-dark(#0b3b23,#c9f7dc);--red:light-dark(#c1121f,#ff6b74);--redbg:light-dark(#fde8ea,#3a1216);--amber:light-dark(#8a5a00,#f3c36b);--amberbg:light-dark(#fff3d6,#33270f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;letter-spacing:-.02em;line-height:1.1;text-wrap:balance}
+h1{font-size:clamp(34px,6vw,48px);margin:0 0 12px}
+h2{font-size:26px;margin:0 0 12px}
+h3{font-size:19px;margin:22px 0 6px}
+.top{background:var(--mint);color:var(--mintink);padding:max(28px,env(safe-area-inset-top)) max(5vw,16px) 28px}
+.top p{max-width:60ch;margin:0 0 16px}
+.wrap{max-width:760px;margin:0 auto;padding:0 max(5vw,16px) 48px}
+.toc{display:flex;gap:8px;overflow-x:auto;padding:12px max(5vw,16px);border-bottom:1px solid var(--line);background:var(--bg)}
+@media(min-width:900px){.toc{position:sticky;top:0;z-index:2}}
+.toc a{flex:none;padding:8px 12px;border:1px solid var(--line);border-radius:99px;color:var(--ink);text-decoration:none;font-size:15px}
+.toc a:hover{background:var(--soft)}
+section{padding-top:36px;border-bottom:1px solid var(--line);padding-bottom:28px}
+section:last-child{border-bottom:0}
+ol,ul{padding-left:1.3em}
+li{margin:6px 0}
+.btn{display:inline-block;background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:10px;text-decoration:none;font-weight:600;min-height:44px}
+kbd,.ui{font:600 15px Inter,sans-serif;background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:1px 7px;white-space:nowrap}
+code{font:15px ui-monospace,Menlo,monospace;background:var(--soft);padding:1px 6px;border-radius:4px;white-space:nowrap}
+.tip{background:var(--soft);border-left:4px solid var(--mintink);padding:12px 14px;border-radius:0 8px 8px 0;margin:14px 0}
+.warn{border-left-color:var(--red)}
+.board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:16px 0}
+.cell{border:1px solid var(--line);border-radius:10px;padding:10px;display:grid;gap:6px;align-content:start}
+.cell small{color:var(--mute);font-size:13px}
+.chip{border:1px solid var(--ink);border-radius:6px;padding:6px 8px;font-size:14px;line-height:1.25;background:var(--bg)}
+.chip.extra{border-style:dashed;background:var(--amberbg)}
+.chip.extra b{display:block;font-size:12px;color:var(--amber)}
+.hole{border:2px dashed var(--red);color:var(--red);border-radius:6px;padding:6px 8px;font-size:14px;font-weight:600}
+.cap{font-size:14px;color:var(--mute)}
+table{border-collapse:collapse;width:100%;font-size:16px}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:14px;color:var(--mute)}
+dt{font-weight:600;margin-top:14px}
+dd{margin:2px 0 0}
+@media(max-width:600px){.board{grid-template-columns:minmax(0,1fr)}body{font-size:16px}}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Guida a Turnochiaro</h1>
+  <p>Turnochiaro prepara i turni della settimana: tu dici chi lavora, quando è disponibile e quante ore deve fare; l'app propone i turni, tu li correggi e poi li pubblichi.</p>
+  <a class="btn" href="https://turnochiaro.enrico-vanoni.workers.dev">Apri Turnochiaro</a>
+</header>
+<nav class="toc" aria-label="Indice">
+  <a href="#installa">Installare</a><a href="#account">Account</a><a href="#inizio">Primi passi</a><a href="#negozi">Negozi</a><a href="#persone">Persone</a><a href="#turni">Preparare i turni</a><a href="#pubblica">Pubblicare</a><a href="#colleghi">Colleghi</a><a href="#domande">Domande</a>
+</nav>
+<main class="wrap">
+
+<section id="installa">
+  <h2>Installare l'app sull'iPhone</h2>
+  <ol>
+    <li>Apri <strong>Safari</strong> e vai su <code>turnochiaro.enrico-vanoni.workers.dev</code>.</li>
+    <li>Tocca il pulsante <span class="ui">Condividi</span> (il quadrato con la freccia in su).</li>
+    <li>Scorri e scegli <span class="ui">Aggiungi alla schermata Home</span>, poi <span class="ui">Aggiungi</span>.</li>
+  </ol>
+  <p>Da adesso Turnochiaro ha la sua icona e si apre come un'app. Funziona anche dal computer, in qualsiasi browser, con lo stesso account.</p>
+</section>
+
+<section id="account">
+  <h2>Creare l'account e accedere</h2>
+  <ol>
+    <li>Apri l'app e tocca <span class="ui">Non ho un account</span>.</li>
+    <li>Scrivi la tua email e una password di almeno 8 caratteri, poi <span class="ui">Crea account</span>.</li>
+    <li>Ti arriva un'email di conferma: aprila e tocca il link.</li>
+    <li>Torna all'app e accedi con email e password.</li>
+  </ol>
+  <div class="tip">Password dimenticata? Nella schermata di accesso tocca <span class="ui">Password dimenticata</span>: ricevi un'email con il link per sceglierne una nuova. Se l'email non arriva, guarda anche nella posta indesiderata.</div>
+</section>
+
+<section id="inizio">
+  <h2>Primi passi: la tua azienda</h2>
+  <p>Al primo accesso l'app ti chiede il <strong>nome dell'azienda</strong>. Tu ne diventi l'<strong>amministratrice</strong>: puoi cambiare tutto.</p>
+  <p>L'azienda parte già con orari pronti, che puoi cambiare in qualsiasi momento in <span class="ui">Impostazioni azienda</span>:</p>
+  <table>
+    <tr><th>Cosa</th><th>Valore iniziale</th></tr>
+    <tr><td>Orario di apertura</td><td>09:00–21:00 tutti i giorni</td></tr>
+    <tr><td>Turni</td><td>Mattina 09:00–15:00 e Pomeriggio 15:00–21:00</td></tr>
+    <tr><td>Compresenza</td><td>13:00–19:00, solo nei giorni che scegli tu</td></tr>
+    <tr><td>Ore settimanali possibili</td><td>24, 30 o 36</td></tr>
+  </table>
+  <p>Poi servono due cose: almeno un <strong>negozio</strong> e almeno una <strong>persona</strong>.</p>
+  <div class="tip">Le modifiche si salvano da sole. In alto vedi <strong>«Salvato»</strong>; se compare un messaggio rosso, la modifica non è stata salvata e c'è scritto il perché.</div>
+</section>
+
+<section id="negozi">
+  <h2>Negozi</h2>
+  <h3>Aggiungere un negozio</h3>
+  <p>In <span class="ui">Negozi</span>, compila <em>Nuovo negozio</em> (nome, un codice breve come <code>CEN</code>, indirizzo) e tocca <span class="ui">Aggiungi</span>.</p>
+  <h3>Orari di apertura</h3>
+  <p>Per ogni giorno puoi scrivere:</p>
+  <ul>
+    <li><code>09:00–13:00</code> per un orario diverso;</li>
+    <li><code>09:00–13:00, 15:30–19:30</code> se c'è la pausa pranzo;</li>
+    <li><code>chiuso</code> se quel giorno il negozio è chiuso;</li>
+    <li>niente: vale l'orario dell'azienda (c'è scritto «azienda» sotto la casella).</li>
+  </ul>
+  <h3>Festivi e giorni particolari</h3>
+  <p>In <em>Eccezioni per data</em> scrivi la data come <code>2026-12-24</code>, l'orario (o <code>chiuso</code>) e il motivo, poi <span class="ui">Aggiungi eccezione</span>. Vale solo per quel giorno.</p>
+  <h3>Compresenza</h3>
+  <p>Spunta i giorni in cui vuoi una persona in più a metà giornata (13:00–19:00). Non viene mai aggiunta da sola: solo nei giorni spuntati.</p>
+  <p>Se un negozio non serve più, tocca <span class="ui">Disattiva</span>: i turni già pubblicati restano nello storico.</p>
+</section>
+
+<section id="persone">
+  <h2>Persone</h2>
+  <h3>Aggiungere una persona</h3>
+  <p>In <span class="ui">Persone</span>, compila <em>Nuova persona</em>: nome, cognome, negozio di riferimento e ore settimanali abituali. Il negozio di riferimento è solo un'indicazione: la persona può lavorare in qualsiasi negozio.</p>
+  <h3>Ore della settimana</h3>
+  <p>In <em>Target settimana</em> scegli 24, 30 o 36 ore. Vale solo per la settimana che stai guardando: le altre settimane non cambiano. L'app fa in modo che ognuno faccia <strong>esattamente</strong> quelle ore.</p>
+  <h3>Quando è disponibile</h3>
+  <ul>
+    <li><strong>Disponibilità ricorrente</strong>: vale per tutte le settimane. Esempio: il lunedì solo la mattina, scrivi <code>09:00–15:00</code>; il mercoledì mai, scrivi <code>no</code>. Vuoto = disponibile tutto il giorno.</li>
+    <li><strong>Questa settimana</strong>: per un'eccezione (una visita medica, un giorno di ferie). Vale solo per la settimana scelta.</li>
+  </ul>
+  <div class="tip">Una persona può fare un turno solo se è disponibile per <strong>tutto</strong> il turno: con <code>09:00–14:00</code> non può fare la Mattina 09:00–15:00.</div>
+  <h3>Limiti del contratto (facoltativi)</h3>
+  <p>Se serve, spunta un limite (ore massime, turni massimi, giorni massimi, durata massima di un turno) e scrivi il valore. Spuntato, l'app non lo supera mai; non spuntato, non conta.</p>
+</section>
+
+<section id="turni">
+  <h2>Preparare i turni della settimana</h2>
+  <ol>
+    <li>In <span class="ui">Pianificazione</span> scegli la settimana con le frecce <kbd>←</kbd> <kbd>→</kbd>.</li>
+    <li>Tocca <span class="ui">Genera proposta</span>: l'app riempie il tabellone.</li>
+    <li>Controlla il tabellone e correggi quello che vuoi.</li>
+  </ol>
+  <h3>Come si legge il tabellone</h3>
+  <p>Ogni riga è un turno di un negozio, ogni colonna un giorno. Sul telefono scorri il tabellone di lato.</p>
+  <div class="board" aria-label="Esempio delle caselle del tabellone">
+    <div class="cell"><small>Richiesto 1/1</small><div class="chip">Giulia Rossi</div><span class="cap">Turno coperto: tutto a posto.</span></div>
+    <div class="cell"><small>Richiesto 0/1</small><div class="hole">Scoperto: assegna</div><span class="cap">Manca qualcuno: tocca per scegliere chi.</span></div>
+    <div class="cell"><small>Richiesto 1/1</small><div class="chip">Marco Verdi</div><div class="chip extra">Anna Neri<b>EXTRA · oltre copertura</b></div><span class="cap">Turno in più, aggiunto perché Anna arrivi alle sue ore.</span></div>
+  </div>
+  <h3>Correggere</h3>
+  <ul>
+    <li><strong>Cambiare un turno</strong>: tocca il nome. Puoi cambiare persona, negozio, giorno e orario, poi <span class="ui">Salva</span>. Se qualcosa non va (la persona non è disponibile, ha già un turno a quell'ora…) te lo dice subito in rosso.</li>
+    <li><strong>Aggiungere un turno</strong>: tocca <span class="ui">+</span> nella casella.</li>
+    <li><strong>Togliere un turno</strong>: tocca il nome, poi <span class="ui">Rimuovi</span> e <span class="ui">Conferma rimozione</span>.</li>
+    <li><strong>Tenere fermo un turno</strong>: spunta <em>Blocca</em>. Se rigeneri la proposta, i turni bloccati restano dove sono.</li>
+  </ul>
+  <h3>Sotto il tabellone</h3>
+  <p><strong>Ore della settimana</strong> mostra per ogni persona le ore assegnate e quante ne mancano. <strong>Diagnostica</strong> elenca i problemi:</p>
+  <ul>
+    <li><strong>Bloccante</strong> (rosso): va risolto prima di pubblicare. C'è sempre scritto cosa fare.</li>
+    <li><strong>Avviso</strong> (giallo): da sapere, ma non impedisce di pubblicare (per esempio i turni extra).</li>
+  </ul>
+</section>
+
+<section id="pubblica">
+  <h2>Pubblicare</h2>
+  <p>Quando in alto c'è scritto <strong>«Nessuna violazione rigida rilevata»</strong> e l'etichetta dice <strong>«Pronto per pubblicazione»</strong>, tocca <span class="ui">Pubblica</span>. La settimana diventa ufficiale.</p>
+  <p>Un piano pubblicato non si cambia più. Se tocchi un turno dopo la pubblicazione, l'app apre una <strong>nuova bozza</strong> (versione 2, 3…): quando la pubblichi, sostituisce la precedente. In <span class="ui">Storico</span> trovi tutte le versioni e chi ha fatto cosa.</p>
+  <div class="tip warn">Se <span class="ui">Pubblica</span> è grigio, c'è almeno un problema bloccante: guarda la Diagnostica sotto il tabellone.</div>
+</section>
+
+<section id="colleghi">
+  <h2>Far usare l'app a un collega</h2>
+  <ol>
+    <li>Il collega apre l'app e si crea un account (come nel punto «Account»).</li>
+    <li>Tu vai in <span class="ui">Impostazioni azienda</span> → <em>Utenti</em>, scrivi la sua email, scegli il ruolo e tocca <span class="ui">Aggiungi utente</span>.</li>
+  </ol>
+  <table>
+    <tr><th>Ruolo</th><th>Cosa può fare</th></tr>
+    <tr><td>Pianificatore</td><td>Prepara, corregge e pubblica i turni; cambia ore settimanali, disponibilità e giorni di compresenza.</td></tr>
+    <tr><td>Amministratore</td><td>Tutto, in più: negozi, persone, orari, turni possibili, limiti e utenti.</td></tr>
+  </table>
+  <p>Con <span class="ui">+ Nuova azienda…</span> nel menu <em>Azienda</em> puoi gestire anche un'altra azienda: i dati restano separati.</p>
+</section>
+
+<section id="domande">
+  <h2>Domande frequenti</h2>
+  <dl>
+    <dt>Perché qualcuno ha un turno «EXTRA»?</dt>
+    <dd>Perché i turni normali non bastavano a fargli fare le sue ore. Se non va bene, abbassa le sue ore della settimana o togli il turno a mano.</dd>
+    <dt>Dice «mancano 6 ore e non ci sono turni compatibili».</dt>
+    <dd>La persona non ha abbastanza disponibilità per fare le sue ore. Allarga la disponibilità di quella settimana o scegli meno ore.</dd>
+    <dt>Posso dare 39 ore a qualcuno?</dt>
+    <dd>Con turni da 6 ore, 39 ore esatte non si possono fare. L'amministratore può autorizzarlo per una settimana da <span class="ui">Persone</span> → <span class="ui">Richiedi 39 ore…</span>, scegliendo un turno corto e scrivendo il motivo.</dd>
+    <dt>Ho perso le modifiche?</dt>
+    <dd>No, se in alto c'era scritto «Salvato». L'app salva anche quando la chiudi. Riaprila e controlla.</dd>
+    <dt>Senza internet funziona?</dt>
+    <dd>L'app si apre, ma per vedere e salvare i turni serve la connessione.</dd>
+    <dt>L'app non si collega o dice «Connessione non riuscita».</dt>
+    <dd>Riprova tra qualche minuto. Se il problema resta per più di un'ora, avvisa Enrico: con il piano gratuito il servizio si mette in pausa dopo una settimana senza utilizzo e va riattivato.</dd>
+  </dl>
+</section>
+</main>
+</body>
+</html>
