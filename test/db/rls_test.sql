@@ -30,7 +30,7 @@ insert into auth.users values
   ('00000000-0000-0000-0000-00000000000c', 'carol@example.com');
 
 create temp table ids (k text primary key, v uuid);
-grant all on ids to authenticated, service_role;
+grant all on ids to authenticated, service_role, anon;
 
 -- Alice crea l'azienda A, Carol l'azienda B.
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
@@ -122,10 +122,41 @@ reset role;
 select pg_temp.ok((select string_agg(version || ':' || status, ',' order by version) from schedules where company_id = (select v from ids where k = 'A')) = '1:sostituito,2:pubblicato', 'la nuova pubblicazione sostituisce la precedente');
 select pg_temp.ok((select count(*) from audit where action like '%pubblicata v2') = 1, 'pubblicazione registrata nel registro');
 
+-- Dipendente: Dave è collegato a Giulia. Legge solo i turni pubblicati tramite published_roster.
+insert into auth.users values ('00000000-0000-0000-0000-00000000000d', 'dave@example.com');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select pg_temp.fails(format('select add_member(%L, %L, %L)', (select v from ids where k = 'A'), 'dave@example.com', 'dipendente'), 'dipendente senza persona collegata');
+select pg_temp.fails(format('select add_member(%L, %L, %L, %L)', (select v from ids where k = 'A'), 'dave@example.com', 'dipendente', :'empb_id'), 'dipendente collegato a una persona di un''altra azienda');
+select add_member((select v from ids where k = 'A'), 'dave@example.com', 'dipendente', :'emp_id');
+select pg_temp.fails(format('select add_member(%L, %L, %L, %L)', (select v from ids where k = 'A'), 'bob@example.com', 'dipendente', :'emp_id'), 'due account per la stessa persona');
+select pg_temp.ok((select employee_id from company_members((select v from ids where k = 'A')) where email = 'dave@example.com') = :'emp_id', 'l''amministratore vede a chi è collegato il dipendente');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+select pg_temp.ok((select role from my_memberships()) = 'dipendente', 'il dipendente vede la sua azienda e il suo ruolo');
+select pg_temp.ok((select count(*) from companies) + (select count(*) from stores) + (select count(*) from employees) + (select count(*) from schedules)
+  + (select count(*) from shifts) + (select count(*) from memberships) + (select count(*) from audit) + (select count(*) from authorizations) = 0,
+  'il dipendente non legge direttamente nessuna tabella');
+select published_roster((select v from ids where k = 'A')) as r \gset
+select pg_temp.ok((:'r'::jsonb ->> 'me')::uuid = :'emp_id', 'published_roster indica la persona collegata');
+select pg_temp.ok(jsonb_array_length(:'r'::jsonb -> 'schedules') = 1 and (:'r'::jsonb #>> '{schedules,0,version}') = '2', 'il dipendente vede solo la versione pubblicata, non la bozza');
+select pg_temp.ok(not (:'r'::jsonb #> '{employees,0}') ? 'weeks' and not (:'r'::jsonb #> '{employees,0}') ? 'limits' and not (:'r'::jsonb #> '{employees,0}') ? 'availability', 'nessuna ora obiettivo, disponibilità o limite degli altri');
+select pg_temp.fails(format('select published_roster(%L)', (select v from ids where k = 'B')), 'il dipendente legge un''altra azienda');
+select pg_temp.fails(format('select save_draft(%L, gen_random_uuid(), %L, 9, null, %L)', (select v from ids where k = 'A'), '2026-12-28', '[]'), 'il dipendente crea una bozza');
+select pg_temp.fails(format('select add_member(%L, %L, %L)', (select v from ids where k = 'A'), 'carol@example.com', 'amministratore'), 'il dipendente aggiunge utenti');
+select pg_temp.ok((select count(*) from company_members((select v from ids where k = 'A'))) = 0, 'il dipendente non vede gli utenti');
+update stores set name = 'X';
+update employees set first_name = 'X';
+reset role;
+select pg_temp.ok((select name from stores where code = 'CEN') = 'Centro' and (select first_name from employees where id = :'emp_id') = 'Giulia', 'le modifiche del dipendente non toccano nulla');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.fails(format('select published_roster(%L)', (select v from ids where k = 'A')), 'un''altra azienda legge i turni pubblicati di A');
+reset role;
+
 -- Anonimo: nessun accesso.
 select set_config('request.jwt.claims', '{"role":"anon"}', false);
 set role anon;
 select pg_temp.fails('select * from companies', 'accesso anonimo');
+select pg_temp.fails(format('select published_roster(%L)', (select v from ids where k = 'A')), 'accesso anonimo ai turni pubblicati');
 reset role;
 
 \echo 'Tutti i test del database sono passati.'

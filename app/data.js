@@ -23,14 +23,16 @@
   const signOut = () => client.auth.signOut();
   const onAuth = fn => client.auth.onAuthStateChange((ev, session) => fn(ev, session));
 
+  /** Aziende dell'utente con il ruolo; per un dipendente anche la persona collegata. */
   async function memberships() {
-    const u = await user();
-    const rows = must(await client.from('memberships').select('role, active, company_id, companies(name, status)').eq('user_id', u.id).eq('active', true));
-    return rows.map(r => ({ companyId: r.company_id, role: r.role, name: r.companies.name, status: r.companies.status }));
+    const rows = must(await client.rpc('my_memberships'));
+    return rows.map(r => ({ companyId: r.company_id, role: r.role, name: r.name, status: r.status, employeeId: r.employee_id }));
   }
+  /** Solo i turni pubblicati (vista dei dipendenti e anteprima dell'amministratore). */
+  const loadRoster = cid => client.rpc('published_roster', { p_company: cid }).then(must).then(A.toRoster);
   const createCompany = (name, settings, templates) => client.rpc('create_company', { p_name: name, p_settings: settings, p_templates: templates }).then(must);
   const members = cid => client.rpc('company_members', { p_company: cid }).then(must);
-  const addMember = (cid, email, role) => client.rpc('add_member', { p_company: cid, p_email: email, p_role: role }).then(must);
+  const addMember = (cid, email, role, employeeId) => client.rpc('add_member', { p_company: cid, p_email: email, p_role: role, p_employee: employeeId || null }).then(must);
   const setMember = (cid, uid, patch) => client.from('memberships').update(patch).eq('company_id', cid).eq('user_id', uid).select().then(must);
 
   function snapshot(c) {
@@ -116,5 +118,5 @@
   }
 
   root.TurnoData = { init, user, signIn, signUp, signOut, resetPassword, updatePassword, onAuth, memberships, createCompany,
-    members, addMember, setMember, loadCompany, save, publish };
+    members, addMember, setMember, loadCompany, loadRoster, save, publish };
 })(typeof self !== 'undefined' ? self : this);

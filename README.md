@@ -37,6 +37,9 @@ L'interfaccia nasconde le azioni non permesse, ma le regole valgono nel database
   turni con persone, negozi o fasce di un'altra azienda.
 - **Ruoli per azienda**: l'amministratore gestisce negozi, persone, fasce, target ammessi, limiti, utenti ed eccezioni;
   il pianificatore gestisce turni, compresenze, target settimanali e disponibilità.
+- **Dipendenti**: un account con ruolo `dipendente` è collegato a una persona e non legge nessuna tabella. Vede solo i turni
+  pubblicati tramite `published_roster`, che espone delle persone solo il nome (niente ore obiettivo, disponibilità, limiti o note).
+  L'anteprima «Vedi come…» dell'amministratore usa la stessa funzione, quindi mostra esattamente ciò che il dipendente vedrebbe.
 - **Pubblicazione**: solo tramite il servizio `publish`, che ricarica i dati, li valida con lo stesso motore e
   pubblica solo se non ci sono conflitti rigidi. Le versioni pubblicate e i loro turni sono immutabili; una nuova
   pubblicazione segna la precedente come «sostituita» e salva una copia della configurazione usata.

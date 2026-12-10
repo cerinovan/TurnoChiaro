@@ -61,6 +61,25 @@
     };
   }
 
+  /** Turni pubblicati come li vede un dipendente (risposta di published_roster): solo lettura, niente dati personali degli altri. */
+  function toRoster(j) {
+    const c = j.company, plans = {};
+    (j.schedules || []).forEach(s => {
+      plans[s.week_start] = { status: 'pubblicato', version: s.version, publishedAt: fmtAt(s.published_at), versions: [],
+        shifts: (s.shifts || []).map((x, i) => ({ id: s.week_start + '-' + i, empId: x.employee_id, storeId: x.store_id, date: x.date,
+          templateId: x.template_id, start: x.start_min, end: x.end_min, kind: x.kind, locked: false })) };
+    });
+    return {
+      id: c.id, name: c.name, status: c.status, settings: c.settings || {}, readOnly: true, me: j.me || null,
+      templates: (j.templates || []).map(r => ({ id: r.id, storeId: r.store_id, name: r.name, start: r.start_min, end: r.end_min, type: r.type, enabled: r.enabled })),
+      stores: (j.stores || []).map(r => ({ id: r.id, code: r.code, name: r.name, address: '', active: r.active, opening: r.opening || {},
+        exceptions: r.exceptions || {}, overlapDays: r.overlap_days || {}, templateIds: r.template_ids, staffPerSlot: r.staff_per_slot })),
+      employees: (j.employees || []).map(r => ({ id: r.id, code: '', firstName: r.first_name, lastName: r.last_name || '', baseStoreId: r.base_store_id,
+        role: '', active: r.active, profile: {}, availability: {}, weeks: {}, limits: {} })),
+      authorizations: [], audit: [], plans
+    };
+  }
+
   // Righe scrivibili dal client (solo i campi che l'utente può impostare).
   const companyRow = c => ({ id: c.id, name: c.name, legal_name: c.legalName || '', code: c.code || '', timezone: c.timezone, settings: c.settings });
   const storeRow = (cid, s) => ({ id: s.id, company_id: cid, code: s.code, name: s.name, address: s.address || '', active: s.active !== false,
@@ -73,5 +92,5 @@
   const authorizationRow = (cid, a) => ({ id: a.id, company_id: cid, employee_id: a.empId, week_start: a.weekKey, exception_type: a.exceptionType || 'turno parziale',
     target_minutes: a.targetMinutes, template_ids: a.templateIds || [], reason: a.reason, approved_by_name: a.by || '', status: a.status || 'approvata' });
 
-  return { fetchCompany, toCompany, shiftFromRow, shiftToJson, companyRow, storeRow, employeeRow, templateRow, authorizationRow };
+  return { fetchCompany, toCompany, toRoster, shiftFromRow, shiftToJson, companyRow, storeRow, employeeRow, templateRow, authorizationRow };
 });

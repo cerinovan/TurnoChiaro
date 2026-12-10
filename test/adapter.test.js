@@ -47,3 +47,26 @@ test('bozza e versioni pubblicate: la bozza è il piano corrente, le pubblicate 
   assert.equal(p.version, 3);
   assert.deepEqual(p.versions.map(v => v.n + v.state), ['2pubblicato', '1sostituito']);
 });
+
+test('vista dei dipendenti: published_roster → solo turni pubblicati, nessun dato personale degli altri', () => {
+  const c = D.build().companies[0];
+  const week = '2026-12-14';
+  const shifts = E.generate(E.resolveInput(c, week)).shifts;
+  const r = A.toRoster({
+    company: { id: c.id, name: c.name, status: 'attiva', settings: c.settings },
+    me: 'e-ann',
+    stores: c.stores.map(s => { const x = A.storeRow(c.id, s); return { ...x }; }),
+    employees: c.employees.map(e => ({ id: e.id, first_name: e.firstName, last_name: e.lastName, active: true })),
+    templates: c.templates.map(t => A.templateRow(c.id, t)),
+    schedules: [{ week_start: week, version: 2, published_at: '2026-12-10T10:00:00Z', shifts: shifts.map(s => ({ employee_id: s.empId, store_id: s.storeId,
+      date: s.date, template_id: s.templateId, start_min: s.start, end_min: s.end, kind: s.kind })) }]
+  });
+  assert.equal(r.readOnly, true);
+  assert.equal(r.me, 'e-ann');
+  assert.equal(r.plans[week].status, 'pubblicato');
+  assert.equal(r.plans[week].shifts.length, shifts.length);
+  assert.ok(r.employees.every(e => !Object.keys(e.weeks).length && !Object.keys(e.limits).length));
+  // il motore legge orari e chiusure anche dalla vista ridotta
+  const inp = E.resolveInput(r, week);
+  assert.equal(inp.stores.length, c.stores.length);
+});
