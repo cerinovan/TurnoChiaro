@@ -505,7 +505,7 @@ function viewPlan() {
     <div class="card boardwrap"><div class="scroll"><table class="board">
       <thead><tr><th scope="col">Turno</th>${dates.map(d => `<th class="day${d === td ? ' today' : ''}" scope="col">${dlabel(d)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div></div>
     ${agenda}
-    <p class="note">Ogni persona ha il suo colore. Rosso tratteggiato: turno scoperto. Giallo: turno extra oltre la copertura. Tocca un nome per modificarlo, + per aggiungere.${dndOn() ? ' Per spostare un turno trascinalo su un\'altra casella; sul telefono tieni premuto il nome per mezzo secondo, poi trascinalo (anche su un altro giorno in alto).' : ' Trascinamento spento: lo riattivi con l\'interruttore «Trascina i turni».'}</p>
+    <p class="note">Ogni persona ha il suo colore. Rosso tratteggiato: turno scoperto. Giallo: turno extra oltre la copertura. Tocca un nome per modificarlo, + per aggiungere.${dndOn() ? ' Per spostare un turno trascinalo su un\'altra casella (se è già coperta, le due persone si scambiano); sul telefono tieni premuto il nome per mezzo secondo, poi trascinalo (anche su un altro giorno in alto).' : ' Trascinamento spento: lo riattivi con l\'interruttore «Trascina i turni».'}</p>
   </div></div>
   <div class="band" style="padding-top:0"><div class="page cols">
     <section class="card" aria-labelledby="t2"><h2 id="t2">Ore della settimana</h2>${meters}</section>
@@ -1031,15 +1031,26 @@ function moveShift(id, t) {
   if (!day.slots.includes(templateId)) return toast(`La fascia ${E.fmtRange(tp.start, tp.end)} è fuori dall'orario di ${s.name} ${longDate(date)}: turno non spostato.`, null, true);
   const p = editable(), before = p.shifts.map(x => ({ ...x })), x = p.shifts[idx];
   const req = day.reqs.find(r => r.templateId === templateId);
-  const taken = p.shifts.filter(o => o !== x && o.storeId === storeId && o.date === date && o.templateId === templateId && o.kind !== 'extra').length;
-  const kind = req && taken < req.staff ? (tp.type === 'overlap' ? 'overlap' : 'required') : 'extra';
+  const occ = p.shifts.filter(o => o !== x && o.storeId === storeId && o.date === date && o.templateId === templateId && o.kind !== 'extra');
+  const nm = id => (inp.employees.find(e => e.id === id) || {}).name || 'Turno';
+  const where = o => `${(inp.stores.find(z => z.id === o.storeId) || {}).name || ''}, ${longDate(o.date)}, ${E.fmtRange(o.start, o.end)}`;
+  // Regola: ogni copertura richiesta ha esattamente le persone previste. Se la casella di arrivo è già coperta e chi si
+  // sposta lascia scoperta la sua, le due persone si scambiano; altrimenti chi arriva su una casella piena diventa extra.
+  const y = req && occ.length >= req.staff && x.kind !== 'extra' ? occ.find(o => o.empId !== x.empId) : null;
+  let kind;
+  if (y) {
+    const from = { storeId: x.storeId, date: x.date, templateId: x.templateId, start: x.start, end: x.end, kind: x.kind };
+    kind = y.kind;
+    Object.assign(y, from, { locked: true });
+  } else kind = req && occ.length < req.staff ? (tp.type === 'overlap' ? 'overlap' : 'required') : 'extra';
   Object.assign(x, { storeId, date, templateId, start: tp.start, end: tp.end, kind, locked: true });
-  const name = (inp.employees.find(e => e.id === x.empId) || {}).name || 'Turno';
-  const bad = E.validate(input(), p.shifts).filter(i => i.level === 'bloccante' && (i.ref.shiftId === x.id || (i.ref.empId === x.empId && /sovrapposizione|limite|target-superato|indisponibile/.test(i.code))));
-  audit(`Settimana ${st.week}: spostato con trascinamento il turno di ${name} a ${s.name}, ${date} ${E.fmtRange(tp.start, tp.end)}`);
+  const name = nm(x.empId), who = new Set([x.empId, y && y.empId]), moved = new Set([x.id, y && y.id]);
+  const bad = E.validate(input(), p.shifts).filter(i => i.level === 'bloccante' && (moved.has(i.ref.shiftId) || (who.has(i.ref.empId) && /sovrapposizione|limite|target-superato|indisponibile/.test(i.code))));
+  audit(y ? `Settimana ${st.week}: scambio con trascinamento — ${name} a ${where(x)}, ${nm(y.empId)} a ${where(y)}`
+    : `Settimana ${st.week}: spostato con trascinamento il turno di ${name} a ${s.name}, ${date} ${E.fmtRange(tp.start, tp.end)}`);
   if (!t.dataset.drop) st.day = Number(t.dataset.day);
   render();
-  toast(`${name} → ${s.name}, ${longDate(date)}, ${E.fmtRange(tp.start, tp.end)}${kind === 'extra' ? ' (extra)' : ''}${bad.length ? '. Attenzione: ' + bad[0].msg : ''}`,
+  toast((y ? `Scambio: ${name} → ${where(x)}; ${nm(y.empId)} → ${where(y)}` : `${name} → ${where(x)}${kind === 'extra' ? ' (extra)' : ''}`) + (bad.length ? '. Attenzione: ' + bad[0].msg : ''),
     () => { p.shifts = before; audit(`Settimana ${st.week}: annullato lo spostamento del turno di ${name}`); render(); say('Spostamento annullato'); }, bad.length > 0);
 }
 // mouse (e penna): il trascinamento parte dopo qualche pixel di movimento
