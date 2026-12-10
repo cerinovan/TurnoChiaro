@@ -3,3 +3,4 @@ node_modules/
 supabase/functions/_shared/
 supabase/.temp/
 .env
+.wrangler/

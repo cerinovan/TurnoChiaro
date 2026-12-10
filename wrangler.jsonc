@@ -1,0 +1,10 @@
+// Configurazione per Cloudflare Workers (file statici): pubblica la cartella dist/ creata da scripts/build.mjs.
+// Build command: node scripts/build.mjs   ·   Deploy command: npx wrangler deploy
+{
+  "name": "turnochiaro",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  }
+}

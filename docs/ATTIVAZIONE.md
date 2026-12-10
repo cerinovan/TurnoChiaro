@@ -23,17 +23,18 @@ Nel repository, **Settings → Secrets and variables → Actions**:
 Poi **Actions → Aggiorna database e servizio di pubblicazione → Run workflow**. In un paio di minuti crea le tabelle,
 le regole di sicurezza e il servizio di pubblicazione. Da quel momento parte da solo a ogni modifica del database.
 
-## 3. Cloudflare Pages: l'app
-1. Vai su https://dash.cloudflare.com, crea un account e apri **Workers & Pages → Create → Pages → Connect to Git**.
+## 3. Cloudflare: l'app
+1. Vai su https://dash.cloudflare.com, crea un account e apri **Workers & Pages → Create** → **Import a repository**.
 2. Collega GitHub e scegli il repository `TurnoChiaro`.
-3. Impostazioni di build:
-   - Production branch: `main`
+3. Impostazioni:
+   - Project name: `turnochiaro`
    - Build command: `node scripts/build.mjs`
-   - Build output directory: `dist`
-   - Environment variables: `SUPABASE_ANON_KEY` = chiave anon/publishable (l'indirizzo `https://ededkogcwcqrjgxhchwk.supabase.co` è già impostato; `SUPABASE_URL` serve solo per usare un altro progetto).
-4. **Save and Deploy**. Otterrai un indirizzo tipo `https://turnochiaro.pages.dev`.
+   - Deploy command: `npx wrangler deploy` (usa `wrangler.jsonc`, che pubblica la cartella `dist/`)
+   - **Advanced settings → Build variables**: `SUPABASE_ANON_KEY` = chiave anon/publishable
+     (l'indirizzo `https://ededkogcwcqrjgxhchwk.supabase.co` è già impostato; `SUPABASE_URL` serve solo per un altro progetto).
+4. **Deploy**. Otterrai un indirizzo tipo `https://turnochiaro.<tuo-nome>.workers.dev`.
 
-(In alternativa a Cloudflare va bene Netlify con le stesse impostazioni.)
+(Funzionano anche Cloudflare Pages o Netlify: build `node scripts/build.mjs`, cartella `dist`, stessa variabile.)
 
 ## 4. Supabase: indirizzo dell'app per le email
 In Supabase, **Authentication → URL Configuration**:
