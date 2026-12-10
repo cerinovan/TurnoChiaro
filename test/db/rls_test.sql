@@ -152,6 +152,41 @@ select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
 select pg_temp.fails(format('select published_roster(%L)', (select v from ids where k = 'A')), 'un''altra azienda legge i turni pubblicati di A');
 reset role;
 
+-- Pubblicazione di un solo negozio: per ogni negozio vale la versione più recente che lo comprende.
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+insert into stores (company_id, code, name) select v, 'NOR', 'Nord' from ids where k = 'A' returning id \gset nord_
+select save_draft((select v from ids where k = 'A'), '10000000-0000-0000-0000-000000000031', '2026-12-21', 1, null, jsonb_build_array(
+  jsonb_build_object('id', gen_random_uuid(), 'empId', :'emp_id', 'storeId', :'store_id', 'date', '2026-12-21', 'templateId', :'tpl_id', 'start', 540, 'end', 900, 'kind', 'required'),
+  jsonb_build_object('id', gen_random_uuid(), 'empId', :'emp_id', 'storeId', :'nord_id', 'date', '2026-12-22', 'templateId', :'tpl_id', 'start', 540, 'end', 900, 'kind', 'required')));
+reset role;
+select pg_temp.as_service();
+select pg_temp.fails(format('select finalize_publish(%L, %L, %L, %L, %L, array[%L]::uuid[])', '10000000-0000-0000-0000-000000000031', '00000000-0000-0000-0000-00000000000a', 'a', '{}', '[]', :'storeb_id'), 'pubblicare un negozio di un''altra azienda');
+select finalize_publish('10000000-0000-0000-0000-000000000031', '00000000-0000-0000-0000-00000000000a', 'alice@example.com', '{}', '[]', array[:'store_id']::uuid[]);
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select save_draft((select v from ids where k = 'A'), '10000000-0000-0000-0000-000000000032', '2026-12-21', 2, null, jsonb_build_array(
+  jsonb_build_object('id', gen_random_uuid(), 'empId', :'emp_id', 'storeId', :'store_id', 'date', '2026-12-21', 'templateId', :'tpl_id', 'start', 900, 'end', 1260, 'kind', 'required'),
+  jsonb_build_object('id', gen_random_uuid(), 'empId', :'emp_id', 'storeId', :'nord_id', 'date', '2026-12-22', 'templateId', :'tpl_id', 'start', 600, 'end', 960, 'kind', 'required')));
+reset role;
+select pg_temp.as_service();
+select finalize_publish('10000000-0000-0000-0000-000000000032', '00000000-0000-0000-0000-00000000000a', 'alice@example.com', '{}', '[]', array[:'nord_id']::uuid[]);
+reset role;
+select pg_temp.ok((select string_agg(version || ':' || status, ',' order by version) from schedules where week_start = '2026-12-21') = '1:pubblicato,2:pubblicato', 'pubblicare Nord non ritira la versione di Centro');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+select published_roster((select v from ids where k = 'A')) as r2 \gset
+select pg_temp.ok((select string_agg((x ->> 'start_min') || '@' || (x ->> 'store_id' = :'store_id')::text, ',' order by x ->> 'date')
+  from jsonb_array_elements(:'r2'::jsonb -> 'schedules') w, jsonb_array_elements(w -> 'shifts') x where w ->> 'week_start' = '2026-12-21') = '540@true,600@false',
+  'il dipendente vede Centro dalla v1 e Nord dalla v2');
+reset role;
+select pg_temp.ok((select count(*) from audit where action like '%(solo Nord)') = 1, 'nel registro la pubblicazione di un solo negozio');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select save_draft((select v from ids where k = 'A'), '10000000-0000-0000-0000-000000000033', '2026-12-21', 3, null, '[]');
+reset role;
+select pg_temp.as_service();
+select finalize_publish('10000000-0000-0000-0000-000000000033', '00000000-0000-0000-0000-00000000000a', 'alice@example.com', '{}', '[]');
+reset role;
+select pg_temp.ok((select string_agg(version || ':' || status, ',' order by version) from schedules where week_start = '2026-12-21') = '1:sostituito,2:sostituito,3:pubblicato', 'pubblicare tutti i negozi ritira le versioni precedenti');
+
 -- Anonimo: nessun accesso.
 select set_config('request.jwt.claims', '{"role":"anon"}', false);
 set role anon;

@@ -32,3 +32,13 @@ test('importazione di dicembre: settimane complete senza problemi bloccanti, ore
   I.apply(c, { storeId: c.stores[0].id, by: 'Test' });
   assert.deepStrictEqual([c.templates.length, c.stores.length, c.employees.length, c.authorizations.length], n);
 });
+
+test('pubblicazione di un solo negozio: contano solo i controlli di quel negozio e di chi ci lavora', () => {
+  const c = company();
+  I.apply(c, { storeId: c.stores[0].id, by: 'Test', fullDay: true });
+  const w = '2026-12-14', inp = E.resolveInput(c, w), shifts = c.plans[w].shifts;
+  const all = E.validate(inp, shifts).filter(i => i.level === 'bloccante');
+  assert.ok(all.some(i => i.ref.storeId === c.stores[1].id), 'il negozio di prova scoperto blocca la settimana intera');
+  assert.deepStrictEqual(E.validate(inp, shifts, { storeIds: [c.stores[0].id] }).filter(i => i.level === 'bloccante'), []);
+  assert.ok(E.validate(inp, shifts, { storeIds: [c.stores[1].id] }).some(i => i.level === 'bloccante'));
+});

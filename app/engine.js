@@ -275,7 +275,26 @@
   function storeName(input, id) { const s = input.stores.find(x => x.id === id); return s ? s.name : id; }
   function dayLabel(date) { return GIORNI[dow(date)]; }
 
-  function validate(input, shifts) {
+  /**
+   * Controlli del piano. opts.storeIds limita i controlli ad alcuni negozi (pubblicazione di un solo negozio):
+   * contano le coperture di quei negozi, i turni in quei negozi e le persone che vi lavorano quella settimana
+   * (per loro valgono tutti i controlli personali: ore, sovrapposizioni anche in altri negozi, limiti).
+   */
+  function validate(input, shifts, opts) {
+    const all = validateAll(input, shifts);
+    const scope = opts && opts.storeIds && opts.storeIds.length ? new Set(opts.storeIds) : null;
+    if (!scope) return all;
+    const inScope = new Set(shifts.filter(s => scope.has(s.storeId)).map(s => s.id));
+    const people = new Set(shifts.filter(s => scope.has(s.storeId)).map(s => s.empId));
+    return all.filter(i => {
+      const r = i.ref || {};
+      if (r.shiftId) return inScope.has(r.shiftId) || (i.code === 'sovrapposizione' && people.has(r.empId));
+      if (r.storeId) return scope.has(r.storeId);
+      if (r.empId) return people.has(r.empId);
+      return true;
+    });
+  }
+  function validateAll(input, shifts) {
     const issues = [];
     const add = (level, code, msg, ref, action) => issues.push({ level, code, msg, ref: ref || {}, action: action || '' });
     const byEmp = {}; input.employees.forEach(e => { byEmp[e.id] = []; });

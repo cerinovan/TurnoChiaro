@@ -40,11 +40,15 @@
       const cur = list.find(s => s.status === 'bozza') || list.find(s => s.status === 'pubblicato') || list[0];
       plans[week] = {
         scheduleId: cur.id, version: cur.version, status: cur.status === 'bozza' ? 'bozza' : 'pubblicato',
-        algo: cur.algorithm || '', maxVersion: list[0].version,
+        algo: cur.algorithm || '', maxVersion: list[0].version, pubStores: cur.status !== 'bozza' ? cur.published_stores || null : null,
         shifts: rows.shifts.filter(x => x.schedule_id === cur.id).map(shiftFromRow),
         versions: list.filter(s => s.status !== 'bozza').map(s => ({ n: s.version, state: s.status, at: fmtAt(s.published_at), by: s.published_by_name || '',
-          shifts: rows.shifts.filter(x => x.schedule_id === s.id).length, summary: s.summary }))
+          shifts: rows.shifts.filter(x => x.schedule_id === s.id).length, summary: s.summary, stores: s.published_stores || null }))
       };
+      // Per ogni negozio, la versione pubblicata più recente che lo comprende.
+      const pub = list.filter(s => s.status !== 'bozza' && s.published_at).sort((a, b) => (a.published_at < b.published_at ? 1 : -1));
+      plans[week].pubByStore = {};
+      rows.stores.forEach(st => { const v = pub.find(s => !s.published_stores || s.published_stores.includes(st.id)); if (v) plans[week].pubByStore[st.id] = v.version; });
     });
     return {
       id: c.id, name: c.name, legalName: c.legal_name, code: c.code, timezone: c.timezone, status: c.status, settings: c.settings,

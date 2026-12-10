@@ -409,20 +409,27 @@ function doGenerate() {
   say('Proposta generata');
   render();
 }
-async function doPublish() {
-  const p = plan(), inp = input(), v = E.validate(inp, p.shifts);
+// Pubblica la settimana di tutti i negozi (scope vuoto) o di un solo negozio: contano solo i suoi controlli.
+async function doPublish(scope) {
+  const sc = scope ? [scope] : null;
+  let p = plan();
+  if (p.status === 'pubblicato') p = editable(); // per pubblicare un altro negozio serve una nuova versione
+  const inp = input(), v = E.validate(inp, p.shifts, { storeIds: sc });
   if (v.some(i => i.level === 'bloccante')) return;
+  const sname = sc ? (co().stores.find(x => x.id === scope) || {}).name : '';
   if (cloud) {
     st.pubError = null; setSync('Pubblicazione…');
-    try { await D.publish(co(), p); await openCompany(st.cid); say('Piano pubblicato'); setSync('Pubblicato'); }
+    try { await D.publish(co(), p, sc); await openCompany(st.cid); say(sc ? 'Pubblicato ' + sname : 'Piano pubblicato'); setSync('Pubblicato'); }
     catch (err) { st.pubError = err; setSync('Pubblicazione respinta', true); render(); }
     return;
   }
-  p.versions.forEach(x => { if (x.state === 'pubblicato') x.state = 'sostituito'; });
-  p.versions.unshift({ n: p.version, state: 'pubblicato', at: now(), by: data.user.name, shifts: p.shifts.length,
+  p.versions.forEach(x => { if (x.state === 'pubblicato' && (!sc || (x.stores && x.stores.every(id => sc.includes(id))))) x.state = 'sostituito'; });
+  p.versions.unshift({ n: p.version, state: 'pubblicato', at: now(), by: data.user.name, shifts: p.shifts.length, stores: sc,
     summary: E.summary(inp, p.shifts), snapshot: JSON.stringify({ templates: co().templates, settings: co().settings }) });
-  p.status = 'pubblicato'; p.pubShifts = p.shifts.map(x => ({ ...x })); p.pubVersion = p.version;
-  audit(`Settimana ${st.week}: pubblicata v${p.version}`);
+  p.status = 'pubblicato'; p.pubStores = sc; p.pubVersion = p.version;
+  p.pubByStore = p.pubByStore || {}; p.pubShiftsByStore = p.pubShiftsByStore || {};
+  co().stores.filter(x => !sc || sc.includes(x.id)).forEach(x => { p.pubByStore[x.id] = p.version; p.pubShiftsByStore[x.id] = p.shifts.filter(y => y.storeId === x.id).map(y => ({ ...y })); });
+  audit(`Settimana ${st.week}: pubblicata v${p.version}${sc ? ' (solo ' + sname + ')' : ''}`);
   say('Piano pubblicato');
   render();
 }
@@ -441,9 +448,23 @@ function viewPlan() {
       <div class="row"><button data-goto="stores" class="pri">Aggiungi un negozio</button><button data-goto="people">Aggiungi una persona</button></div>
       <p class="note">Orari e turni predefiniti (09:00–15:00, 15:00–21:00, compresenza 13:00–19:00) si cambiano in Impostazioni.</p></div></section>`;
   }
-  const c = co(), p = plan(), inp = input(), issues = E.validate(inp, p.shifts), sum = E.summary(inp, p.shifts);
+  const c = co(), p = plan(), inp = input(), sum = E.summary(inp, p.shifts);
+  // Con un negozio scelto in alto, i controlli e «Pubblica» riguardano solo quel negozio.
+  const actives = c.stores.filter(s => s.active !== false), scope = actives.some(s => s.id === st.store) ? st.store : '';
+  const sname = scope ? actives.find(s => s.id === scope).name : '';
+  const issues = E.validate(inp, p.shifts, { storeIds: scope ? [scope] : null });
   const block = issues.filter(i => i.level === 'bloccante'), warn = issues.filter(i => i.level === 'avviso');
-  const status = p.status === 'pubblicato' ? ['pub', 'Pubblicato · v' + p.version] : block.length ? ['bad', 'Bozza v' + p.version + ' · ' + block.length + (block.length === 1 ? ' problema' : ' problemi')] : ['ok', 'Pronto da pubblicare · v' + p.version];
+  const pubBy = p.pubByStore || {}, isPub = id => p.status === 'pubblicato' && (!p.pubStores || p.pubStores.includes(id));
+  const done = p.status === 'pubblicato' && (scope ? isPub(scope) : !p.pubStores);
+  const partial = !scope && p.status === 'pubblicato' && p.pubStores ? p.pubStores.map(id => (c.stores.find(x => x.id === id) || {}).name || '?').join(', ') : '';
+  const status = partial ? ['pub', 'Pubblicato solo ' + partial + ' · v' + p.version] : done ? ['pub', 'Pubblicato · v' + p.version + (scope ? ' · ' + sname : '')]
+    : block.length ? ['bad', 'Bozza v' + p.version + (scope ? ' · ' + sname : '') + ' · ' + block.length + (block.length === 1 ? ' problema' : ' problemi')]
+    : ['ok', 'Pronto da pubblicare' + (scope ? ' · ' + sname : '') + ' · v' + p.version];
+  const scopeShifts = p.shifts.filter(s => !scope || s.storeId === scope).length;
+  // Senza negozio scelto: se la settimana intera ha problemi, propone i negozi che si possono già pubblicare da soli.
+  const solo = !scope && block.length && actives.length > 1 ? actives.filter(s => !isPub(s.id) && p.shifts.some(x => x.storeId === s.id) &&
+    !E.validate(inp, p.shifts, { storeIds: [s.id] }).some(i => i.level === 'bloccante')) : [];
+  const pubNote = actives.length > 1 ? actives.filter(s => pubBy[s.id] && !isPub(s.id)).map(s => `${esc(s.name)}: pubblicato in v${pubBy[s.id]}`).join(' · ') : '';
   const reqTot = inp.stores.reduce((n, s) => n + Object.values(s.days).reduce((m, d) => m + d.reqs.reduce((k, r) => k + r.staff, 0), 0), 0);
   const covered = reqTot - issues.filter(i => i.code === 'copertura-mancante' || i.code === 'compresenza-scoperta').length;
   const extras = p.shifts.filter(s => s.kind === 'extra').length;
@@ -502,7 +523,10 @@ function viewPlan() {
       <span class="pill ${status[0]}" role="status">${status[1]}</span>
       <label class="switch"><input type="checkbox" id="dnd" role="switch"${dndOn() ? ' checked' : ''}><span class="knob" aria-hidden="true"></span>Trascina i turni</label>
     </div>
-    <div class="row"><button id="gen">Genera proposta</button><button id="pub" class="pri"${block.length || p.status === 'pubblicato' || !p.shifts.length ? ' disabled' : ''}>Pubblica</button></div>
+    <div class="row"><button id="gen">Genera proposta</button><button id="pub" class="pri"${block.length || done || !scopeShifts ? ' disabled' : ''}>${scope ? 'Pubblica ' + esc(sname) : 'Pubblica'}</button></div>
+    ${solo.length ? `<div class="row solo"><span class="note">La settimana intera ha problemi, ma puoi già pubblicare:</span>${solo.map(s => `<button data-pubstore="${esc(s.id)}" class="pri">Pubblica solo ${esc(s.name)}</button>`).join('')}</div>` : ''}
+    ${!scope && actives.length > 1 && block.length && !solo.length ? '<p class="note" style="margin:0">Per pubblicare un solo negozio, sceglilo nel menu dei negozi: contano solo i suoi controlli.</p>' : ''}
+    ${pubNote ? `<p class="note" style="margin:0">${pubNote}</p>` : ''}
   </div></div>
   ${c.status !== 'attiva' ? '<p class="band note">Azienda sospesa: sola lettura.</p>' : ''}
   <div class="band" style="padding-top:0"><div class="page">
@@ -590,7 +614,7 @@ async function loadMembers() {
 function viewHistory() {
   const c = co();
   const vers = Object.entries(c.plans).flatMap(([w, p]) => p.versions.map(v => ({ w, ...v })));
-  return `<section class="band"><div class="page"><div class="intro"><h1>Storico</h1></div><div class="cols"><div class="panel"><h2>Versioni pubblicate</h2>${vers.length ? `<table><thead><tr><th>Settimana</th><th>Versione</th><th>Stato</th><th>Pubblicata</th></tr></thead><tbody>${vers.map(v => `<tr><td>${v.w}</td><td>v${v.n} · ${v.shifts} turni</td><td>${v.state}</td><td>${esc(v.at)}<span class="inh">${esc(v.by)}</span></td></tr>`).join('')}</tbody></table>` : '<p class="note">Nessuna versione pubblicata.</p>'}</div>
+  return `<section class="band"><div class="page"><div class="intro"><h1>Storico</h1></div><div class="cols"><div class="panel"><h2>Versioni pubblicate</h2>${vers.length ? `<table><thead><tr><th>Settimana</th><th>Versione</th><th>Stato</th><th>Pubblicata</th></tr></thead><tbody>${vers.map(v => `<tr><td>${v.w}</td><td>v${v.n} · ${v.shifts} turni${v.stores ? ' · solo ' + esc(v.stores.map(id => (c.stores.find(s => s.id === id) || {}).name || '?').join(', ')) : ''}</td><td>${v.state}</td><td>${esc(v.at)}<span class="inh">${esc(v.by)}</span></td></tr>`).join('')}</tbody></table>` : '<p class="note">Nessuna versione pubblicata.</p>'}</div>
   <div class="panel"><h2>Registro attività</h2><ul class="issues">${c.audit.map(a => `<li><b>${esc(a.at)}</b> ${esc(a.action)}<span class="act">${esc(a.by)} · azienda ${esc(c.code)}</span></li>`).join('') || '<li>Vuoto.</li>'}</ul>
   <h2 style="margin-top:18px">Eccezioni autorizzate</h2><ul class="issues">${c.authorizations.map(a => `<li><b>${esc(a.weekKey)}</b> ${esc(a.empName)}: ${E.hours(a.targetMinutes)} — «${esc(a.reason)}»<span class="act">${esc(a.by)}, ${esc(a.at)}; fasce: ${esc(a.templateIds.map(id => (c.templates.find(t => t.id === id) || {}).name).join(', '))}</span></li>`).join('') || '<li>Nessuna.</li>'}</ul></div></div></div></section>`;
 }
@@ -713,8 +737,8 @@ const STAFF_VIEWS = ['mine', 'month'], TEAM_VIEWS = ['plan', 'month', 'people', 
 function demoRoster(c) {
   const plans = {};
   Object.entries(c.plans).forEach(([w, p]) => {
-    const sh = p.status === 'pubblicato' ? p.shifts : p.pubShifts;
-    if (sh && sh.length) plans[w] = { status: 'pubblicato', version: p.status === 'pubblicato' ? p.version : p.pubVersion, shifts: sh.map(x => ({ ...x })), versions: [] };
+    const sh = Object.values(p.pubShiftsByStore || {}).flat();
+    if (sh.length) plans[w] = { status: 'pubblicato', version: p.pubVersion, shifts: sh.map(x => ({ ...x })), versions: [] };
   });
   return { ...c, readOnly: true, plans, authorizations: [], audit: [],
     employees: c.employees.map(e => ({ ...e, weeks: {}, limits: {}, availability: {}, profile: {} })) };
@@ -973,7 +997,8 @@ $('#main').addEventListener('click', e => {
   if (b.id === 'print') return print();
   if (d.preview) return startPreview(d.preview).catch(err => setSync(err.message, true));
   if (b.id === 'gen') return doGenerate();
-  if (b.id === 'pub') return doPublish();
+  if (b.id === 'pub') return doPublish(st.store && co().stores.some(s => s.id === st.store && s.active !== false) ? st.store : '');
+  if (d.pubstore) return doPublish(d.pubstore);
   if (b.id === 'prev' || b.id === 'next') { st.week = E.addDays(st.week, b.id === 'prev' ? -7 : 7); st.day = null; return render(); }
   if (d.day !== undefined) { st.day = Number(d.day); return render(); }
   if (d.edit) { const sh = plan().shifts.find(s => s.id === d.edit); return openShift(sh, false); }
