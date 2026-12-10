@@ -9,4 +9,5 @@ writeFileSync(new URL('config.js', out), `window.TurnoConfig = ${JSON.stringify(
 const version = (process.env.CF_PAGES_COMMIT_SHA || process.env.COMMIT_REF || process.env.GITHUB_SHA || String(Date.now())).slice(0, 12);
 const sw = new URL('sw.js', out);
 writeFileSync(sw, readFileSync(sw, 'utf8').replace('__VERSION__', version));
+if (!cfg.supabaseAnonKey) console.warn('ATTENZIONE: SUPABASE_ANON_KEY non impostata come variabile di build: l\'app sarà in modalità dimostrativa.');
 console.log(`dist/ pronta (versione ${version}, ${cfg.supabaseUrl ? 'collegata a ' + cfg.supabaseUrl : 'modalità dimostrativa'})`);
