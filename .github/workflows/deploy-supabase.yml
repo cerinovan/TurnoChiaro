@@ -2,7 +2,7 @@ name: Aggiorna database e servizio di pubblicazione
 # Richiede (Settings → Secrets and variables → Actions):
 #   secret   SUPABASE_ACCESS_TOKEN  token personale da supabase.com/dashboard/account/tokens
 #   secret   SUPABASE_DB_PASSWORD   password del database scelta alla creazione del progetto
-#   variable SUPABASE_PROJECT_REF   identificativo del progetto (nell'indirizzo del pannello Supabase)
+#   variable SUPABASE_PROJECT_REF   facoltativa: sostituisce l'identificativo del progetto scritto qui sotto
 # Senza questi valori il job termina senza fare nulla.
 on:
   push:
@@ -15,7 +15,7 @@ jobs:
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-      PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+      PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF || 'ededkogcwcqrjgxhchwk' }}
     steps:
       - uses: actions/checkout@v4
       - name: Verifica configurazione

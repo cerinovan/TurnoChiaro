@@ -18,8 +18,7 @@ Nel repository, **Settings → Secrets and variables → Actions**:
 - scheda *Secrets* → **New repository secret**:
   - `SUPABASE_ACCESS_TOKEN` = il token del passo 1.3;
   - `SUPABASE_DB_PASSWORD` = la password del database;
-- scheda *Variables* → **New repository variable**:
-  - `SUPABASE_PROJECT_REF` = l'identificativo del progetto.
+- l'identificativo del progetto (`ededkogcwcqrjgxhchwk`) è già scritto nella configurazione: non serve altro.
 
 Poi **Actions → Aggiorna database e servizio di pubblicazione → Run workflow**. In un paio di minuti crea le tabelle,
 le regole di sicurezza e il servizio di pubblicazione. Da quel momento parte da solo a ogni modifica del database.
@@ -31,7 +30,7 @@ le regole di sicurezza e il servizio di pubblicazione. Da quel momento parte da 
    - Production branch: `main`
    - Build command: `node scripts/build.mjs`
    - Build output directory: `dist`
-   - Environment variables: `SUPABASE_URL` = Project URL, `SUPABASE_ANON_KEY` = chiave anon/publishable.
+   - Environment variables: `SUPABASE_ANON_KEY` = chiave anon/publishable (l'indirizzo `https://ededkogcwcqrjgxhchwk.supabase.co` è già impostato; `SUPABASE_URL` serve solo per usare un altro progetto).
 4. **Save and Deploy**. Otterrai un indirizzo tipo `https://turnochiaro.pages.dev`.
 
 (In alternativa a Cloudflare va bene Netlify con le stesse impostazioni.)
