@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Turnochiaro</title>
+<meta name="claude:search" content="Prototipo di pianificazione turni settimanali per più negozi e più aziende. Si genera una proposta di turni, la si corregge a mano e la si pubblica solo senza conflitti; orari, fasce e target sono configurabili. Tabellone settimanale in bianco e nero con un campo verde menta, simile a un planner di turni o a un rota.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* VOICE work: tabellone operativo per chi pianifica, denso e ordinato
+   IDEA il foglio turni appeso in negozio: righe negozio×fascia, colonne giorno, nomi scritti nelle caselle
+   PICTURE il tabellone settimanale stesso, con caselle scoperte tratteggiate e extra marcati
+   COLOUR bianco/nero, campo menta #b8f5d0 per lo stato e il riepilogo ore, rosso solo per i bloccanti
+   TYPE Space Grotesk 700 per titoli e cifre, Inter per il testo
+   LAYOUT intestazione con azienda e navigazione; tabellone a tutta larghezza; sotto, ore e diagnostica in due colonne; su telefono impilati */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b0b0d);--ink:light-dark(#0b0b10,#f2f2f4);--mute:light-dark(#5b5b66,#a4a4ae);--line:light-dark(#dcdce2,#2c2c33);--soft:light-dark(#f4f4f6,#16161a);--mint:light-dark(#b8f5d0,#1f5a3c);--mintink:light-dark(#0b3b23,#c9f7dc);--red:light-dark(#c1121f,#ff6b74);--redbg:light-dark(#fde8ea,#3a1216);--amber:light-dark(#8a5a00,#f3c36b);--amberbg:light-dark(#fff3d6,#33270f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.num{font-family:"Space Grotesk",Inter,sans-serif;letter-spacing:-.02em}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0}
+h2{font-size:22px;margin:0 0 12px}
+h3{font-size:17px;margin:0 0 8px}
+.band{padding:20px max(4vw,16px)}
+header.band{border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;padding-block:14px}
+.brand{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.brand b{font:700 22px "Space Grotesk",sans-serif}
+.demo{font-size:13px;color:var(--mute)}
+nav{display:flex;flex-wrap:wrap;gap:4px}
+nav button{background:none;border:0;border-bottom:3px solid transparent;border-radius:0;padding:10px 12px;min-height:44px}
+nav button[aria-current=page]{border-bottom-color:var(--ink);font-weight:600}
+button,select,input{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);cursor:pointer}
+button:hover{background:var(--soft)}
+button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.pri:hover{opacity:.88}
+button:disabled{opacity:.45;cursor:not-allowed}
+select,input[type=text],input[type=time],input[type=number]{min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--ink)}
+:focus-visible{outline:3px solid #2b6cff;outline-offset:2px}
+label{display:inline-flex;gap:8px;align-items:center}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.scroll{overflow-x:auto}
+.hero{background:var(--mint);color:var(--mintink);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px 32px;align-items:end}
+.hero p{margin:6px 0 0;max-width:62ch}
+.stat{display:flex;gap:28px;flex-wrap:wrap}
+.stat div{display:grid}
+.stat .num{font-size:34px;font-weight:700;line-height:1}
+.stat span{font-size:13px}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding-block:14px}
+.pill{display:inline-block;padding:3px 10px;border-radius:99px;font-size:13px;font-weight:600;border:1px solid currentColor;white-space:nowrap}
+.pill.bad{color:var(--red)}.pill.ok{color:var(--mintink);background:var(--mint);border-color:transparent}.pill.pub{background:var(--ink);color:var(--bg);border-color:transparent}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;font-weight:600;color:var(--mute)}
+.board{min-width:900px}
+.board th.day{text-align:center}
+.board td{border-left:1px solid var(--line);padding:6px;height:72px;width:12.5%}
+.board th.slot{width:150px;color:var(--ink);font-size:14px}
+.board th.slot small{display:block;color:var(--mute);font-weight:400}
+.board tr.store th{font:700 18px "Space Grotesk",sans-serif;color:var(--ink);padding-top:18px;border-bottom:2px solid var(--ink)}
+.cell{display:grid;gap:4px;align-content:start}
+.req{font-size:12px;color:var(--mute)}
+.chip{display:block;width:100%;text-align:left;font-size:14px;line-height:1.25;padding:6px 8px;min-height:36px;border-radius:6px;border:1px solid var(--ink);background:var(--bg)}
+.chip.extra{border-style:dashed;background:var(--amberbg)}
+.chip small{display:block;font-size:12px;color:var(--mute)}
+.chip.extra small{color:var(--amber);font-weight:600}
+.chip.bad{border-color:var(--red);background:var(--redbg)}
+.hole{display:block;width:100%;font-size:13px;min-height:36px;border:2px dashed var(--red);color:var(--red);background:none;border-radius:6px;font-weight:600}
+.add{font-size:16px;min-height:30px;padding:0 8px;border:1px dashed var(--line);color:var(--mute);background:none}
+.closed{color:var(--mute);font-size:13px;background:repeating-linear-gradient(135deg,transparent 0 6px,var(--soft) 6px 12px)}
+.cols{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:32px}
+.meter{display:grid;grid-template-columns:9em minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.bar{height:12px;background:var(--soft);border-radius:6px;overflow:hidden;position:relative}
+.bar i{position:absolute;inset:0 auto 0 0;background:var(--ink)}
+.bar i.x{background:var(--amber)}
+.meter .v{font-size:14px;white-space:nowrap;text-align:right}
+.issues{list-style:none;margin:0;padding:0}
+.issues li{padding:10px 12px;border-left:4px solid var(--line);margin-bottom:8px;background:var(--soft);border-radius:0 6px 6px 0}
+.issues li.bloccante{border-color:var(--red)}
+.issues li.avviso{border-color:var(--amber)}
+.issues b{font-size:13px}
+.issues .act{display:block;font-size:14px;color:var(--mute)}
+.note{font-size:14px;color:var(--mute)}
+.panel{border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.inh{font-size:12px;color:var(--mute);display:block}
+.ovr{font-size:12px;color:var(--mintink);background:var(--mint);padding:0 6px;border-radius:4px}
+.grid7{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
+.grid7 input{width:100%;font-size:14px}
+.grid7 label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+dialog{border:1px solid var(--line);border-radius:12px;padding:0;width:min(520px,94vw);background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:rgb(0 0 0 / .45)}
+dialog form{padding:20px;display:grid;gap:12px}
+dialog label{display:grid;gap:4px;font-size:14px}
+.warn{color:var(--red);font-size:14px;margin:0;padding-left:18px}
+.lock{font-size:12px}
+@media(prefers-reduced-motion:no-preference){.chip,.hole{transition:transform .12s}.chip:hover{transform:translateY(-1px)}}
+@media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}.hero{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.grid7{grid-template-columns:repeat(2,minmax(0,1fr))}.meter{grid-template-columns:7em minmax(0,1fr) auto}.stat .num{font-size:28px}}
+</style>
+</head>
+<body>
+<header class="band">
+  <div class="brand"><b>Turnochiaro</b><span class="demo">Prototipo: dati demo di sessione, nessuna persistenza né autenticazione reale; i permessi qui non sono sicurezza.</span></div>
+  <div class="row">
+    <label for="company">Azienda</label>
+    <select id="company"></select>
+    <span id="role" class="pill"></span>
+  </div>
+  <nav id="nav" aria-label="Sezioni">
+    <button data-v="plan">Pianificazione</button><button data-v="people">Persone</button><button data-v="stores">Negozi</button><button data-v="settings">Impostazioni azienda</button><button data-v="history">Storico</button>
+  </nav>
+</header>
+<main id="main"></main>
+<div id="live" class="note" aria-live="polite" style="position:absolute;left:-9999px"></div>
+<dialog id="dlg" aria-labelledby="dlgT"><form id="dlgF" method="dialog"></form></dialog>
+<script src="engine.js"></script>
+<script src="demo.js"></script>
+<script>
+{
+const E = window.TurnoEngine, data = window.TurnoDemo.build();
+const st = { cid: 'az-a', view: 'plan', week: '2026-12-14', store: '' };
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const co = () => data.companies.find(c => c.id === st.cid);
+const role = () => data.user.memberships[st.cid];
+const isAdmin = () => role() === 'amministratore';
+const now = () => { const d = new Date(); return d.toLocaleDateString('it-IT') + ' ' + d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }); };
+const audit = (action) => co().audit.unshift({ at: now(), by: data.user.name + ' (' + role() + ')', action });
+const say = t => { $('#live').textContent = t; };
+const dlabel = d => E.GIORNI[E.dow(d)].slice(0, 3) + ' ' + Number(d.slice(8)) ;
+const longDate = d => new Date(d + 'T12:00:00').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
+const rangesTxt = r => !r ? '' : r.length ? r.map(x => E.fmtRange(x[0], x[1])).join(', ') : 'chiuso';
+function parseRanges(txt) {
+  const t = txt.trim().toLowerCase();
+  if (!t) return null;
+  if (t === 'chiuso' || t === 'no') return [];
+  return t.split(',').map(p => { const [a, b] = p.split(/[–-]/).map(x => E.toMin(x.trim())); if (b <= a) throw new Error('Intervallo non valido: ' + p); return [a, b]; });
+}
+let uid = 1;
+
+// ---------- Piano ----------
+function plan() {
+  const c = co();
+  if (!c.plans[st.week]) c.plans[st.week] = { status: 'bozza', version: 1, shifts: [], versions: [] };
+  return c.plans[st.week];
+}
+function editable() { const p = plan(); if (p.status === 'pubblicato') { p.versions.forEach(v => { if (v.n === p.version) v.state = 'pubblicato'; }); p.version++; p.status = 'bozza'; p.shifts = p.shifts.map(s => ({ ...s })); audit(`Settimana ${st.week}: aperta bozza v${p.version} da piano pubblicato`); } return p; }
+const input = () => E.resolveInput(co(), st.week);
+function doGenerate() {
+  const p = editable(), inp = input();
+  const g = E.generate(inp, { locked: p.shifts.filter(s => s.locked) });
+  p.shifts = g.shifts.map(s => ({ ...s, id: 's' + (uid++) }));
+  p.algo = g.algorithm + ' ' + g.algorithmVersion;
+  audit(`Settimana ${st.week}: proposta generata (${p.shifts.length} turni, ${g.nodes} nodi esplorati${g.exhausted ? ', ricerca interrotta per limite' : ''})`);
+  say('Proposta generata');
+  render();
+}
+function doPublish() {
+  const p = plan(), inp = input(), v = E.validate(inp, p.shifts);
+  if (v.some(i => i.level === 'bloccante')) return;
+  p.versions.forEach(x => { if (x.state === 'pubblicato') x.state = 'sostituito'; });
+  p.versions.unshift({ n: p.version, state: 'pubblicato', at: now(), by: data.user.name, shifts: p.shifts.length,
+    summary: E.summary(inp, p.shifts), snapshot: JSON.stringify({ templates: co().templates, settings: co().settings }) });
+  p.status = 'pubblicato';
+  audit(`Settimana ${st.week}: pubblicata v${p.version}`);
+  say('Piano pubblicato');
+  render();
+}
+
+// ---------- Viste ----------
+function viewPlan() {
+  const c = co(), p = plan(), inp = input(), issues = E.validate(inp, p.shifts), sum = E.summary(inp, p.shifts);
+  const block = issues.filter(i => i.level === 'bloccante'), warn = issues.filter(i => i.level === 'avviso');
+  const status = p.status === 'pubblicato' ? ['pub', 'Pubblicato v' + p.version] : block.length ? ['bad', 'Bozza v' + p.version + ' · ' + block.length + ' bloccanti'] : ['ok', 'Pronto per pubblicazione v' + p.version];
+  const reqTot = inp.stores.reduce((n, s) => n + Object.values(s.days).reduce((m, d) => m + d.reqs.reduce((k, r) => k + r.staff, 0), 0), 0);
+  const covered = reqTot - issues.filter(i => i.code === 'copertura-mancante' || i.code === 'compresenza-scoperta').length;
+  const extras = p.shifts.filter(s => s.kind === 'extra').length;
+  const onTarget = sum.filter(s => s.diff === 0).length;
+  const dates = inp.dates;
+  const tpl = inp.templates;
+  const stores = inp.stores.filter(s => !st.store || s.id === st.store);
+  const empName = id => { const e = inp.employees.find(x => x.id === id); return e ? e.name : id; };
+  const badShift = new Set(issues.filter(i => i.level === 'bloccante' && i.ref.shiftId).map(i => i.ref.shiftId));
+  const rows = stores.map(s => {
+    const tids = Object.keys(tpl).filter(id => (tpl[id].type !== 'custom' && Object.values(s.days).some(d => d.slots.includes(id))) || p.shifts.some(x => x.storeId === s.id && x.templateId === id));
+    tids.sort((a, b) => tpl[a].start - tpl[b].start || tpl[a].end - tpl[b].end);
+    return `<tr class="store"><th colspan="8" scope="rowgroup">${esc(s.name)}</th></tr>` + tids.map(id => {
+      const t = tpl[id];
+      return `<tr><th class="slot" scope="row">${E.fmtRange(t.start, t.end)}<small>${esc(t.name)}${t.type === 'overlap' && !/compresenza/i.test(t.name) ? ' · compresenza' : t.type === 'custom' ? ' · personalizzata' : ''}</small></th>` + dates.map(d => {
+        const day = s.days[d];
+        if (!day.ranges.length) return `<td class="closed">Chiuso</td>`;
+        const req = day.reqs.find(r => r.templateId === id);
+        const here = p.shifts.filter(x => x.storeId === s.id && x.date === d && x.templateId === id);
+        const cov = here.filter(x => x.kind !== 'extra').length;
+        const fits = day.slots.includes(id);
+        let h = req ? `<span class="req">${t.type === 'overlap' ? 'Compresenza richiesta' : 'Richiesto'} ${cov}/${req.staff}</span>` : fits ? '' : `<span class="req">Fuori orario</span>`;
+        h += here.map(x => `<button class="chip${x.kind === 'extra' ? ' extra' : ''}${badShift.has(x.id) ? ' bad' : ''}" data-edit="${esc(x.id)}">${esc(empName(x.empId))}${x.locked ? ' <span class="lock">(bloccato)</span>' : ''}${x.kind === 'extra' ? '<small>EXTRA · oltre copertura</small>' : ''}</button>`).join('');
+        if (req) for (let i = cov; i < req.staff; i++) h += `<button class="hole" data-new="${esc(s.id)}|${d}|${esc(id)}|required">Scoperto: assegna</button>`;
+        if (fits && (!req || cov >= req.staff)) h += `<button class="add" data-new="${esc(s.id)}|${d}|${esc(id)}|extra" aria-label="Aggiungi turno ${esc(s.name)} ${dlabel(d)} ${E.fmtRange(t.start, t.end)}">+</button>`;
+        return `<td><div class="cell">${h}</div></td>`;
+      }).join('') + '</tr>';
+    }).join('');
+  }).join('');
+  const meters = sum.map(s => {
+    const max = Math.max(s.target, s.assigned, 1), w = Math.min(100, s.assigned / max * 100);
+    const txt = s.diff === 0 ? 'a target' : s.diff < 0 ? E.hours(-s.diff) + ' mancanti' : E.hours(s.diff) + ' in eccesso';
+    return `<div class="meter"><span>${esc(s.name)}</span><div class="bar" role="img" aria-label="${E.hours(s.assigned)} su ${E.hours(s.target)}"><i style="width:${w}%"></i></div><span class="v num">${s.assigned / 60} / ${E.hours(s.target)} — ${txt}${s.extra ? ` · ${s.extra} extra` : ''}</span></div>`;
+  }).join('');
+  const list = issues.map(i => `<li class="${i.level}"><b>${i.level === 'bloccante' ? 'Bloccante' : i.level === 'avviso' ? 'Avviso' : 'Informativo'}</b> ${esc(i.msg)}${i.action ? `<span class="act">${esc(i.action)}</span>` : ''}</li>`).join('') || '<li>Nessuna segnalazione.</li>';
+  return `
+  <section class="band hero" aria-labelledby="t1">
+    <div><h1 id="t1">${block.length ? `Settimana con ${block.length} ${block.length === 1 ? 'conflitto rigido' : 'conflitti rigidi'}` : p.status === 'pubblicato' ? 'Piano pubblicato' : 'Nessuna violazione rigida rilevata'}</h1>
+    <p>${esc(c.name)} · settimana dal ${longDate(dates[0])} al ${longDate(dates[6])}. ${p.algo ? 'Proposta generata con ' + esc(p.algo) + '; piano valido secondo i controlli applicati, non dichiarato ottimo.' : 'Nessuna proposta generata.'}</p></div>
+    <div class="stat"><div><span class="num">${covered}/${reqTot}</span><span>coperture richieste</span></div><div><span class="num">${onTarget}/${sum.length}</span><span>persone a target</span></div><div><span class="num">${extras}</span><span>turni extra</span></div></div>
+  </section>
+  <div class="band toolbar">
+    <div class="row">
+      <button id="prev" aria-label="Settimana precedente">←</button><strong class="num">${dlabel(dates[0])} – ${dlabel(dates[6])}</strong><button id="next" aria-label="Settimana successiva">→</button>
+      <label for="fstore" class="note">Negozio</label><select id="fstore"><option value="">Tutti</option>${c.stores.map(s => `<option value="${esc(s.id)}"${st.store === s.id ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+      <span class="pill ${status[0]}" role="status">${status[1]}</span>
+    </div>
+    <div class="row"><button id="gen">Genera proposta</button><button id="pub" class="pri"${block.length || p.status === 'pubblicato' ? ' disabled' : ''}>Pubblica</button></div>
+  </div>
+  ${c.status !== 'attiva' ? '<p class="band note">Azienda sospesa: sola lettura.</p>' : ''}
+  <div class="band" style="padding-top:0"><p class="note" style="margin-top:0">Righe: negozio e fascia. Le caselle tratteggiate in rosso sono coperture mancanti; i turni tratteggiati in giallo sono extra oltre la copertura. Il negozio base di una persona non limita dove può lavorare. Il pulsante + aggiunge un turno, anche extra.</p><div class="scroll"><table class="board">
+  <thead><tr><th scope="col">Fascia</th>${dates.map(d => `<th class="day" scope="col">${dlabel(d)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div></div>
+  <div class="band cols">
+    <section aria-labelledby="t2"><h2 id="t2">Ore della settimana</h2>${meters}<p class="note">Il target va raggiunto esattamente; gli extra contano nel target.</p></section>
+    <section aria-labelledby="t3"><h2 id="t3">Diagnostica (${block.length} bloccanti, ${warn.length} avvisi)</h2><ul class="issues">${list}</ul></section>
+  </div>`;
+}
+
+function inh(src) { return src === 'settimana' || src === 'eccezione' || src === 'negozio' || src === 'persona' || src === 'ricorrente' ? `<span class="ovr">sovrascritto: ${src}</span>` : `<span class="inh">ereditato: ${src}</span>`; }
+
+function viewPeople() {
+  const c = co(), inp = input(), sum = E.summary(inp, plan().shifts), adm = isAdmin();
+  const durs = c.templates.filter(t => t.enabled && t.type !== 'custom').map(t => t.end - t.start);
+  return `<section class="band"><h1>Persone</h1><p class="note">Target, disponibilità e limiti per la settimana ${dlabel(st.week)}. I valori vuoti ereditano dal livello superiore.</p>` + c.employees.map(e => {
+    const t = E.employeeTarget(c, e, st.week), allowed = E.allowedTargets(c, e), auth = E.authorizationFor(c, e.id, st.week), s = sum.find(x => x.empId === e.id) || { assigned: 0 };
+    const opts = allowed.map(v => `<option value="${v}"${v === t.value ? ' selected' : ''}>${E.hours(v)}</option>`).join('') +
+      (auth ? `<option value="${auth.targetMinutes}"${auth.targetMinutes === t.value ? ' selected' : ''}>${E.hours(auth.targetMinutes)} (eccezione autorizzata)</option>` : '');
+    const tplIds = (e.profile.templateIds) || null;
+    const days = [0, 1, 2, 3, 4, 5, 6];
+    const wk = (e.weeks[st.week] || {}).avail || {};
+    return `<div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(e.firstName + ' ' + e.lastName)}</h2><span class="note">Base: ${esc((c.stores.find(x => x.id === e.baseStoreId) || {}).name)} (informativo) · ${E.hours(s.assigned)} / ${E.hours(t.value)}</span></div>
+      <div class="row" style="margin-top:10px">
+        <label>Target settimana <select data-target="${e.id}">${opts}</select></label>${inh(t.source)}
+        ${!E.compose(2340, durs) ? `<button data-auth="${e.id}"${adm ? '' : ' disabled title="Solo amministratore"'}>${auth ? 'Eccezione registrata' : 'Richiedi 39 ore…'}</button>` : ''}
+      </div>
+      <h3 style="margin-top:14px">Disponibilità ricorrente</h3><div class="grid7">${days.map(d => `<label>${E.GIORNI[d].slice(0, 3)}<input type="text" data-avr="${e.id}|${d}" value="${esc(rangesTxt(e.availability[d]))}" placeholder="tutto il giorno"></label>`).join('')}</div>
+      <h3 style="margin-top:14px">Questa settimana (sovrascrive)</h3><div class="grid7">${days.map(d => `<label>${E.GIORNI[d].slice(0, 3)}<input type="text" data-avw="${e.id}|${d}" value="${esc(rangesTxt(wk[d]))}" placeholder="eredita"></label>`).join('')}</div>
+      <h3 style="margin-top:14px">Fasce utilizzabili ${tplIds ? '<span class="ovr">sovrascritto</span>' : '<span class="inh">ereditato: tutte le fasce non personalizzate</span>'}</h3>
+      <div class="row">${c.templates.filter(x => x.enabled).map(x => `<label><input type="checkbox" data-tpl="${e.id}|${x.id}"${(tplIds || c.templates.filter(y => y.type !== 'custom').map(y => y.id)).includes(x.id) ? ' checked' : ''}${adm ? '' : ' disabled'}>${esc(x.name)} ${E.fmtRange(x.start, x.end)}</label>`).join('')}</div>
+      <h3 style="margin-top:14px">Limiti contrattuali facoltativi</h3>
+      <div class="row">${[['maxWeeklyMinutes', 'Ore settimanali max', 60], ['maxShifts', 'Turni max', 1], ['maxDays', 'Giorni max', 1], ['maxShiftMinutes', 'Durata turno max (ore)', 60]].map(([k, lab, f]) => { const l = e.limits[k]; return `<label><input type="checkbox" data-lim="${e.id}|${k}"${l.enabled ? ' checked' : ''}${adm ? '' : ' disabled'}>${lab}</label><input type="number" min="0" style="width:6em" aria-label="${lab}" data-limv="${e.id}|${k}|${f}" value="${l.value / f}"${adm ? '' : ' disabled'}><span class="note">${l.enabled ? 'attivo, rigido' : 'disattivato'}</span>`; }).join('')}</div>
+      <p class="note">I limiti non sono consulenza legale: verificare con il consulente del lavoro.</p></div>`;
+  }).join('') + '</section>';
+}
+
+function viewStores() {
+  const c = co(), adm = isAdmin(), days = [0, 1, 2, 3, 4, 5, 6];
+  return `<section class="band"><h1>Negozi</h1><p class="note">Orari per giorno (es. 09:00–13:00, 15:00–19:00 oppure «chiuso»); vuoto = orario aziendale. La compresenza non è mai automatica.${adm ? '' : ' Solo un amministratore modifica gli orari; la compresenza può essere gestita dal pianificatore.'}</p>` + c.stores.map(s => `
+    <div class="panel"><h2>${esc(s.name)} <span class="note">${esc(s.code)} · ${esc(s.address)}</span></h2>
+    <h3>Orario di apertura settimanale</h3><div class="grid7">${days.map(d => { const own = s.opening[d]; return `<label>${E.GIORNI[d].slice(0, 3)}<input type="text" data-open="${s.id}|${d}" value="${esc(rangesTxt(own))}" placeholder="${esc(rangesTxt(c.settings.opening[d]))}"${adm ? '' : ' disabled'}>${own !== undefined && own !== null ? '<span class="ovr">negozio</span>' : '<span class="inh">azienda</span>'}</label>`; }).join('')}</div>
+    <h3 style="margin-top:14px">Compresenza richiesta</h3><div class="row">${days.map(d => `<label><input type="checkbox" data-ovl="${s.id}|${d}"${s.overlapDays[d] ? ' checked' : ''}>${E.GIORNI[d]}</label>`).join('')}</div>
+    <h3 style="margin-top:14px">Eccezioni per data</h3>
+    <ul>${Object.entries(s.exceptions).map(([d, x]) => `<li>${d}: ${esc(rangesTxt(x.ranges))} — ${esc(x.reason)} <button data-rmex="${s.id}|${d}"${adm ? '' : ' disabled'}>Rimuovi</button></li>`).join('') || '<li class="note">Nessuna eccezione.</li>'}</ul>
+    <div class="row"><input type="text" aria-label="Data" placeholder="AAAA-MM-GG" id="exd-${s.id}" ${adm ? '' : 'disabled'}><input type="text" aria-label="Orario" placeholder="chiuso o 09:00–13:00" id="exr-${s.id}" ${adm ? '' : 'disabled'}><input type="text" aria-label="Motivo" placeholder="Motivo" id="exm-${s.id}" ${adm ? '' : 'disabled'}><button data-addex="${s.id}"${adm ? '' : ' disabled'}>Aggiungi eccezione</button></div></div>`).join('') + '</section>';
+}
+
+function viewSettings() {
+  const c = co(), adm = isAdmin(), cfg = E.validateConfig(c), days = [0, 1, 2, 3, 4, 5, 6];
+  const used = id => Object.values(c.plans).some(p => p.versions.length && p.shifts.some(s => s.templateId === id));
+  return `<section class="band"><h1>Impostazioni azienda</h1><p class="note">${esc(c.legalName)} · fuso ${esc(c.timezone)} · ${adm ? 'Sei amministratore di questa azienda.' : 'Sei pianificatore: le impostazioni sono in sola lettura (il backend reale lo verificherebbe comunque).'}</p>
+  ${cfg.length ? `<ul class="issues">${cfg.map(i => `<li class="${i.level}"><b>${i.level}</b> ${esc(i.msg)}</li>`).join('')}</ul>` : ''}
+  <div class="panel"><h2>Catalogo fasce</h2><div class="scroll"><table><thead><tr><th>Nome</th><th>Orario</th><th>Durata</th><th>Tipo</th><th>Stato</th><th></th></tr></thead><tbody>
+  ${c.templates.map(t => `<tr><td>${esc(t.name)}</td><td class="num">${E.fmtRange(t.start, t.end)}</td><td>${E.hours(t.end - t.start)}</td><td>${{ standard: 'Standard', overlap: 'Compresenza', custom: 'Personalizzata' }[t.type]}</td><td>${t.enabled ? 'Abilitata' : 'Disattivata'}${t.enabledBy ? `<span class="inh">da ${esc(t.enabledBy)}, ${esc(t.enabledAt)}</span>` : ''}</td><td><button data-toggle="${t.id}"${adm ? '' : ' disabled'}>${t.enabled ? 'Disattiva' : 'Riattiva'}</button>${used(t.id) ? '' : ` <button data-del="${t.id}"${adm ? '' : ' disabled'}>Elimina</button>`}</td></tr>`).join('')}
+  </tbody></table></div>
+  <div class="row" style="margin-top:12px"><input type="text" id="tn" aria-label="Nome fascia" placeholder="Nome" ${adm ? '' : 'disabled'}><input type="time" id="ts" aria-label="Inizio" value="08:00" ${adm ? '' : 'disabled'}><input type="time" id="te" aria-label="Fine" value="14:00" ${adm ? '' : 'disabled'}><select id="tt" aria-label="Tipo" ${adm ? '' : 'disabled'}><option value="standard">Standard</option><option value="overlap">Compresenza</option><option value="custom">Personalizzata</option></select><button id="tadd" ${adm ? '' : 'disabled'}>Aggiungi fascia</button></div>
+  <p class="note">Una fascia usata in piani pubblicati non si elimina: si disattiva.</p></div>
+  <div class="panel"><h2>Target settimanali ammessi</h2><div class="row"><input type="text" id="targets" aria-label="Target in ore, separati da virgola" value="${c.settings.allowedTargets.map(v => v / 60).join(', ')}" ${adm ? '' : 'disabled'}><button id="tsave" ${adm ? '' : 'disabled'}>Salva target</button></div><p class="note">Un target è raggiungibile solo se componibile con le durate delle fasce abilitate.</p></div>
+  <div class="panel"><h2>Orario di apertura predefinito</h2><div class="grid7">${days.map(d => `<label>${E.GIORNI[d].slice(0, 3)}<input type="text" data-dopen="${d}" value="${esc(rangesTxt(c.settings.opening[d]))}" ${adm ? '' : 'disabled'}></label>`).join('')}</div>
+  <div class="row" style="margin-top:12px"><label>Persone per fascia <input type="number" min="1" id="spp" value="${c.settings.staffPerSlot}" style="width:5em" ${adm ? '' : 'disabled'}></label></div></div></section>`;
+}
+
+function viewHistory() {
+  const c = co();
+  const vers = Object.entries(c.plans).flatMap(([w, p]) => p.versions.map(v => ({ w, ...v })));
+  return `<section class="band cols"><div><h1>Storico</h1><h2 style="margin-top:16px">Versioni pubblicate</h2>${vers.length ? `<table><thead><tr><th>Settimana</th><th>Versione</th><th>Stato</th><th>Pubblicata</th></tr></thead><tbody>${vers.map(v => `<tr><td>${v.w}</td><td>v${v.n} · ${v.shifts} turni</td><td>${v.state}</td><td>${esc(v.at)}<span class="inh">${esc(v.by)}</span></td></tr>`).join('')}</tbody></table>` : '<p class="note">Nessuna versione pubblicata.</p>'}</div>
+  <div><h2>Registro attività</h2><ul class="issues">${c.audit.map(a => `<li><b>${esc(a.at)}</b> ${esc(a.action)}<span class="act">${esc(a.by)} · azienda ${esc(c.code)}</span></li>`).join('') || '<li>Vuoto.</li>'}</ul>
+  <h2 style="margin-top:16px">Eccezioni autorizzate</h2><ul class="issues">${c.authorizations.map(a => `<li><b>${esc(a.weekKey)}</b> ${esc(a.empName)}: ${E.hours(a.targetMinutes)} — «${esc(a.reason)}»<span class="act">${esc(a.by)}, ${esc(a.at)}; fasce: ${esc(a.templateIds.map(id => (c.templates.find(t => t.id === id) || {}).name).join(', '))}</span></li>`).join('') || '<li>Nessuna.</li>'}</ul></div></section>`;
+}
+
+// ---------- Modale turno ----------
+function openShift(sh, isNew) {
+  const c = co(), inp = input(), f = $('#dlgF');
+  const tplFor = sid => c.templates.filter(t => t.enabled && (!t.storeId || t.storeId === sid));
+  const draw = () => {
+    const cur = read();
+    const trial = plan().shifts.filter(x => x.id !== sh.id).concat([cur]);
+    const v = E.validate(inp, trial).filter(i => i.level === 'bloccante' && (i.ref.shiftId === cur.id || (i.ref.empId === cur.empId && /sovrapposizione|limite|target-superato/.test(i.code))));
+    $('#dlgW').innerHTML = v.map(i => `<li>${esc(i.msg)}</li>`).join('');
+    const t = c.templates.find(x => x.id === cur.templateId);
+    $('#dlgH').textContent = t ? E.hours(t.end - t.start) : '';
+  };
+  const read = () => {
+    const t = c.templates.find(x => x.id === $('#fT').value) || {};
+    return { ...sh, empId: $('#fE').value, storeId: $('#fS').value, date: $('#fD').value, templateId: t.id, start: t.start, end: t.end, kind: $('#fK').value, locked: $('#fL').checked };
+  };
+  const tplOpts = sid => tplFor(sid).map(t => `<option value="${t.id}"${t.id === sh.templateId ? ' selected' : ''}>${esc(t.name)} ${E.fmtRange(t.start, t.end)}</option>`).join('');
+  f.innerHTML = `<h2 id="dlgT">${isNew ? 'Nuovo turno' : 'Modifica turno'}</h2>
+    <label>Persona<select id="fE">${c.employees.map(e => `<option value="${e.id}"${e.id === sh.empId ? ' selected' : ''}>${esc(e.firstName + ' ' + e.lastName)}</option>`).join('')}</select></label>
+    <label>Negozio<select id="fS">${c.stores.map(s => `<option value="${s.id}"${s.id === sh.storeId ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
+    <label>Giorno<select id="fD">${inp.dates.map(d => `<option value="${d}"${d === sh.date ? ' selected' : ''}>${E.GIORNI[E.dow(d)]} ${Number(d.slice(8))}</option>`).join('')}</select></label>
+    <label>Fascia (solo fasce abilitate da un amministratore)<select id="fT">${tplOpts(sh.storeId)}</select></label>
+    <p class="note" style="margin:0">Durata: <strong id="dlgH"></strong></p>
+    <label>Tipo<select id="fK"><option value="required"${sh.kind === 'required' ? ' selected' : ''}>Copertura richiesta</option><option value="overlap"${sh.kind === 'overlap' ? ' selected' : ''}>Compresenza</option><option value="extra"${sh.kind === 'extra' ? ' selected' : ''}>Extra oltre copertura</option></select></label>
+    <label style="display:flex"><input type="checkbox" id="fL"${sh.locked ? ' checked' : ''}> Blocca (la rigenerazione lo conserva)</label>
+    <ul class="warn" id="dlgW" aria-live="polite"></ul>
+    <div class="row" style="justify-content:space-between">${isNew ? '<span></span>' : '<button type="button" id="fR">Rimuovi</button>'}<div class="row"><button value="cancel" formnovalidate>Annulla</button><button type="button" id="fOk" class="pri">Salva</button></div></div>`;
+  f.oninput = e => { if (e.target.id === 'fS') $('#fT').innerHTML = tplOpts($('#fS').value); draw(); };
+  $('#fOk').onclick = () => {
+    const p = editable(), cur = read();
+    if (!cur.templateId) return;
+    p.shifts = p.shifts.filter(x => x.id !== sh.id).concat([cur]);
+    audit(`Settimana ${st.week}: ${isNew ? 'aggiunto' : 'modificato'} turno ${E.fmtRange(cur.start, cur.end)} del ${cur.date}`);
+    $('#dlg').close(); render(); say('Turno salvato');
+  };
+  if (!isNew) $('#fR').onclick = ev => {
+    if (ev.target.dataset.sure) { const p = editable(); p.shifts = p.shifts.filter(x => x.id !== sh.id); audit(`Settimana ${st.week}: rimosso turno del ${sh.date}`); $('#dlg').close(); render(); say('Turno rimosso'); }
+    else { ev.target.dataset.sure = 1; ev.target.textContent = 'Conferma rimozione'; }
+  };
+  $('#dlg').showModal(); draw(); $('#fE').focus();
+}
+
+function openAuth(empId) {
+  const c = co(), e = c.employees.find(x => x.id === empId), f = $('#dlgF');
+  f.oninput = null;
+  const custom = c.templates.filter(t => t.enabled && t.type === 'custom');
+  f.innerHTML = `<h2 id="dlgT">Eccezione 39 ore — ${esc(e.firstName + ' ' + e.lastName)}</h2>
+    <p class="note" style="margin:0">Con soli turni da 6 ore, 39 ore esatte non sono ottenibili. Registra un turno parziale o personalizzato, valido solo per la settimana ${st.week} e solo per questa persona.</p>
+    <label>Fascia autorizzata<select id="aT">${custom.map(t => `<option value="${t.id}">${esc(t.name)} ${E.fmtRange(t.start, t.end)}</option>`).join('')}</select></label>
+    ${custom.length ? '' : '<p class="warn">Nessuna fascia personalizzata abilitata: aggiungila nelle impostazioni azienda.</p>'}
+    <label>Motivazione (obbligatoria)<input type="text" id="aR" required placeholder="Es. inventario di fine anno"></label>
+    <ul class="warn" id="aW"></ul>
+    <div class="row" style="justify-content:flex-end"><button value="cancel" formnovalidate>Annulla</button><button type="button" id="aOk" class="pri"${custom.length ? '' : ' disabled'}>Autorizza</button></div>`;
+  $('#aOk').onclick = () => {
+    const reason = $('#aR').value.trim(), t = c.templates.find(x => x.id === $('#aT').value);
+    const durs = c.templates.filter(x => x.enabled && x.type !== 'custom').map(x => x.end - x.start).concat([t.end - t.start]);
+    if (!reason) { $('#aW').innerHTML = '<li>Inserisci una motivazione.</li>'; return; }
+    if (!E.compose(2340, durs)) { $('#aW').innerHTML = `<li>Anche con ${esc(t.name)} 39 ore non sono componibili.</li>`; return; }
+    c.authorizations.push({ empId, empName: e.firstName + ' ' + e.lastName, weekKey: st.week, status: 'approvata', exceptionType: 'turno parziale', targetMinutes: 2340, templateIds: [t.id], reason, by: data.user.name, at: now() });
+    e.weeks[st.week] = Object.assign(e.weeks[st.week] || {}, { target: 2340 });
+    audit(`Eccezione 39 ore per ${e.firstName} ${e.lastName}, settimana ${st.week}: ${reason}`);
+    $('#dlg').close(); render();
+  };
+  $('#dlg').showModal(); $('#aR').focus();
+}
+
+// ---------- Render e eventi ----------
+function render() {
+  const sel = $('#company');
+  sel.innerHTML = data.companies.map(c => `<option value="${c.id}"${c.id === st.cid ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
+  $('#role').textContent = role() === 'amministratore' ? 'Amministratore' : 'Pianificatore';
+  document.querySelectorAll('#nav button').forEach(b => { if (b.dataset.v === st.view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  $('#main').innerHTML = { plan: viewPlan, people: viewPeople, stores: viewStores, settings: viewSettings, history: viewHistory }[st.view]();
+}
+
+function guard(fn) { try { fn(); render(); } catch (err) { say(err.message); const el = document.activeElement; if (el && el.setCustomValidity) { el.setCustomValidity(err.message); el.reportValidity(); setTimeout(() => el.setCustomValidity(''), 2500); } } }
+
+$('#company').onchange = e => { st.cid = e.target.value; st.store = ''; say('Azienda attiva: ' + co().name); render(); };
+$('#nav').onclick = e => { const v = e.target.dataset.v; if (v) { st.view = v; render(); $('#main h1')?.setAttribute('tabindex', '-1'); $('#main h1')?.focus(); } };
+$('#main').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const c = co(), d = b.dataset;
+  if (b.id === 'gen') return doGenerate();
+  if (b.id === 'pub') return doPublish();
+  if (b.id === 'prev' || b.id === 'next') { st.week = E.addDays(st.week, b.id === 'prev' ? -7 : 7); return render(); }
+  if (d.edit) { const sh = plan().shifts.find(s => s.id === d.edit); return openShift(sh, false); }
+  if (d.new) { const [storeId, date, templateId, kind] = d.new.split('|'); const t = c.templates.find(x => x.id === templateId); return openShift({ id: 's' + (uid++), empId: c.employees[0].id, storeId, date, templateId, start: t.start, end: t.end, kind: kind === 'required' && t.type === 'overlap' ? 'overlap' : kind, locked: true }, true); }
+  if (d.auth) return openAuth(d.auth);
+  if (!isAdmin() && (d.toggle || d.del || b.id === 'tadd' || b.id === 'tsave' || d.addex || d.rmex)) return; // la UI disabilita; il backend reale verificherebbe
+  if (d.toggle) return guard(() => { const t = c.templates.find(x => x.id === d.toggle); t.enabled = !t.enabled; t.enabledBy = data.user.name; t.enabledAt = now(); audit(`Fascia ${t.name} ${t.enabled ? 'riattivata' : 'disattivata'}`); });
+  if (d.del) return guard(() => { c.templates = c.templates.filter(x => x.id !== d.del); audit('Fascia eliminata'); });
+  if (b.id === 'tadd') return guard(() => { const s = E.toMin($('#ts').value), en = E.toMin($('#te').value); if (en <= s) throw new Error('La fine deve seguire l\'inizio.'); const name = $('#tn').value.trim() || E.fmtRange(s, en); c.templates.push({ id: 't' + (uid++), name, start: s, end: en, type: $('#tt').value, enabled: true, enabledBy: data.user.name, enabledAt: now() }); audit(`Fascia aggiunta: ${name} ${E.fmtRange(s, en)}`); });
+  if (b.id === 'tsave') return guard(() => { const v = $('#targets').value.split(',').map(x => Math.round(Number(x.trim().replace(',', '.')) * 60)).filter(x => x > 0); if (!v.length) throw new Error('Indica almeno un target.'); c.settings.allowedTargets = v; audit('Target ammessi: ' + v.map(x => x / 60).join(', ') + ' ore'); });
+  if (d.addex) return guard(() => { const s = c.stores.find(x => x.id === d.addex), date = $('#exd-' + s.id).value.trim(); if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Data nel formato AAAA-MM-GG.'); const r = parseRanges($('#exr-' + s.id).value) || []; s.exceptions[date] = { ranges: r, reason: $('#exm-' + s.id).value.trim() || 'Eccezione' }; audit(`${s.name}: eccezione ${date} ${rangesTxt(r)}`); });
+  if (d.rmex) return guard(() => { const [sid, date] = d.rmex.split('|'); delete c.stores.find(x => x.id === sid).exceptions[date]; audit('Eccezione rimossa ' + date); });
+});
+$('#main').addEventListener('change', e => {
+  const t = e.target, d = t.dataset, c = co();
+  if (t.id === 'fstore') { st.store = t.value; return render(); }
+  const empOf = k => c.employees.find(x => x.id === k.split('|')[0]);
+  if (d.target) return guard(() => { const em = c.employees.find(x => x.id === d.target); em.weeks[st.week] = Object.assign(em.weeks[st.week] || {}, { target: Number(t.value) }); audit(`${em.firstName} ${em.lastName}: target ${st.week} = ${t.value / 60} ore`); });
+  if (d.avr) return guard(() => { const em = empOf(d.avr), day = d.avr.split('|')[1], r = parseRanges(t.value); if (r === null) delete em.availability[day]; else em.availability[day] = r; });
+  if (d.avw) return guard(() => { const em = empOf(d.avw), day = d.avw.split('|')[1], r = parseRanges(t.value), w = em.weeks[st.week] = em.weeks[st.week] || {}; w.avail = w.avail || {}; if (r === null) delete w.avail[day]; else w.avail[day] = r; });
+  if (d.ovl) return guard(() => { const s = c.stores.find(x => x.id === d.ovl.split('|')[0]); s.overlapDays[d.ovl.split('|')[1]] = t.checked; audit(`${s.name}: compresenza ${E.GIORNI[d.ovl.split('|')[1]]} ${t.checked ? 'attivata' : 'tolta'}`); });
+  if (!isAdmin()) return;
+  if (d.tpl) return guard(() => { const [id, tid] = d.tpl.split('|'), em = c.employees.find(x => x.id === id); const cur = em.profile.templateIds || c.templates.filter(y => y.type !== 'custom').map(y => y.id); em.profile.templateIds = t.checked ? [...new Set(cur.concat(tid))] : cur.filter(x => x !== tid); });
+  if (d.lim) return guard(() => { const em = empOf(d.lim); em.limits[d.lim.split('|')[1]].enabled = t.checked; audit(`${em.firstName} ${em.lastName}: limite ${d.lim.split('|')[1]} ${t.checked ? 'attivato' : 'disattivato'}`); });
+  if (d.limv) return guard(() => { const [, k, f] = d.limv.split('|'), em = empOf(d.limv); em.limits[k].value = Math.round(Number(t.value) * Number(f)); });
+  if (d.open) return guard(() => { const [sid, day] = d.open.split('|'), s = c.stores.find(x => x.id === sid), r = parseRanges(t.value); if (r === null) delete s.opening[day]; else s.opening[day] = r; audit(`${s.name}: orario ${E.GIORNI[day]} ${r === null ? 'ereditato' : rangesTxt(r)}`); });
+  if (d.dopen) return guard(() => { const r = parseRanges(t.value); c.settings.opening[d.dopen] = r || []; audit(`Orario aziendale ${E.GIORNI[d.dopen]}: ${rangesTxt(r || [])}`); });
+  if (t.id === 'spp') return guard(() => { c.settings.staffPerSlot = Math.max(1, Number(t.value) || 1); });
+});
+
+// Apre a metà lavoro: proposta già generata per entrambe le aziende demo.
+data.companies.forEach(c => { st.cid = c.id; doGenerate(); c.audit = c.audit.slice(0, 1); });
+st.cid = 'az-a';
+render();
+}
+</script>
+</body>
+</html>

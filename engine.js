@@ -1,0 +1,388 @@
+/* Turnochiaro — motore di pianificazione (modulo isolato, nessuna dipendenza).
+ * Regola: nessun orario cablato. Tutti gli orari, le fasce, le durate e i target
+ * arrivano dalla configurazione dell'azienda, del negozio e della persona.
+ * Le durate sono in minuti, gli orari in minuti dalla mezzanotte locale.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.TurnoEngine = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const GIORNI = ['lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato', 'domenica'];
+
+  // ---------- Tempo ----------
+  function toMin(hhmm) {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm).trim());
+    if (!m) throw new Error('Orario non valido: ' + hhmm);
+    const v = Number(m[1]) * 60 + Number(m[2]);
+    if (Number(m[2]) > 59 || v > 1440) throw new Error('Orario non valido: ' + hhmm);
+    return v;
+  }
+  function fmt(min) {
+    const h = Math.floor(min / 60), m = min % 60;
+    return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+  }
+  function fmtRange(s, e) { return fmt(s) + '–' + fmt(e); }
+  function hours(min) {
+    const h = min / 60;
+    return (Number.isInteger(h) ? String(h) : h.toFixed(1).replace('.', ',')) + (h === 1 ? ' ora' : ' ore');
+  }
+  // Date come 'YYYY-MM-DD', calcolate in UTC per evitare effetti dell'ora legale.
+  function parseDate(s) { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d); }
+  function fmtDate(t) { return new Date(t).toISOString().slice(0, 10); }
+  function addDays(s, n) { return fmtDate(parseDate(s) + n * 86400000); }
+  /** Giorno della settimana con 0 = lunedì … 6 = domenica. */
+  function dow(s) { return (new Date(parseDate(s)).getUTCDay() + 6) % 7; }
+  /** Primo giorno della settimana che contiene `date`, dato l'inizio settimana configurato (0 = lunedì). */
+  function weekStartOf(date, weekStartDay) {
+    const diff = (dow(date) - (weekStartDay || 0) + 7) % 7;
+    return addDays(date, -diff);
+  }
+  function weekDates(weekKey) { return Array.from({ length: 7 }, (_, i) => addDays(weekKey, i)); }
+  function overlaps(a, b) { return a.start < b.end && b.start < a.end; }
+  function within(ranges, s, e) { return (ranges || []).some(r => r[0] <= s && e <= r[1]); }
+
+  // ---------- Componibilità dei target ----------
+  /** Restituisce la composizione con meno turni di `target` usando le durate date, o null. */
+  function compose(target, durations) {
+    const ds = [...new Set(durations.filter(d => d > 0))];
+    if (target === 0) return [];
+    if (!ds.length || target < 0) return null;
+    const best = new Array(target + 1).fill(Infinity), from = new Array(target + 1).fill(0);
+    best[0] = 0;
+    for (let v = 1; v <= target; v++) for (const d of ds) if (d <= v && best[v - d] + 1 < best[v]) { best[v] = best[v - d] + 1; from[v] = d; }
+    if (best[target] === Infinity) return null;
+    const out = []; for (let v = target; v > 0; v -= from[v]) out.push(from[v]);
+    return out.sort((a, b) => b - a);
+  }
+
+  // ---------- Risoluzione parametri (ereditarietà) ----------
+  /** Orario di apertura di un negozio in una data: eccezione per data > orario negozio > predefinito aziendale. */
+  function resolveOpening(company, store, date) {
+    const ex = (store.exceptions || {})[date];
+    if (ex) return { ranges: ex.ranges, source: 'eccezione', reason: ex.reason || '' };
+    const d = dow(date);
+    if (store.opening && store.opening[d] !== undefined && store.opening[d] !== null) return { ranges: store.opening[d], source: 'negozio' };
+    return { ranges: company.settings.opening[d] || [], source: 'azienda' };
+  }
+  function storeTemplates(company, store) {
+    return company.templates.filter(t => t.enabled && (!t.storeId || t.storeId === store.id) &&
+      (!store.templateIds || store.templateIds.includes(t.id) || t.type === 'custom'));
+  }
+  function staffFor(company, store, date, tplId) {
+    const d = dow(date);
+    const pick = o => (o && o[tplId] != null ? o[tplId] : null);
+    return pick((store.staffByDate || {})[date]) ?? pick((store.staffByDow || {})[d]) ?? store.staffPerSlot ?? company.settings.staffPerSlot;
+  }
+  function overlapRequired(store, date) {
+    const byDate = (store.overlapDates || {})[date];
+    if (byDate !== undefined) return !!byDate;
+    return !!(store.overlapDays || {})[dow(date)];
+  }
+  function weekOf(emp, weekKey) { return (emp.weeks || {})[weekKey] || {}; }
+  function employeeTarget(company, emp, weekKey) {
+    const w = weekOf(emp, weekKey);
+    if (w.target != null) return { value: w.target, source: 'settimana' };
+    if (emp.profile && emp.profile.defaultTarget != null) return { value: emp.profile.defaultTarget, source: 'persona' };
+    return { value: company.settings.allowedTargets[0], source: 'azienda' };
+  }
+  function allowedTargets(company, emp) {
+    return (emp.profile && emp.profile.allowedTargets) || company.settings.allowedTargets;
+  }
+  function authorizationFor(company, empId, weekKey) {
+    return (company.authorizations || []).find(a => a.empId === empId && a.weekKey === weekKey && a.status === 'approvata') || null;
+  }
+  function employeeAvailability(emp, weekKey, date) {
+    const d = dow(date), w = weekOf(emp, weekKey);
+    if (w.avail && w.avail[d] !== undefined) return { ranges: w.avail[d], source: 'settimana' };
+    if (emp.availability && emp.availability[d] !== undefined) return { ranges: emp.availability[d], source: 'ricorrente' };
+    return { ranges: [[0, 1440]], source: 'predefinita' };
+  }
+
+  /** Costruisce l'input già risolto per il motore: il motore non conosce valori predefiniti. */
+  function resolveInput(company, weekKey) {
+    const dates = weekDates(weekKey);
+    const tpl = {}; company.templates.forEach(t => { tpl[t.id] = { ...t, duration: t.end - t.start }; });
+    const stores = company.stores.filter(s => s.active !== false).map(store => {
+      const enabled = storeTemplates(company, store);
+      const days = {};
+      dates.forEach(date => {
+        const op = resolveOpening(company, store, date);
+        const reqs = [], excluded = [], slots = [];
+        const ovl = overlapRequired(store, date);
+        enabled.forEach(t => {
+          const fits = within(op.ranges, t.start, t.end);
+          if (fits) slots.push(t.id);
+          const wanted = t.type === 'standard' || (t.type === 'overlap' && ovl);
+          if (!wanted || !op.ranges.length) return;
+          if (fits) reqs.push({ key: store.id + '|' + date + '|' + t.id, storeId: store.id, date, templateId: t.id, start: t.start, end: t.end, type: t.type, staff: staffFor(company, store, date, t.id) });
+          else excluded.push({ templateId: t.id, start: t.start, end: t.end, type: t.type });
+        });
+        days[date] = { ranges: op.ranges, source: op.source, reason: op.reason, overlap: ovl, reqs, excluded, slots };
+      });
+      return { id: store.id, name: store.name, days };
+    });
+    const employees = company.employees.filter(e => e.active !== false).map(emp => {
+      const t = employeeTarget(company, emp, weekKey);
+      const auth = authorizationFor(company, emp.id, weekKey);
+      const base = (emp.profile && emp.profile.templateIds) || company.templates.filter(x => x.type !== 'custom').map(x => x.id);
+      const allowedTpl = new Set([...base, ...(auth ? auth.templateIds || [] : [])].filter(id => tpl[id] && tpl[id].enabled));
+      const avail = {}; dates.forEach(d => { avail[d] = employeeAvailability(emp, weekKey, d).ranges; });
+      return {
+        id: emp.id, name: emp.firstName + ' ' + emp.lastName, baseStoreId: emp.baseStoreId,
+        target: t.value, targetSource: t.source, targetAllowed: allowedTargets(company, emp).includes(t.value) || !!(auth && auth.targetMinutes === t.value),
+        authorization: auth, allowedTemplateIds: allowedTpl,
+        allowedStoreIds: emp.profile && emp.profile.storeIds && emp.profile.storeIds.length ? new Set(emp.profile.storeIds) : null,
+        avail, limits: emp.limits || {}
+      };
+    });
+    return { companyId: company.id, weekKey, dates, templates: tpl, stores, employees };
+  }
+
+  // ---------- Controlli elementari ----------
+  function limitOn(emp, k) { const l = emp.limits[k]; return l && l.enabled ? l.value : null; }
+  function reasonCannot(input, emp, slot, empShifts, assigned) {
+    if (!emp.allowedTemplateIds.has(slot.templateId)) return 'fascia';
+    if (emp.allowedStoreIds && !emp.allowedStoreIds.has(slot.storeId)) return 'negozio';
+    if (!within(emp.avail[slot.date], slot.start, slot.end)) return 'indisponibile';
+    if (empShifts.some(s => s.date === slot.date && overlaps(s, slot))) return 'sovrapposizione';
+    const dur = slot.end - slot.start;
+    if (assigned + dur > emp.target) return 'target';
+    const mw = limitOn(emp, 'maxWeeklyMinutes'); if (mw != null && assigned + dur > mw) return 'limite';
+    const ms = limitOn(emp, 'maxShifts'); if (ms != null && empShifts.length + 1 > ms) return 'limite';
+    const md = limitOn(emp, 'maxDays'); if (md != null && !empShifts.some(s => s.date === slot.date) && new Set(empShifts.map(s => s.date)).size + 1 > md) return 'limite';
+    const mx = limitOn(emp, 'maxShiftMinutes'); if (mx != null && dur > mx) return 'limite';
+    return null;
+  }
+
+  // ---------- Generazione (euristica spiegabile con ricerca limitata) ----------
+  function generate(input, opts) {
+    opts = opts || {};
+    const budget = opts.budget || 40000;
+    const locked = (opts.locked || []).map(s => ({ ...s, locked: true }));
+    const emps = input.employees, byId = {}; emps.forEach(e => { byId[e.id] = e; });
+    const shiftsOf = {}, assigned = {}; emps.forEach(e => { shiftsOf[e.id] = []; assigned[e.id] = 0; });
+    locked.forEach(s => { if (shiftsOf[s.empId]) { shiftsOf[s.empId].push(s); assigned[s.empId] += s.end - s.start; } });
+
+    const units = [];
+    input.stores.forEach(st => Object.values(st.days).forEach(day => day.reqs.forEach(r => {
+      const already = locked.filter(s => s.storeId === r.storeId && s.date === r.date && s.templateId === r.templateId && s.kind !== 'extra').length;
+      for (let i = already; i < r.staff; i++) units.push(r);
+    })));
+
+    const chosen = new Array(units.length).fill(undefined);
+    let nodes = 0, best = null;
+    const cands = u => emps.filter(e => !reasonCannot(input, e, u, shiftsOf[e.id], assigned[e.id]));
+    const order = (u, list) => list.slice().sort((a, b) =>
+      ((b.target - assigned[b.id]) - (a.target - assigned[a.id])) ||
+      ((a.baseStoreId === u.storeId ? 0 : 1) - (b.baseStoreId === u.storeId ? 0 : 1)) ||
+      (shiftsOf[a.id].filter(s => s.date === u.date).length - shiftsOf[b.id].filter(s => s.date === u.date).length) ||
+      a.name.localeCompare(b.name));
+
+    function extrasFor(e) {
+      let deficit = e.target - assigned[e.id];
+      if (deficit <= 0) return [];
+      const slots = [];
+      input.stores.forEach(st => {
+        if (e.allowedStoreIds && !e.allowedStoreIds.has(st.id)) return;
+        Object.entries(st.days).forEach(([date, day]) => day.slots.forEach(tid => {
+          const t = input.templates[tid];
+          slots.push({ storeId: st.id, date, templateId: tid, start: t.start, end: t.end, kind: 'extra' });
+        }));
+      });
+      // Preferenze morbide: negozio base, giorni senza altri turni, fasce più lunghe.
+      slots.sort((a, b) => ((a.storeId === e.baseStoreId ? 0 : 1) - (b.storeId === e.baseStoreId ? 0 : 1)) ||
+        (shiftsOf[e.id].some(s => s.date === a.date) - shiftsOf[e.id].some(s => s.date === b.date)) ||
+        ((b.end - b.start) - (a.end - a.start)) || a.date.localeCompare(b.date));
+      const picked = [];
+      let steps = 0;
+      (function dfs(i) {
+        if (assigned[e.id] === e.target) return true;
+        if (++steps > 4000) return false;
+        for (let k = i; k < slots.length; k++) {
+          const s = slots[k];
+          if (reasonCannot(input, e, s, shiftsOf[e.id], assigned[e.id])) continue;
+          shiftsOf[e.id].push(s); assigned[e.id] += s.end - s.start; picked.push(s);
+          if (dfs(k + 1)) return true;
+          shiftsOf[e.id].pop(); assigned[e.id] -= s.end - s.start; picked.pop();
+        }
+        return false;
+      })(0);
+      return picked;
+    }
+
+    function leaf() {
+      const added = [];
+      emps.forEach(e => { extrasFor(e).forEach(s => { s.empId = e.id; added.push(s); }); });
+      const unassigned = chosen.filter(c => c === null).length;
+      const deficit = emps.reduce((n, e) => n + Math.max(0, e.target - assigned[e.id]), 0);
+      const score = unassigned * 100000 + deficit + added.length;
+      if (!best || score < best.score) {
+        best = { score, unassigned, deficit, shifts: [] };
+        units.forEach((u, i) => { if (chosen[i]) best.shifts.push({ empId: chosen[i], storeId: u.storeId, date: u.date, templateId: u.templateId, start: u.start, end: u.end, kind: u.type === 'overlap' ? 'overlap' : 'required' }); });
+        added.forEach(s => best.shifts.push({ ...s }));
+      }
+      added.forEach(s => { const l = shiftsOf[s.empId]; l.splice(l.indexOf(s), 1); assigned[s.empId] -= s.end - s.start; });
+      return unassigned === 0 && deficit === 0;
+    }
+
+    (function dfs() {
+      if (++nodes > budget) return true; // budget esaurito: si tiene il migliore trovato
+      let pick = -1, pickList = null;
+      for (let i = 0; i < units.length; i++) {
+        if (chosen[i] !== undefined) continue;
+        const l = cands(units[i]);
+        if (pick < 0 || l.length < pickList.length) { pick = i; pickList = l; if (!l.length) break; }
+      }
+      if (pick < 0) return leaf();
+      const u = units[pick];
+      for (const e of order(u, pickList)) {
+        const s = { start: u.start, end: u.end, date: u.date };
+        chosen[pick] = e.id; shiftsOf[e.id].push(s); assigned[e.id] += u.end - u.start;
+        const done = dfs();
+        shiftsOf[e.id].pop(); assigned[e.id] -= u.end - u.start;
+        if (done) { chosen[pick] = undefined; return true; }
+      }
+      chosen[pick] = null; // nessun candidato o tutti falliti: copertura lasciata scoperta
+      const done = pickList.length ? false : dfs();
+      chosen[pick] = undefined;
+      return done;
+    })();
+
+    // Se tutti i rami con candidati falliscono, nessuna foglia può essere stata raggiunta: ripiego goloso.
+    if (!best) {
+      units.forEach((u, i) => {
+        const l = order(u, cands(u));
+        if (l.length) { const e = l[0]; chosen[i] = e.id; shiftsOf[e.id].push({ start: u.start, end: u.end, date: u.date }); assigned[e.id] += u.end - u.start; } else chosen[i] = null;
+      });
+      leaf();
+    }
+    const shifts = locked.concat(best.shifts).map((s, i) => ({ id: s.id || 'g' + i + '-' + s.empId + '-' + s.date, locked: !!s.locked, ...s }));
+    return { shifts, nodes, exhausted: nodes > budget, algorithm: 'euristica-mrv-backtracking', algorithmVersion: '0.1' };
+  }
+
+  // ---------- Validazione e diagnostica ----------
+  function storeName(input, id) { const s = input.stores.find(x => x.id === id); return s ? s.name : id; }
+  function dayLabel(date) { return GIORNI[dow(date)]; }
+
+  function validate(input, shifts) {
+    const issues = [];
+    const add = (level, code, msg, ref, action) => issues.push({ level, code, msg, ref: ref || {}, action: action || '' });
+    const byEmp = {}; input.employees.forEach(e => { byEmp[e.id] = []; });
+    shifts.forEach(s => { (byEmp[s.empId] = byEmp[s.empId] || []).push(s); });
+    const empById = {}; input.employees.forEach(e => { empById[e.id] = e; });
+
+    // Configurazione: fasce escluse perché fuori orario
+    input.stores.forEach(st => Object.entries(st.days).forEach(([date, day]) => day.excluded.forEach(x => {
+      add(x.type === 'overlap' ? 'bloccante' : 'avviso', 'fascia-fuori-orario',
+        `${st.name} — ${dayLabel(date)}: la fascia ${fmtRange(x.start, x.end)} supera l'orario di apertura (${day.ranges.map(r => fmtRange(r[0], r[1])).join(', ')}).`,
+        { storeId: st.id, date }, x.type === 'overlap' ? 'Correggere l\'orario o togliere la compresenza in quel giorno.' : 'La fascia non è richiesta: correggere l\'orario o disattivare la fascia per il negozio.');
+    })));
+
+    // Copertura
+    input.stores.forEach(st => Object.entries(st.days).forEach(([date, day]) => day.reqs.forEach(r => {
+      const cov = shifts.filter(s => s.storeId === st.id && s.date === date && s.templateId === r.templateId && s.kind !== 'extra');
+      if (cov.length < r.staff) {
+        const why = explainUncovered(input, r, byEmp);
+        add('bloccante', r.type === 'overlap' ? 'compresenza-scoperta' : 'copertura-mancante',
+          `${st.name} — ${dayLabel(date)}, ${fmtRange(r.start, r.end)}${r.type === 'overlap' ? ' (compresenza)' : ''}: ${why.text}`,
+          { storeId: st.id, date, templateId: r.templateId }, why.action);
+      } else if (cov.length > r.staff) {
+        add('bloccante', 'doppia-copertura', `${st.name} — ${dayLabel(date)}, ${fmtRange(r.start, r.end)}: ${cov.length} persone su ${r.staff} richieste.`, { storeId: st.id, date }, 'Marcare i turni in eccesso come extra o rimuoverli.');
+      }
+    })));
+
+    // Turni
+    shifts.forEach(s => {
+      const e = empById[s.empId];
+      const st = input.stores.find(x => x.id === s.storeId);
+      const day = st && st.days[s.date];
+      const where = `${st ? st.name : s.storeId} — ${dayLabel(s.date)} ${fmtRange(s.start, s.end)}`;
+      if (!e) { add('bloccante', 'persona-inattiva', `${where}: persona non attiva o non appartenente all'azienda.`, { shiftId: s.id }, 'Riassegnare il turno.'); return; }
+      if (!day) { add('bloccante', 'negozio-inattivo', `${where}: negozio non attivo.`, { shiftId: s.id }); return; }
+      if (!day.ranges.length) add('bloccante', 'negozio-chiuso', `${e.name}, ${where}: il negozio è chiuso.`, { shiftId: s.id, empId: e.id }, 'Spostare il turno in un giorno di apertura.');
+      else if (!within(day.ranges, s.start, s.end)) add('bloccante', 'fuori-apertura', `${e.name}, ${where}: il turno esce dall'orario di apertura.`, { shiftId: s.id, empId: e.id });
+      const t = input.templates[s.templateId];
+      if (!t || !t.enabled || t.start !== s.start || t.end !== s.end) add('bloccante', 'orario-non-abilitato', `${e.name}, ${where}: orario non presente tra le fasce abilitate.`, { shiftId: s.id, empId: e.id }, 'Un amministratore deve abilitare la fascia.');
+      else if (!e.allowedTemplateIds.has(s.templateId)) add('bloccante', 'fascia-non-ammessa', `${e.name}, ${where}: fascia non utilizzabile da questa persona.`, { shiftId: s.id, empId: e.id }, 'Ampliare le fasce della persona o autorizzare un\'eccezione.');
+      if (e.allowedStoreIds && !e.allowedStoreIds.has(s.storeId)) add('bloccante', 'negozio-non-ammesso', `${e.name}, ${where}: negozio escluso dal profilo della persona.`, { shiftId: s.id, empId: e.id });
+      if (!within(e.avail[s.date], s.start, s.end)) add('bloccante', 'indisponibile', `${e.name}, ${where}: la persona non è disponibile.`, { shiftId: s.id, empId: e.id }, 'Riassegnare o aggiornare la disponibilità.');
+      if (s.kind === 'extra') add('avviso', 'extra', `${e.name}, ${where}: EXTRA · oltre copertura, aggiunto per raggiungere il target.`, { shiftId: s.id, empId: e.id });
+      const mx = limitOn(e, 'maxShiftMinutes'); if (mx != null && s.end - s.start > mx) add('bloccante', 'limite', `${e.name}, ${where}: durata oltre il limite contrattuale di ${hours(mx)}.`, { shiftId: s.id, empId: e.id });
+    });
+
+    // Persone
+    input.employees.forEach(e => {
+      const list = (byEmp[e.id] || []).slice().sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start);
+      for (let i = 1; i < list.length; i++) for (let j = 0; j < i; j++) if (list[j].date === list[i].date && overlaps(list[i], list[j])) {
+        add('bloccante', 'sovrapposizione', `${e.name} — ${dayLabel(list[i].date)}: turni sovrapposti in ${storeName(input, list[j].storeId)} ${fmtRange(list[j].start, list[j].end)} e ${storeName(input, list[i].storeId)} ${fmtRange(list[i].start, list[i].end)}.`, { empId: e.id, shiftId: list[i].id }, 'Spostare uno dei due turni.');
+      }
+      const tot = list.reduce((n, s) => n + s.end - s.start, 0);
+      const durs = [...e.allowedTemplateIds].map(id => input.templates[id].duration);
+      if (!e.targetAllowed) add('bloccante', 'target-non-ammesso', `${e.name}: target di ${hours(e.target)} non ammesso senza autorizzazione.`, { empId: e.id }, 'Scegliere un target ammesso o registrare un\'eccezione.');
+      if (!compose(e.target, durs)) {
+        add('bloccante', 'target-non-componibile', `${e.name}: il target di ${hours(e.target)} non è raggiungibile con turni da ${[...new Set(durs)].map(hours).join(', ') || 'nessuna durata'}; autorizzare un turno parziale.`, { empId: e.id }, 'Autorizzare un turno parziale o personalizzato, oppure scegliere un target componibile.');
+      } else if (tot < e.target) {
+        add('bloccante', 'target-mancante', `${e.name}: target ${hours(e.target)}, assegnate ${hours(tot)}; mancano ${hours(e.target - tot)}${list.length ? '' : ''}${explainDeficit(input, e, list)}`, { empId: e.id }, 'Aggiungere un turno, ampliare la disponibilità o cambiare il target della settimana.');
+      } else if (tot > e.target) {
+        add('bloccante', 'target-superato', `${e.name}: target ${hours(e.target)}, assegnate ${hours(tot)}; ${hours(tot - e.target)} in eccesso.`, { empId: e.id }, 'Rimuovere o accorciare un turno.');
+      }
+      const mw = limitOn(e, 'maxWeeklyMinutes'); if (mw != null && tot > mw) add('bloccante', 'limite', `${e.name}: ${hours(tot)} oltre il limite contrattuale di ${hours(mw)}.`, { empId: e.id });
+      const ms = limitOn(e, 'maxShifts'); if (ms != null && list.length > ms) add('bloccante', 'limite', `${e.name}: ${list.length} turni oltre il limite di ${ms}.`, { empId: e.id });
+      const md = limitOn(e, 'maxDays'); const nd = new Set(list.map(s => s.date)).size; if (md != null && nd > md) add('bloccante', 'limite', `${e.name}: ${nd} giorni lavorati oltre il limite di ${md}.`, { empId: e.id });
+      if (e.authorization) add('info', 'eccezione', `${e.name}: eccezione autorizzata da ${e.authorization.by} — «${e.authorization.reason}».`, { empId: e.id });
+    });
+    const rank = { bloccante: 0, avviso: 1, info: 2 };
+    return issues.sort((a, b) => rank[a.level] - rank[b.level]);
+  }
+
+  function explainUncovered(input, r, byEmp) {
+    const count = {};
+    input.employees.forEach(e => {
+      const others = (byEmp[e.id] || []).filter(s => !(s.storeId === r.storeId && s.date === r.date && s.templateId === r.templateId));
+      const tot = others.reduce((n, s) => n + s.end - s.start, 0);
+      const why = reasonCannot(input, e, r, others, tot) || 'libera';
+      count[why] = (count[why] || 0) + 1;
+    });
+    if (count.libera) return { text: `copertura mancante; ${count.libera === 1 ? '1 persona compatibile' : count.libera + ' persone compatibili'} ancora assegnabili.`, action: 'Assegnare manualmente o rigenerare.' };
+    const lab = { indisponibile: 'indisponibili', sovrapposizione: 'già in turno', target: 'già al target', fascia: 'fascia non ammessa', negozio: 'negozio non ammesso', limite: 'al limite contrattuale' };
+    const parts = Object.entries(count).map(([k, n]) => `${n} ${lab[k]}`);
+    return { text: `nessuna persona disponibile e compatibile (${parts.join(', ') || 'nessuna persona'}).`, action: count.target ? 'Alzare il target di una persona o aggiungere personale.' : 'Aggiungere disponibilità o personale.' };
+  }
+  function explainDeficit(input, e, list) {
+    const tot = list.reduce((n, s) => n + s.end - s.start, 0);
+    let free = 0;
+    input.stores.forEach(st => Object.entries(st.days).forEach(([date, day]) => day.slots.forEach(tid => {
+      const t = input.templates[tid];
+      if (!reasonCannot(input, e, { storeId: st.id, date, templateId: tid, start: t.start, end: t.end }, list, tot)) free++;
+    })));
+    return free ? '.' : ' e non ci sono turni compatibili.';
+  }
+
+  function summary(input, shifts) {
+    return input.employees.map(e => {
+      const tot = shifts.filter(s => s.empId === e.id).reduce((n, s) => n + s.end - s.start, 0);
+      return { empId: e.id, name: e.name, target: e.target, assigned: tot, diff: tot - e.target, extra: shifts.filter(s => s.empId === e.id && s.kind === 'extra').length };
+    });
+  }
+
+  /** Validazione della configurazione, prima della generazione (§7.5). */
+  function validateConfig(company) {
+    const out = [];
+    company.templates.forEach(t => {
+      if (t.end <= t.start && !company.settings.allowOvernightShifts) out.push({ level: 'bloccante', msg: `Fascia «${t.name}»: la fine (${fmt(t.end)}) non segue l'inizio (${fmt(t.start)}).` });
+    });
+    const durs = company.templates.filter(t => t.enabled && t.type !== 'custom').map(t => t.end - t.start);
+    company.settings.allowedTargets.forEach(v => { if (!compose(v, durs)) out.push({ level: 'avviso', msg: `Il target ${hours(v)} non è componibile con le fasce abilitate.` }); });
+    company.employees.forEach(e => {
+      const ids = (e.profile && e.profile.templateIds) || company.templates.filter(t => t.type !== 'custom').map(t => t.id);
+      if (!company.templates.some(t => t.enabled && ids.includes(t.id))) out.push({ level: 'bloccante', msg: `${e.firstName} ${e.lastName}: nessuna fascia utilizzabile.` });
+    });
+    return out;
+  }
+
+  return { GIORNI, toMin, fmt, fmtRange, hours, addDays, dow, weekStartOf, weekDates, overlaps, within, compose,
+    resolveOpening, resolveInput, employeeTarget, employeeAvailability, allowedTargets, authorizationFor, overlapRequired,
+    reasonCannot, generate, validate, summary, validateConfig };
+});
