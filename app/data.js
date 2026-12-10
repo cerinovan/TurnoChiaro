@@ -1,0 +1,120 @@
+/* Collegamento al database (Supabase): accesso, caricamento e salvataggio.
+ * Salva solo ciò che è cambiato rispetto all'ultimo stato letto o salvato. Il server applica comunque
+ * le sue regole (RLS e trigger): una modifica non permessa viene respinta e segnalata. */
+(function (root) {
+  'use strict';
+  const A = root.TurnoAdapter;
+  let client = null;
+  const snaps = {};
+  let queue = Promise.resolve();
+
+  const must = r => { if (r.error) throw new Error(r.error.message); return r.data; };
+  const json = v => JSON.stringify(v);
+
+  function init(cfg) {
+    client = root.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, { auth: { persistSession: true, autoRefreshToken: true } });
+    return client;
+  }
+  async function user() { const { data } = await client.auth.getUser(); return data.user || null; }
+  const signIn = (email, password) => client.auth.signInWithPassword({ email, password }).then(must);
+  const signUp = (email, password) => client.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } }).then(must);
+  const resetPassword = email => client.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname }).then(must);
+  const updatePassword = password => client.auth.updateUser({ password }).then(must);
+  const signOut = () => client.auth.signOut();
+  const onAuth = fn => client.auth.onAuthStateChange((ev, session) => fn(ev, session));
+
+  async function memberships() {
+    const u = await user();
+    const rows = must(await client.from('memberships').select('role, active, company_id, companies(name, status)').eq('user_id', u.id).eq('active', true));
+    return rows.map(r => ({ companyId: r.company_id, role: r.role, name: r.companies.name, status: r.companies.status }));
+  }
+  const createCompany = (name, settings, templates) => client.rpc('create_company', { p_name: name, p_settings: settings, p_templates: templates }).then(must);
+  const members = cid => client.rpc('company_members', { p_company: cid }).then(must);
+  const addMember = (cid, email, role) => client.rpc('add_member', { p_company: cid, p_email: email, p_role: role }).then(must);
+  const setMember = (cid, uid, patch) => client.from('memberships').update(patch).eq('company_id', cid).eq('user_id', uid).select().then(must);
+
+  function snapshot(c) {
+    const s = { company: json(A.companyRow(c)), stores: {}, employees: {}, templates: {}, auths: new Set(), plans: {} };
+    c.stores.forEach(x => { s.stores[x.id] = json(A.storeRow(c.id, x)); });
+    c.employees.forEach(x => { s.employees[x.id] = json(A.employeeRow(c.id, x)); });
+    c.templates.forEach(x => { s.templates[x.id] = json(A.templateRow(c.id, x)); });
+    c.authorizations.forEach(x => s.auths.add(x.id));
+    Object.entries(c.plans).forEach(([w, p]) => { s.plans[w] = planKey(p); });
+    return s;
+  }
+  const planKey = p => json({ id: p.scheduleId, v: p.version, a: p.algo || '', s: p.shifts.map(A.shiftToJson) });
+
+  async function loadCompany(cid) {
+    const c = A.toCompany(await A.fetchCompany(client, cid));
+    snaps[cid] = snapshot(c);
+    return c;
+  }
+
+  async function writeRows(table, rowsBySnap, snapMap, rows) {
+    for (const row of rows) {
+      const j = json(row);
+      if (snapMap[row.id] === j) continue;
+      if (snapMap[row.id] === undefined) must(await client.from(table).insert(row));
+      else {
+        const { id, company_id, ...patch } = row;
+        const done = must(await client.from(table).update(patch).eq('id', id).select('id'));
+        if (!done.length) throw new Error('Modifica non consentita per il tuo ruolo');
+      }
+      snapMap[row.id] = j;
+    }
+  }
+
+  async function saveNow(c) {
+    const s = snaps[c.id]; if (!s) return;
+    const cr = A.companyRow(c);
+    if (json(cr) !== s.company) {
+      const { id, ...patch } = cr;
+      const done = must(await client.from('companies').update(patch).eq('id', id).select('id'));
+      if (!done.length) throw new Error('Solo un amministratore modifica le impostazioni aziendali');
+      s.company = json(cr);
+    }
+    await writeRows('shift_templates', null, s.templates, c.templates.map(t => A.templateRow(c.id, t)));
+    for (const id of Object.keys(s.templates)) {
+      if (!c.templates.some(t => t.id === id)) { must(await client.from('shift_templates').delete().eq('id', id)); delete s.templates[id]; }
+    }
+    await writeRows('stores', null, s.stores, c.stores.map(x => A.storeRow(c.id, x)));
+    await writeRows('employees', null, s.employees, c.employees.map(x => A.employeeRow(c.id, x)));
+    for (const a of c.authorizations) {
+      if (s.auths.has(a.id)) continue;
+      must(await client.from('authorizations').insert(A.authorizationRow(c.id, a)));
+      s.auths.add(a.id);
+    }
+    for (const [week, p] of Object.entries(c.plans)) {
+      if (p.status !== 'bozza' || (!p.scheduleId && !p.shifts.length)) continue;
+      if (!p.scheduleId) p.scheduleId = crypto.randomUUID();
+      const k = planKey(p);
+      if (s.plans[week] === k) continue;
+      must(await client.rpc('save_draft', { p_company: c.id, p_schedule: p.scheduleId, p_week: week, p_version: p.version,
+        p_algorithm: p.algo || null, p_shifts: p.shifts.map(A.shiftToJson) }));
+      s.plans[week] = k;
+    }
+    const fresh = c.audit.filter(a => a._new);
+    if (fresh.length) {
+      must(await client.from('audit').insert(fresh.slice().reverse().map(a => ({ company_id: c.id, actor: a.by, action: a.action }))));
+      fresh.forEach(a => { delete a._new; });
+    }
+  }
+  /** Accoda un salvataggio: i salvataggi non si sovrappongono mai. */
+  function save(c) { queue = queue.catch(() => {}).then(() => saveNow(c)); return queue; }
+
+  async function publish(c, p) {
+    await save(c);
+    const { data, error } = await client.functions.invoke('publish', { body: { companyId: c.id, scheduleId: p.scheduleId } });
+    if (error) {
+      let body = null;
+      try { body = await error.context.json(); } catch (e) { /* risposta non JSON */ }
+      const err = new Error((body && body.error) || error.message);
+      err.issues = body && body.issues;
+      throw err;
+    }
+    return data;
+  }
+
+  root.TurnoData = { init, user, signIn, signUp, signOut, resetPassword, updatePassword, onAuth, memberships, createCompany,
+    members, addMember, setMember, loadCompany, save, publish };
+})(typeof self !== 'undefined' ? self : this);

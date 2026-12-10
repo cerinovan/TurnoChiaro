@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const E = require('../engine.js');
-const D = require('../demo.js');
+const E = require('../app/engine.js');
+const D = require('../app/demo.js');
 const WEEK = '2026-12-14';
 const m = E.toMin;
 

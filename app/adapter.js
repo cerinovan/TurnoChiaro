@@ -1,0 +1,77 @@
+/* Conversione tra righe del database (Supabase) e forma usata dal motore e dall'interfaccia.
+ * Condiviso tra app (browser) e servizio di pubblicazione (Deno), così entrambi validano gli stessi dati. */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.TurnoAdapter = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+  const TABLES = ['stores', 'employees', 'shift_templates', 'authorizations', 'schedules', 'shifts'];
+
+  /** Legge tutti i dati di un'azienda con un client Supabase (le regole RLS limitano a ciò che l'utente può vedere). */
+  async function fetchCompany(client, companyId) {
+    const one = (t, q) => q.then(r => { if (r.error) throw new Error(t + ': ' + r.error.message); return r.data; });
+    const [company, ...rest] = await Promise.all([
+      one('companies', client.from('companies').select('*').eq('id', companyId).single()),
+      ...TABLES.map(t => one(t, client.from(t).select('*').eq('company_id', companyId))),
+      one('audit', client.from('audit').select('*').eq('company_id', companyId).order('at', { ascending: false }).limit(100))
+    ]);
+    const rows = { company };
+    TABLES.forEach((t, i) => { rows[t] = rest[i]; });
+    rows.audit = rest[TABLES.length];
+    return rows;
+  }
+
+  const shiftFromRow = r => ({ id: r.id, empId: r.employee_id, storeId: r.store_id, date: r.date, templateId: r.template_id,
+    start: r.start_min, end: r.end_min, kind: r.kind, locked: r.locked });
+  const shiftToJson = s => ({ id: s.id, empId: s.empId, storeId: s.storeId, date: s.date, templateId: s.templateId,
+    start: s.start, end: s.end, kind: s.kind, locked: !!s.locked });
+  const fmtAt = t => t ? new Date(t).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }) : '';
+
+  function toCompany(rows) {
+    const c = rows.company;
+    const emps = rows.employees.map(r => ({ id: r.id, code: r.code, firstName: r.first_name, lastName: r.last_name, baseStoreId: r.base_store_id,
+      role: r.role, active: r.active, profile: r.profile || {}, availability: r.availability || {}, weeks: r.weeks || {}, limits: r.limits || {} }));
+    const name = id => { const e = emps.find(x => x.id === id); return e ? e.firstName + ' ' + e.lastName : ''; };
+    const byWeek = {};
+    rows.schedules.forEach(s => { (byWeek[s.week_start] = byWeek[s.week_start] || []).push(s); });
+    const plans = {};
+    Object.entries(byWeek).forEach(([week, list]) => {
+      list.sort((a, b) => b.version - a.version);
+      const cur = list.find(s => s.status === 'bozza') || list.find(s => s.status === 'pubblicato') || list[0];
+      plans[week] = {
+        scheduleId: cur.id, version: cur.version, status: cur.status === 'bozza' ? 'bozza' : 'pubblicato',
+        algo: cur.algorithm || '', maxVersion: list[0].version,
+        shifts: rows.shifts.filter(x => x.schedule_id === cur.id).map(shiftFromRow),
+        versions: list.filter(s => s.status !== 'bozza').map(s => ({ n: s.version, state: s.status, at: fmtAt(s.published_at), by: s.published_by_name || '',
+          shifts: rows.shifts.filter(x => x.schedule_id === s.id).length, summary: s.summary }))
+      };
+    });
+    return {
+      id: c.id, name: c.name, legalName: c.legal_name, code: c.code, timezone: c.timezone, status: c.status, settings: c.settings,
+      templates: rows.shift_templates.map(r => ({ id: r.id, storeId: r.store_id, name: r.name, start: r.start_min, end: r.end_min, type: r.type,
+        enabled: r.enabled, enabledBy: r.enabled_by || '', enabledAt: fmtAt(r.enabled_at) })),
+      stores: rows.stores.map(r => ({ id: r.id, code: r.code, name: r.name, address: r.address, active: r.active, opening: r.opening || {},
+        exceptions: r.exceptions || {}, overlapDays: r.overlap_days || {}, templateIds: r.template_ids, staffPerSlot: r.staff_per_slot })),
+      employees: emps,
+      authorizations: rows.authorizations.map(r => ({ id: r.id, empId: r.employee_id, empName: name(r.employee_id), weekKey: r.week_start,
+        status: r.status, exceptionType: r.exception_type, targetMinutes: r.target_minutes, templateIds: r.template_ids || [], reason: r.reason,
+        by: r.approved_by_name, at: fmtAt(r.approved_at) })),
+      audit: rows.audit.map(r => ({ at: fmtAt(r.at), by: r.actor, action: r.action })),
+      plans
+    };
+  }
+
+  // Righe scrivibili dal client (solo i campi che l'utente può impostare).
+  const companyRow = c => ({ id: c.id, name: c.name, legal_name: c.legalName || '', code: c.code || '', timezone: c.timezone, settings: c.settings });
+  const storeRow = (cid, s) => ({ id: s.id, company_id: cid, code: s.code, name: s.name, address: s.address || '', active: s.active !== false,
+    opening: s.opening || {}, exceptions: s.exceptions || {}, overlap_days: s.overlapDays || {}, template_ids: s.templateIds || null, staff_per_slot: s.staffPerSlot || null });
+  const employeeRow = (cid, e) => ({ id: e.id, company_id: cid, code: e.code, first_name: e.firstName, last_name: e.lastName || '',
+    base_store_id: e.baseStoreId || null, role: e.role || '', active: e.active !== false, profile: e.profile || {}, availability: e.availability || {},
+    weeks: e.weeks || {}, limits: e.limits || {} });
+  const templateRow = (cid, t) => ({ id: t.id, company_id: cid, store_id: t.storeId || null, name: t.name, start_min: t.start, end_min: t.end,
+    type: t.type, enabled: t.enabled, enabled_by: t.enabledBy || null });
+  const authorizationRow = (cid, a) => ({ id: a.id, company_id: cid, employee_id: a.empId, week_start: a.weekKey, exception_type: a.exceptionType || 'turno parziale',
+    target_minutes: a.targetMinutes, template_ids: a.templateIds || [], reason: a.reason, approved_by_name: a.by || '', status: a.status || 'approvata' });
+
+  return { fetchCompany, toCompany, shiftFromRow, shiftToJson, companyRow, storeRow, employeeRow, templateRow, authorizationRow };
+});

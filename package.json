@@ -1,0 +1,11 @@
+{
+  "name": "turnochiaro",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "test": "node --test test/engine.test.js test/adapter.test.js",
+    "test:db": "scripts/test-db.sh",
+    "build": "node scripts/build.mjs",
+    "serve": "node scripts/build.mjs && npx --yes http-server dist -p 8080 -c-1"
+  }
+}

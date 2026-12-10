@@ -1,0 +1,10 @@
+project_id = "turnochiaro"
+
+[api]
+schemas = ["public"]
+
+[auth]
+site_url = "http://localhost:8080"
+
+[functions.publish]
+verify_jwt = true

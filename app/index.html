@@ -2,9 +2,17 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#b8f5d0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Turnochiaro">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <title>Turnochiaro</title>
-<meta name="claude:search" content="Prototipo di pianificazione turni settimanali per più negozi e più aziende. Si genera una proposta di turni, la si corregge a mano e la si pubblica solo senza conflitti; orari, fasce e target sono configurabili. Tabellone settimanale in bianco e nero con un campo verde menta, simile a un planner di turni o a un rota.">
+<meta name="claude:search" content="App di pianificazione turni settimanali per più negozi e più aziende. Si genera una proposta di turni, la si corregge a mano e la si pubblica solo senza conflitti; orari, fasce e target sono configurabili. Tabellone settimanale in bianco e nero con un campo verde menta, simile a un planner di turni o a un rota.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
 <style>
@@ -23,8 +31,16 @@ h1,h2,h3,.num{font-family:"Space Grotesk",Inter,sans-serif;letter-spacing:-.02em
 h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0}
 h2{font-size:22px;margin:0 0 12px}
 h3{font-size:17px;margin:0 0 8px}
-.band{padding:20px max(4vw,16px)}
-header.band{border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;padding-block:14px}
+.band{padding:20px max(4vw,16px,env(safe-area-inset-right,0px)) 20px max(4vw,16px,env(safe-area-inset-left,0px))}
+header.band{padding-top:max(14px,env(safe-area-inset-top,0px))}
+.sync{font-size:13px;color:var(--mute)}.sync.err{color:var(--red);font-weight:600}
+.auth{max-width:420px;margin:0 auto;display:grid;gap:12px}
+.auth label{display:grid;gap:4px;font-size:14px}
+.auth input{width:100%}
+input[type=email],input[type=password]{min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);width:100%}
+.inactive{opacity:.6}
+.empty{border:2px dashed var(--line);border-radius:12px;padding:24px;text-align:center}
+header.band{border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;padding-bottom:14px}
 .brand{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
 .brand b{font:700 22px "Space Grotesk",sans-serif}
 .demo{font-size:13px;color:var(--mute)}
@@ -103,8 +119,9 @@ dialog label{display:grid;gap:4px;font-size:14px}
 </head>
 <body>
 <header class="band">
-  <div class="brand"><b>Turnochiaro</b><span class="demo">Prototipo: dati demo di sessione, nessuna persistenza né autenticazione reale; i permessi qui non sono sicurezza.</span></div>
-  <div class="row">
+  <div class="brand"><b>Turnochiaro</b><span class="demo" id="mode"></span></div>
+  <div class="row" id="who" hidden><span class="sync" id="sync" role="status"></span><span class="note" id="email"></span><button id="logout">Esci</button></div>
+  <div class="row" id="cobar">
     <label for="company">Azienda</label>
     <select id="company"></select>
     <span id="role" class="pill"></span>
@@ -116,21 +133,41 @@ dialog label{display:grid;gap:4px;font-size:14px}
 <main id="main"></main>
 <div id="live" class="note" aria-live="polite" style="position:absolute;left:-9999px"></div>
 <dialog id="dlg" aria-labelledby="dlgT"><form id="dlgF" method="dialog"></form></dialog>
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="engine.js"></script>
+<script src="adapter.js"></script>
+<script src="data.js"></script>
 <script src="demo.js"></script>
 <script>
 {
-const E = window.TurnoEngine, data = window.TurnoDemo.build();
-const st = { cid: 'az-a', view: 'plan', week: '2026-12-14', store: '' };
+const E = window.TurnoEngine, D = window.TurnoData, cfg = window.TurnoConfig || {};
+const wantsCloud = !!cfg.supabaseUrl, cloud = wantsCloud && !!window.supabase && !!D;
+const pad = n => String(n).padStart(2, '0');
+const today = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+const newId = () => (crypto.randomUUID ? crypto.randomUUID() : 'id' + Date.now().toString(36) + Math.random().toString(36).slice(2));
+let data = cloud ? { user: { name: '', memberships: {} }, list: [], companies: [] } : window.TurnoDemo.build();
+const st = { cid: cloud ? '' : 'az-a', view: 'plan', week: cloud ? E.weekStartOf(today(), 0) : '2026-12-14', store: '', pubError: null, members: null };
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const co = () => data.companies.find(c => c.id === st.cid);
 const role = () => data.user.memberships[st.cid];
 const isAdmin = () => role() === 'amministratore';
 const now = () => { const d = new Date(); return d.toLocaleDateString('it-IT') + ' ' + d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }); };
-const audit = (action) => co().audit.unshift({ at: now(), by: data.user.name + ' (' + role() + ')', action });
+const audit = (action) => co().audit.unshift({ at: now(), by: data.user.name + ' (' + role() + ')', action, _new: true });
+let saveTimer = null;
+function setSync(txt, err) { const el = $('#sync'); if (el) { el.textContent = txt; el.classList.toggle('err', !!err); } }
+function persist() {
+  if (!cloud || !co()) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const c = co(); setSync('Salvataggio…');
+    D.save(c).then(() => setSync('Salvato')).catch(err => setSync('Non salvato: ' + err.message, true));
+  }, 500);
+}
 const say = t => { $('#live').textContent = t; };
 const dlabel = d => E.GIORNI[E.dow(d)].slice(0, 3) + ' ' + Number(d.slice(8)) ;
+const weekRange = (a, b) => { const f = (d, o) => new Date(d + 'T12:00:00').toLocaleDateString('it-IT', o); return 'dal ' + (a.slice(5, 7) === b.slice(5, 7) ? f(a, { day: 'numeric' }) : f(a, { day: 'numeric', month: 'long' })) + ' al ' + f(b, { day: 'numeric', month: 'long', year: 'numeric' }); };
 const longDate = d => new Date(d + 'T12:00:00').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
 const rangesTxt = r => !r ? '' : r.length ? r.map(x => E.fmtRange(x[0], x[1])).join(', ') : 'chiuso';
 function parseRanges(txt) {
@@ -139,7 +176,6 @@ function parseRanges(txt) {
   if (t === 'chiuso' || t === 'no') return [];
   return t.split(',').map(p => { const [a, b] = p.split(/[–-]/).map(x => E.toMin(x.trim())); if (b <= a) throw new Error('Intervallo non valido: ' + p); return [a, b]; });
 }
-let uid = 1;
 
 // ---------- Piano ----------
 function plan() {
@@ -147,20 +183,34 @@ function plan() {
   if (!c.plans[st.week]) c.plans[st.week] = { status: 'bozza', version: 1, shifts: [], versions: [] };
   return c.plans[st.week];
 }
-function editable() { const p = plan(); if (p.status === 'pubblicato') { p.versions.forEach(v => { if (v.n === p.version) v.state = 'pubblicato'; }); p.version++; p.status = 'bozza'; p.shifts = p.shifts.map(s => ({ ...s })); audit(`Settimana ${st.week}: aperta bozza v${p.version} da piano pubblicato`); } return p; }
+function editable() {
+  const p = plan();
+  if (p.status === 'pubblicato') {
+    p.version = Math.max(p.version, p.maxVersion || 0) + 1; p.maxVersion = p.version;
+    p.scheduleId = null; p.status = 'bozza'; p.shifts = p.shifts.map(s => ({ ...s, id: newId() }));
+    audit(`Settimana ${st.week}: aperta bozza v${p.version} da piano pubblicato`);
+  }
+  return p;
+}
 const input = () => E.resolveInput(co(), st.week);
 function doGenerate() {
   const p = editable(), inp = input();
   const g = E.generate(inp, { locked: p.shifts.filter(s => s.locked) });
-  p.shifts = g.shifts.map(s => ({ ...s, id: 's' + (uid++) }));
+  p.shifts = g.shifts.map(s => ({ ...s, id: newId() }));
   p.algo = g.algorithm + ' ' + g.algorithmVersion;
   audit(`Settimana ${st.week}: proposta generata (${p.shifts.length} turni, ${g.nodes} nodi esplorati${g.exhausted ? ', ricerca interrotta per limite' : ''})`);
   say('Proposta generata');
   render();
 }
-function doPublish() {
+async function doPublish() {
   const p = plan(), inp = input(), v = E.validate(inp, p.shifts);
   if (v.some(i => i.level === 'bloccante')) return;
+  if (cloud) {
+    st.pubError = null; setSync('Pubblicazione…');
+    try { await D.publish(co(), p); await openCompany(st.cid); say('Piano pubblicato'); setSync('Pubblicato'); }
+    catch (err) { st.pubError = err; setSync('Pubblicazione respinta', true); render(); }
+    return;
+  }
   p.versions.forEach(x => { if (x.state === 'pubblicato') x.state = 'sostituito'; });
   p.versions.unshift({ n: p.version, state: 'pubblicato', at: now(), by: data.user.name, shifts: p.shifts.length,
     summary: E.summary(inp, p.shifts), snapshot: JSON.stringify({ templates: co().templates, settings: co().settings }) });
@@ -172,6 +222,12 @@ function doPublish() {
 
 // ---------- Viste ----------
 function viewPlan() {
+  const c0 = co();
+  if (!c0.stores.some(s => s.active !== false) || !c0.employees.some(e => e.active !== false)) {
+    return `<section class="band"><div class="empty"><h1>Iniziamo</h1><p>Per pianificare servono almeno un negozio e una persona.</p>
+      <div class="row" style="justify-content:center"><button data-goto="stores" class="pri">Aggiungi un negozio</button><button data-goto="people">Aggiungi una persona</button></div>
+      <p class="note">Orari e fasce predefiniti (09:00–15:00, 15:00–21:00, compresenza 13:00–19:00) si cambiano in Impostazioni azienda.</p></div></section>`;
+  }
   const c = co(), p = plan(), inp = input(), issues = E.validate(inp, p.shifts), sum = E.summary(inp, p.shifts);
   const block = issues.filter(i => i.level === 'bloccante'), warn = issues.filter(i => i.level === 'avviso');
   const status = p.status === 'pubblicato' ? ['pub', 'Pubblicato v' + p.version] : block.length ? ['bad', 'Bozza v' + p.version + ' · ' + block.length + ' bloccanti'] : ['ok', 'Pronto per pubblicazione v' + p.version];
@@ -213,7 +269,7 @@ function viewPlan() {
   return `
   <section class="band hero" aria-labelledby="t1">
     <div><h1 id="t1">${block.length ? `Settimana con ${block.length} ${block.length === 1 ? 'conflitto rigido' : 'conflitti rigidi'}` : p.status === 'pubblicato' ? 'Piano pubblicato' : 'Nessuna violazione rigida rilevata'}</h1>
-    <p>${esc(c.name)} · settimana dal ${longDate(dates[0])} al ${longDate(dates[6])}. ${p.algo ? 'Proposta generata con ' + esc(p.algo) + '; piano valido secondo i controlli applicati, non dichiarato ottimo.' : 'Nessuna proposta generata.'}</p></div>
+    <p>${esc(c.name)} · settimana ${weekRange(dates[0], dates[6])}. ${p.algo ? 'Proposta generata con ' + esc(p.algo) + '; piano valido secondo i controlli applicati, non dichiarato ottimo.' : 'Nessuna proposta generata.'}</p></div>
     <div class="stat"><div><span class="num">${covered}/${reqTot}</span><span>coperture richieste</span></div><div><span class="num">${onTarget}/${sum.length}</span><span>persone a target</span></div><div><span class="num">${extras}</span><span>turni extra</span></div></div>
   </section>
   <div class="band toolbar">
@@ -229,7 +285,7 @@ function viewPlan() {
   <thead><tr><th scope="col">Fascia</th>${dates.map(d => `<th class="day" scope="col">${dlabel(d)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div></div>
   <div class="band cols">
     <section aria-labelledby="t2"><h2 id="t2">Ore della settimana</h2>${meters}<p class="note">Il target va raggiunto esattamente; gli extra contano nel target.</p></section>
-    <section aria-labelledby="t3"><h2 id="t3">Diagnostica (${block.length} bloccanti, ${warn.length} avvisi)</h2><ul class="issues">${list}</ul></section>
+    <section aria-labelledby="t3"><h2 id="t3">Diagnostica (${block.length} bloccanti, ${warn.length} avvisi)</h2>${st.pubError ? `<ul class="issues"><li class="bloccante"><b>Pubblicazione respinta dal server</b> ${esc(st.pubError.message)}${(st.pubError.issues || []).map(i => `<span class="act">${esc(i.msg)}</span>`).join('')}</li></ul>` : ''}<ul class="issues">${list}</ul></section>
   </div>`;
 }
 
@@ -238,14 +294,18 @@ function inh(src) { return src === 'settimana' || src === 'eccezione' || src ===
 function viewPeople() {
   const c = co(), inp = input(), sum = E.summary(inp, plan().shifts), adm = isAdmin();
   const durs = c.templates.filter(t => t.enabled && t.type !== 'custom').map(t => t.end - t.start);
-  return `<section class="band"><h1>Persone</h1><p class="note">Target, disponibilità e limiti per la settimana ${dlabel(st.week)}. I valori vuoti ereditano dal livello superiore.</p>` + c.employees.map(e => {
+  const add = adm ? `<div class="panel"><h2>Nuova persona</h2><div class="row"><input type="text" id="pf" aria-label="Nome" placeholder="Nome"><input type="text" id="pl" aria-label="Cognome" placeholder="Cognome">
+    <select id="pb" aria-label="Negozio base"><option value="">Negozio base…</option>${c.stores.filter(s => s.active !== false).map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select>
+    <select id="pt" aria-label="Target predefinito">${c.settings.allowedTargets.map(v => `<option value="${v}">${E.hours(v)}</option>`).join('')}</select><button id="padd" class="pri">Aggiungi</button></div></div>` : '';
+  return `<section class="band"><h1>Persone</h1><p class="note">Target, disponibilità e limiti per la settimana ${dlabel(st.week)}. I valori vuoti ereditano dal livello superiore. Disponibilità: «09:00–15:00», più intervalli separati da virgola, «no» per non disponibile.</p>${add}` + c.employees.map(e => {
     const t = E.employeeTarget(c, e, st.week), allowed = E.allowedTargets(c, e), auth = E.authorizationFor(c, e.id, st.week), s = sum.find(x => x.empId === e.id) || { assigned: 0 };
     const opts = allowed.map(v => `<option value="${v}"${v === t.value ? ' selected' : ''}>${E.hours(v)}</option>`).join('') +
       (auth ? `<option value="${auth.targetMinutes}"${auth.targetMinutes === t.value ? ' selected' : ''}>${E.hours(auth.targetMinutes)} (eccezione autorizzata)</option>` : '');
     const tplIds = (e.profile.templateIds) || null;
     const days = [0, 1, 2, 3, 4, 5, 6];
     const wk = (e.weeks[st.week] || {}).avail || {};
-    return `<div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(e.firstName + ' ' + e.lastName)}</h2><span class="note">Base: ${esc((c.stores.find(x => x.id === e.baseStoreId) || {}).name)} (informativo) · ${E.hours(s.assigned)} / ${E.hours(t.value)}</span></div>
+    if (e.active === false) return `<div class="panel inactive"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(e.firstName + ' ' + e.lastName)}</h2><span class="note">Non attiva</span>${adm ? `<button data-pact="${esc(e.id)}">Riattiva</button>` : ''}</div></div>`;
+    return `<div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(e.firstName + ' ' + e.lastName)}</h2><span class="note">Base: ${esc((c.stores.find(x => x.id === e.baseStoreId) || {}).name || 'nessuno')} (informativo) · ${E.hours(s.assigned)} / ${E.hours(t.value)}</span>${adm ? `<button data-pact="${esc(e.id)}">Disattiva</button>` : ''}</div>
       <div class="row" style="margin-top:10px">
         <label>Target settimana <select data-target="${e.id}">${opts}</select></label>${inh(t.source)}
         ${!E.compose(2340, durs) ? `<button data-auth="${e.id}"${adm ? '' : ' disabled title="Solo amministratore"'}>${auth ? 'Eccezione registrata' : 'Richiedi 39 ore…'}</button>` : ''}
@@ -255,15 +315,16 @@ function viewPeople() {
       <h3 style="margin-top:14px">Fasce utilizzabili ${tplIds ? '<span class="ovr">sovrascritto</span>' : '<span class="inh">ereditato: tutte le fasce non personalizzate</span>'}</h3>
       <div class="row">${c.templates.filter(x => x.enabled).map(x => `<label><input type="checkbox" data-tpl="${e.id}|${x.id}"${(tplIds || c.templates.filter(y => y.type !== 'custom').map(y => y.id)).includes(x.id) ? ' checked' : ''}${adm ? '' : ' disabled'}>${esc(x.name)} ${E.fmtRange(x.start, x.end)}</label>`).join('')}</div>
       <h3 style="margin-top:14px">Limiti contrattuali facoltativi</h3>
-      <div class="row">${[['maxWeeklyMinutes', 'Ore settimanali max', 60], ['maxShifts', 'Turni max', 1], ['maxDays', 'Giorni max', 1], ['maxShiftMinutes', 'Durata turno max (ore)', 60]].map(([k, lab, f]) => { const l = e.limits[k]; return `<label><input type="checkbox" data-lim="${e.id}|${k}"${l.enabled ? ' checked' : ''}${adm ? '' : ' disabled'}>${lab}</label><input type="number" min="0" style="width:6em" aria-label="${lab}" data-limv="${e.id}|${k}|${f}" value="${l.value / f}"${adm ? '' : ' disabled'}><span class="note">${l.enabled ? 'attivo, rigido' : 'disattivato'}</span>`; }).join('')}</div>
+      <div class="row">${[['maxWeeklyMinutes', 'Ore settimanali max', 60], ['maxShifts', 'Turni max', 1], ['maxDays', 'Giorni max', 1], ['maxShiftMinutes', 'Durata turno max (ore)', 60]].map(([k, lab, f]) => { const l = e.limits[k] || { enabled: false, value: k === 'maxWeeklyMinutes' ? 2160 : k === 'maxShiftMinutes' ? 480 : 6 }; return `<label><input type="checkbox" data-lim="${e.id}|${k}"${l.enabled ? ' checked' : ''}${adm ? '' : ' disabled'}>${lab}</label><input type="number" min="0" style="width:6em" aria-label="${lab}" data-limv="${e.id}|${k}|${f}" value="${l.value / f}"${adm ? '' : ' disabled'}><span class="note">${l.enabled ? 'attivo, rigido' : 'disattivato'}</span>`; }).join('')}</div>
       <p class="note">I limiti non sono consulenza legale: verificare con il consulente del lavoro.</p></div>`;
   }).join('') + '</section>';
 }
 
 function viewStores() {
   const c = co(), adm = isAdmin(), days = [0, 1, 2, 3, 4, 5, 6];
-  return `<section class="band"><h1>Negozi</h1><p class="note">Orari per giorno (es. 09:00–13:00, 15:00–19:00 oppure «chiuso»); vuoto = orario aziendale. La compresenza non è mai automatica.${adm ? '' : ' Solo un amministratore modifica gli orari; la compresenza può essere gestita dal pianificatore.'}</p>` + c.stores.map(s => `
-    <div class="panel"><h2>${esc(s.name)} <span class="note">${esc(s.code)} · ${esc(s.address)}</span></h2>
+  const add = adm ? `<div class="panel"><h2>Nuovo negozio</h2><div class="row"><input type="text" id="sn" aria-label="Nome" placeholder="Nome"><input type="text" id="sc" aria-label="Codice" placeholder="Codice (es. CEN)" style="width:10em"><input type="text" id="sa" aria-label="Indirizzo" placeholder="Indirizzo"><button id="sadd" class="pri">Aggiungi</button></div></div>` : '';
+  return `<section class="band"><h1>Negozi</h1><p class="note">Orari per giorno (es. 09:00–13:00, 15:00–19:00 oppure «chiuso»); vuoto = orario aziendale. La compresenza non è mai automatica.${adm ? '' : ' Solo un amministratore modifica gli orari; la compresenza può essere gestita dal pianificatore.'}</p>${add}` + c.stores.map(s => s.active === false ? `<div class="panel inactive"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(s.name)}</h2><span class="note">Non attivo</span>${adm ? `<button data-sact="${esc(s.id)}">Riattiva</button>` : ''}</div></div>` : `
+    <div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(s.name)} <span class="note">${esc(s.code)} · ${esc(s.address)}</span></h2>${adm ? `<button data-sact="${esc(s.id)}">Disattiva</button>` : ''}</div>
     <h3>Orario di apertura settimanale</h3><div class="grid7">${days.map(d => { const own = s.opening[d]; return `<label>${E.GIORNI[d].slice(0, 3)}<input type="text" data-open="${s.id}|${d}" value="${esc(rangesTxt(own))}" placeholder="${esc(rangesTxt(c.settings.opening[d]))}"${adm ? '' : ' disabled'}>${own !== undefined && own !== null ? '<span class="ovr">negozio</span>' : '<span class="inh">azienda</span>'}</label>`; }).join('')}</div>
     <h3 style="margin-top:14px">Compresenza richiesta</h3><div class="row">${days.map(d => `<label><input type="checkbox" data-ovl="${s.id}|${d}"${s.overlapDays[d] ? ' checked' : ''}>${E.GIORNI[d]}</label>`).join('')}</div>
     <h3 style="margin-top:14px">Eccezioni per data</h3>
@@ -274,7 +335,7 @@ function viewStores() {
 function viewSettings() {
   const c = co(), adm = isAdmin(), cfg = E.validateConfig(c), days = [0, 1, 2, 3, 4, 5, 6];
   const used = id => Object.values(c.plans).some(p => p.versions.length && p.shifts.some(s => s.templateId === id));
-  return `<section class="band"><h1>Impostazioni azienda</h1><p class="note">${esc(c.legalName)} · fuso ${esc(c.timezone)} · ${adm ? 'Sei amministratore di questa azienda.' : 'Sei pianificatore: le impostazioni sono in sola lettura (il backend reale lo verificherebbe comunque).'}</p>
+  return `<section class="band"><h1>Impostazioni azienda</h1><p class="note">${esc(c.legalName)} · fuso ${esc(c.timezone)} · ${adm ? 'Sei amministratore di questa azienda.' : 'Sei pianificatore: le impostazioni sono in sola lettura' + (cloud ? ', e il server lo verifica.' : '.')}</p>
   ${cfg.length ? `<ul class="issues">${cfg.map(i => `<li class="${i.level}"><b>${i.level}</b> ${esc(i.msg)}</li>`).join('')}</ul>` : ''}
   <div class="panel"><h2>Catalogo fasce</h2><div class="scroll"><table><thead><tr><th>Nome</th><th>Orario</th><th>Durata</th><th>Tipo</th><th>Stato</th><th></th></tr></thead><tbody>
   ${c.templates.map(t => `<tr><td>${esc(t.name)}</td><td class="num">${E.fmtRange(t.start, t.end)}</td><td>${E.hours(t.end - t.start)}</td><td>${{ standard: 'Standard', overlap: 'Compresenza', custom: 'Personalizzata' }[t.type]}</td><td>${t.enabled ? 'Abilitata' : 'Disattivata'}${t.enabledBy ? `<span class="inh">da ${esc(t.enabledBy)}, ${esc(t.enabledAt)}</span>` : ''}</td><td><button data-toggle="${t.id}"${adm ? '' : ' disabled'}>${t.enabled ? 'Disattiva' : 'Riattiva'}</button>${used(t.id) ? '' : ` <button data-del="${t.id}"${adm ? '' : ' disabled'}>Elimina</button>`}</td></tr>`).join('')}
@@ -283,7 +344,18 @@ function viewSettings() {
   <p class="note">Una fascia usata in piani pubblicati non si elimina: si disattiva.</p></div>
   <div class="panel"><h2>Target settimanali ammessi</h2><div class="row"><input type="text" id="targets" aria-label="Target in ore, separati da virgola" value="${c.settings.allowedTargets.map(v => v / 60).join(', ')}" ${adm ? '' : 'disabled'}><button id="tsave" ${adm ? '' : 'disabled'}>Salva target</button></div><p class="note">Un target è raggiungibile solo se componibile con le durate delle fasce abilitate.</p></div>
   <div class="panel"><h2>Orario di apertura predefinito</h2><div class="grid7">${days.map(d => `<label>${E.GIORNI[d].slice(0, 3)}<input type="text" data-dopen="${d}" value="${esc(rangesTxt(c.settings.opening[d]))}" ${adm ? '' : 'disabled'}></label>`).join('')}</div>
-  <div class="row" style="margin-top:12px"><label>Persone per fascia <input type="number" min="1" id="spp" value="${c.settings.staffPerSlot}" style="width:5em" ${adm ? '' : 'disabled'}></label></div></div></section>`;
+  <div class="row" style="margin-top:12px"><label>Persone per fascia <input type="number" min="1" id="spp" value="${c.settings.staffPerSlot}" style="width:5em" ${adm ? '' : 'disabled'}></label></div></div>
+  ${cloud ? `<div class="panel"><h2>Utenti</h2><div id="members">${membersHtml()}</div>${adm ? `<div class="row" style="margin-top:12px"><input type="email" id="me" aria-label="Email" placeholder="email@esempio.it" style="width:auto;flex:1 1 220px"><select id="mr" aria-label="Ruolo"><option value="pianificatore">Pianificatore</option><option value="amministratore">Amministratore</option></select><button id="madd">Aggiungi utente</button></div><p class="note">La persona deve prima creare il suo account su questa app con la stessa email.</p>` : ''}</div>` : ''}</section>`;
+}
+
+function membersHtml() {
+  if (!st.members) { loadMembers(); return '<p class="note">Caricamento…</p>'; }
+  const adm = isAdmin();
+  return `<table><thead><tr><th>Email</th><th>Ruolo</th><th></th></tr></thead><tbody>${st.members.map(m => `<tr${m.active ? '' : ' class="inactive"'}><td>${esc(m.email)}</td><td>${m.role === 'amministratore' ? 'Amministratore' : 'Pianificatore'}${m.active ? '' : ' (disattivato)'}</td><td>${adm && m.email !== data.user.name ? `<button data-mrole="${esc(m.user_id)}|${m.role === 'amministratore' ? 'pianificatore' : 'amministratore'}">Rendi ${m.role === 'amministratore' ? 'pianificatore' : 'amministratore'}</button> <button data-mact="${esc(m.user_id)}|${m.active ? '0' : '1'}">${m.active ? 'Disattiva' : 'Riattiva'}</button>` : ''}</td></tr>`).join('')}</tbody></table>`;
+}
+async function loadMembers() {
+  try { st.members = await D.members(st.cid); } catch (err) { st.members = []; setSync(err.message, true); }
+  const el = $('#members'); if (el) el.innerHTML = membersHtml();
 }
 
 function viewHistory() {
@@ -312,8 +384,8 @@ function openShift(sh, isNew) {
   };
   const tplOpts = sid => tplFor(sid).map(t => `<option value="${t.id}"${t.id === sh.templateId ? ' selected' : ''}>${esc(t.name)} ${E.fmtRange(t.start, t.end)}</option>`).join('');
   f.innerHTML = `<h2 id="dlgT">${isNew ? 'Nuovo turno' : 'Modifica turno'}</h2>
-    <label>Persona<select id="fE">${c.employees.map(e => `<option value="${e.id}"${e.id === sh.empId ? ' selected' : ''}>${esc(e.firstName + ' ' + e.lastName)}</option>`).join('')}</select></label>
-    <label>Negozio<select id="fS">${c.stores.map(s => `<option value="${s.id}"${s.id === sh.storeId ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
+    <label>Persona<select id="fE">${c.employees.filter(e => e.active !== false).map(e => `<option value="${e.id}"${e.id === sh.empId ? ' selected' : ''}>${esc(e.firstName + ' ' + e.lastName)}</option>`).join('')}</select></label>
+    <label>Negozio<select id="fS">${c.stores.filter(s => s.active !== false).map(s => `<option value="${s.id}"${s.id === sh.storeId ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
     <label>Giorno<select id="fD">${inp.dates.map(d => `<option value="${d}"${d === sh.date ? ' selected' : ''}>${E.GIORNI[E.dow(d)]} ${Number(d.slice(8))}</option>`).join('')}</select></label>
     <label>Fascia (solo fasce abilitate da un amministratore)<select id="fT">${tplOpts(sh.storeId)}</select></label>
     <p class="note" style="margin:0">Durata: <strong id="dlgH"></strong></p>
@@ -352,7 +424,7 @@ function openAuth(empId) {
     const durs = c.templates.filter(x => x.enabled && x.type !== 'custom').map(x => x.end - x.start).concat([t.end - t.start]);
     if (!reason) { $('#aW').innerHTML = '<li>Inserisci una motivazione.</li>'; return; }
     if (!E.compose(2340, durs)) { $('#aW').innerHTML = `<li>Anche con ${esc(t.name)} 39 ore non sono componibili.</li>`; return; }
-    c.authorizations.push({ empId, empName: e.firstName + ' ' + e.lastName, weekKey: st.week, status: 'approvata', exceptionType: 'turno parziale', targetMinutes: 2340, templateIds: [t.id], reason, by: data.user.name, at: now() });
+    c.authorizations.push({ id: newId(), empId, empName: e.firstName + ' ' + e.lastName, weekKey: st.week, status: 'approvata', exceptionType: 'turno parziale', targetMinutes: 2340, templateIds: [t.id], reason, by: data.user.name, at: now() });
     e.weeks[st.week] = Object.assign(e.weeks[st.week] || {}, { target: 2340 });
     audit(`Eccezione 39 ore per ${e.firstName} ${e.lastName}, settimana ${st.week}: ${reason}`);
     $('#dlg').close(); render();
@@ -361,31 +433,142 @@ function openAuth(empId) {
 }
 
 // ---------- Render e eventi ----------
+function showApp(on) {
+  $('#cobar').hidden = !on; $('#nav').hidden = !on;
+  $('#who').hidden = !cloud || !data.user.name;
+}
 function render() {
+  if (!co()) return;
+  showApp(true);
   const sel = $('#company');
-  sel.innerHTML = data.companies.map(c => `<option value="${c.id}"${c.id === st.cid ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
+  const list = cloud ? data.list.map(m => ({ id: m.companyId, name: m.name })) : data.companies;
+  sel.innerHTML = list.map(c => `<option value="${esc(c.id)}"${c.id === st.cid ? ' selected' : ''}>${esc(c.name)}</option>`).join('') + (cloud ? '<option value="__new">+ Nuova azienda…</option>' : '');
   $('#role').textContent = role() === 'amministratore' ? 'Amministratore' : 'Pianificatore';
   document.querySelectorAll('#nav button').forEach(b => { if (b.dataset.v === st.view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   $('#main').innerHTML = { plan: viewPlan, people: viewPeople, stores: viewStores, settings: viewSettings, history: viewHistory }[st.view]();
+  persist();
+}
+
+// ---------- Accesso, prima azienda, caricamento ----------
+function showAuth(mode, msg) {
+  showApp(false); $('#who').hidden = true;
+  const t = { login: 'Accedi', signup: 'Crea il tuo account', reset: 'Recupera la password', newpass: 'Scegli una nuova password' }[mode];
+  $('#main').innerHTML = `<section class="band"><form class="auth" id="authF" data-mode="${mode}" novalidate>
+    <h1>${t}</h1>${msg ? `<p class="note" role="status">${esc(msg)}</p>` : ''}
+    ${mode !== 'newpass' ? '<label>Email<input type="email" id="ae" autocomplete="email" required></label>' : ''}
+    ${mode !== 'reset' ? `<label>Password<input type="password" id="ap" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}" minlength="8" required></label>` : ''}
+    <p class="warn" id="aerr" role="alert"></p>
+    <button class="pri" type="submit">${{ login: 'Accedi', signup: 'Crea account', reset: 'Invia email', newpass: 'Salva password' }[mode]}</button>
+    <div class="row">${mode === 'login' ? '<button type="button" data-auth-mode="signup">Non ho un account</button><button type="button" data-auth-mode="reset">Password dimenticata</button>' : mode !== 'newpass' ? '<button type="button" data-auth-mode="login">Ho già un account</button>' : ''}</div>
+  </form></section>`;
+  $('#ae')?.focus();
+}
+function showOnboarding(canCancel) {
+  showApp(false); $('#who').hidden = false;
+  $('#main').innerHTML = `<section class="band"><form class="auth" id="newCo" novalidate><h1>Crea la tua azienda</h1>
+    <p class="note">Sarai l'amministratore. Partirai con gli orari predefiniti (09:00–21:00, turni 09:00–15:00 e 15:00–21:00, compresenza 13:00–19:00, target 24/30/36 ore), tutti modificabili.</p>
+    <label>Nome dell'azienda<input type="text" id="cn" required placeholder="Es. Bottega Aurora"></label>
+    <p class="warn" id="aerr" role="alert"></p>
+    <button class="pri" type="submit">Crea azienda</button>${canCancel ? '<button type="button" id="cancelNew">Annulla</button>' : ''}</form></section>`;
+  $('#cn').focus();
+}
+async function openCompany(id) {
+  setSync('Caricamento…');
+  const c = await D.loadCompany(id);
+  data.companies = [c]; st.cid = id; st.members = null; st.pubError = null;
+  try { localStorage.setItem('tc-company', id); } catch (e) { /* non disponibile */ }
+  render(); setSync('Aggiornato');
+}
+async function boot(prefer) {
+  try {
+    const u = await D.user();
+    if (!u) return showAuth('login');
+    data.user.name = u.email; $('#email').textContent = u.email;
+    data.list = await D.memberships();
+    data.user.memberships = Object.fromEntries(data.list.map(m => [m.companyId, m.role]));
+    if (!data.list.length) return showOnboarding(false);
+    let id = prefer;
+    if (!id) try { id = localStorage.getItem('tc-company'); } catch (e) { /* non disponibile */ }
+    if (!data.list.some(m => m.companyId === id)) id = data.list[0].companyId;
+    await openCompany(id);
+  } catch (err) {
+    showApp(false);
+    $('#main').innerHTML = `<section class="band"><div class="empty"><h1>Connessione non riuscita</h1><p>${esc(err.message)}</p><button class="pri" id="retry">Riprova</button></div></section>`;
+  }
 }
 
 function guard(fn) { try { fn(); render(); } catch (err) { say(err.message); const el = document.activeElement; if (el && el.setCustomValidity) { el.setCustomValidity(err.message); el.reportValidity(); setTimeout(() => el.setCustomValidity(''), 2500); } } }
 
-$('#company').onchange = e => { st.cid = e.target.value; st.store = ''; say('Azienda attiva: ' + co().name); render(); };
+$('#company').onchange = e => {
+  const v = e.target.value; st.store = '';
+  if (cloud) { if (v === '__new') return showOnboarding(true); return D.save(co()).catch(() => {}).then(() => openCompany(v)).then(() => say('Azienda attiva: ' + co().name)); }
+  st.cid = v; say('Azienda attiva: ' + co().name); render();
+};
+$('#logout').onclick = () => D.signOut().then(() => { try { localStorage.removeItem('tc-company'); } catch (e) { /* */ } location.reload(); });
+$('#main').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target, err = $('#aerr'), btn = f.querySelector('button[type=submit]');
+  btn.disabled = true; err.textContent = '';
+  try {
+    if (f.id === 'newCo') {
+      const name = $('#cn').value.trim(); if (!name) throw new Error('Inserisci il nome dell\'azienda.');
+      const tpls = window.TurnoDemo.defaultTemplates('n').map(({ name, start, end, type }) => ({ name, start, end, type }));
+      const id = await D.createCompany(name, window.TurnoDemo.defaultSettings(), tpls);
+      st.view = 'stores'; return boot(id);
+    }
+    const mode = f.dataset.mode, email = $('#ae')?.value.trim(), pw = $('#ap')?.value;
+    if (mode !== 'newpass' && !/^\S+@\S+\.\S+$/.test(email || '')) throw new Error('Inserisci un\'email valida.');
+    if (mode !== 'reset' && (pw || '').length < 8) throw new Error('La password deve avere almeno 8 caratteri.');
+    if (mode === 'login') { await D.signIn(email, pw); return boot(); }
+    if (mode === 'signup') { const r = await D.signUp(email, pw); return r.session ? boot() : showAuth('login', 'Ti abbiamo inviato un\'email di conferma. Aprila, poi torna qui e accedi.'); }
+    if (mode === 'reset') { await D.resetPassword(email); return showAuth('login', 'Se l\'email è registrata, riceverai un link per scegliere una nuova password.'); }
+    if (mode === 'newpass') { await D.updatePassword(pw); history.replaceState(null, '', location.pathname); return boot(); }
+  } catch (ex) {
+    err.textContent = /Invalid login/i.test(ex.message) ? 'Email o password non corrette.' : /not confirmed/i.test(ex.message) ? 'Conferma prima l\'email: apri il link che ti abbiamo inviato.' : ex.message;
+    btn.disabled = false;
+  }
+});
 $('#nav').onclick = e => { const v = e.target.dataset.v; if (v) { st.view = v; render(); $('#main h1')?.setAttribute('tabindex', '-1'); $('#main h1')?.focus(); } };
 $('#main').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const c = co(), d = b.dataset;
+  if (d.authMode) return showAuth(d.authMode);
+  if (b.id === 'retry') return boot();
+  if (b.id === 'cancelNew') return boot(st.cid);
+  if (!c) return;
+  if (d.goto) { st.view = d.goto; return render(); }
   if (b.id === 'gen') return doGenerate();
   if (b.id === 'pub') return doPublish();
   if (b.id === 'prev' || b.id === 'next') { st.week = E.addDays(st.week, b.id === 'prev' ? -7 : 7); return render(); }
   if (d.edit) { const sh = plan().shifts.find(s => s.id === d.edit); return openShift(sh, false); }
-  if (d.new) { const [storeId, date, templateId, kind] = d.new.split('|'); const t = c.templates.find(x => x.id === templateId); return openShift({ id: 's' + (uid++), empId: c.employees[0].id, storeId, date, templateId, start: t.start, end: t.end, kind: kind === 'required' && t.type === 'overlap' ? 'overlap' : kind, locked: true }, true); }
+  if (d.new) { const [storeId, date, templateId, kind] = d.new.split('|'); const t = c.templates.find(x => x.id === templateId); return openShift({ id: newId(), empId: (c.employees.find(x => x.active !== false) || {}).id, storeId, date, templateId, start: t.start, end: t.end, kind: kind === 'required' && t.type === 'overlap' ? 'overlap' : kind, locked: true }, true); }
   if (d.auth) return openAuth(d.auth);
-  if (!isAdmin() && (d.toggle || d.del || b.id === 'tadd' || b.id === 'tsave' || d.addex || d.rmex)) return; // la UI disabilita; il backend reale verificherebbe
+  if (!isAdmin()) return; // la UI nasconde o disabilita; il server verifica comunque
+  if (b.id === 'sadd') return guard(() => {
+    const name = $('#sn').value.trim(); if (!name) throw new Error('Inserisci il nome del negozio.');
+    const code = ($('#sc').value.trim() || name.replace(/[^A-Za-z]/g, '').slice(0, 3) || 'NEG').toUpperCase();
+    if (c.stores.some(x => x.code === code)) throw new Error('Codice già usato in questa azienda.');
+    c.stores.push({ id: newId(), code, name, address: $('#sa').value.trim(), active: true, opening: {}, exceptions: {}, overlapDays: {}, templateIds: null });
+    audit(`Negozio aggiunto: ${name}`);
+  });
+  if (d.sact) return guard(() => { const s = c.stores.find(x => x.id === d.sact); s.active = s.active === false; audit(`${s.name}: ${s.active ? 'riattivato' : 'disattivato'}`); });
+  if (b.id === 'padd') return guard(() => {
+    const first = $('#pf').value.trim(); if (!first) throw new Error('Inserisci il nome.');
+    let n = c.employees.length + 1, code; do { code = 'P' + String(n++).padStart(3, '0'); } while (c.employees.some(x => x.code === code));
+    c.employees.push({ id: newId(), code, firstName: first, lastName: $('#pl').value.trim(), baseStoreId: $('#pb').value || null, role: '', active: true,
+      profile: { defaultTarget: Number($('#pt').value), allowedTargets: null, templateIds: null, storeIds: null }, availability: {}, weeks: {},
+      limits: { maxWeeklyMinutes: { enabled: false, value: 2160 }, maxShifts: { enabled: false, value: 6 }, maxDays: { enabled: false, value: 6 }, maxShiftMinutes: { enabled: false, value: 480 } } });
+    audit(`Persona aggiunta: ${first} ${$('#pl').value.trim()}`);
+  });
+  if (d.pact) return guard(() => { const em = c.employees.find(x => x.id === d.pact); em.active = em.active === false; audit(`${em.firstName} ${em.lastName}: ${em.active ? 'riattivata' : 'disattivata'}`); });
+  if (b.id === 'madd') { const email = $('#me').value.trim(); return D.addMember(c.id, email, $('#mr').value).then(() => { st.members = null; render(); say('Utente aggiunto'); }).catch(err => setSync(err.message, true)); }
+  if (d.mrole || d.mact) {
+    const [uid, v] = (d.mrole || d.mact).split('|');
+    return D.setMember(c.id, uid, d.mrole ? { role: v } : { active: v === '1' }).then(r => { if (!r.length) throw new Error('Modifica non consentita'); st.members = null; render(); }).catch(err => setSync(err.message, true));
+  }
   if (d.toggle) return guard(() => { const t = c.templates.find(x => x.id === d.toggle); t.enabled = !t.enabled; t.enabledBy = data.user.name; t.enabledAt = now(); audit(`Fascia ${t.name} ${t.enabled ? 'riattivata' : 'disattivata'}`); });
   if (d.del) return guard(() => { c.templates = c.templates.filter(x => x.id !== d.del); audit('Fascia eliminata'); });
-  if (b.id === 'tadd') return guard(() => { const s = E.toMin($('#ts').value), en = E.toMin($('#te').value); if (en <= s) throw new Error('La fine deve seguire l\'inizio.'); const name = $('#tn').value.trim() || E.fmtRange(s, en); c.templates.push({ id: 't' + (uid++), name, start: s, end: en, type: $('#tt').value, enabled: true, enabledBy: data.user.name, enabledAt: now() }); audit(`Fascia aggiunta: ${name} ${E.fmtRange(s, en)}`); });
+  if (b.id === 'tadd') return guard(() => { const s = E.toMin($('#ts').value), en = E.toMin($('#te').value); if (en <= s) throw new Error('La fine deve seguire l\'inizio.'); const name = $('#tn').value.trim() || E.fmtRange(s, en); c.templates.push({ id: newId(), name, start: s, end: en, type: $('#tt').value, enabled: true, enabledBy: data.user.name, enabledAt: now() }); audit(`Fascia aggiunta: ${name} ${E.fmtRange(s, en)}`); });
   if (b.id === 'tsave') return guard(() => { const v = $('#targets').value.split(',').map(x => Math.round(Number(x.trim().replace(',', '.')) * 60)).filter(x => x > 0); if (!v.length) throw new Error('Indica almeno un target.'); c.settings.allowedTargets = v; audit('Target ammessi: ' + v.map(x => x / 60).join(', ') + ' ore'); });
   if (d.addex) return guard(() => { const s = c.stores.find(x => x.id === d.addex), date = $('#exd-' + s.id).value.trim(); if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Data nel formato AAAA-MM-GG.'); const r = parseRanges($('#exr-' + s.id).value) || []; s.exceptions[date] = { ranges: r, reason: $('#exm-' + s.id).value.trim() || 'Eccezione' }; audit(`${s.name}: eccezione ${date} ${rangesTxt(r)}`); });
   if (d.rmex) return guard(() => { const [sid, date] = d.rmex.split('|'); delete c.stores.find(x => x.id === sid).exceptions[date]; audit('Eccezione rimossa ' + date); });
@@ -400,17 +583,32 @@ $('#main').addEventListener('change', e => {
   if (d.ovl) return guard(() => { const s = c.stores.find(x => x.id === d.ovl.split('|')[0]); s.overlapDays[d.ovl.split('|')[1]] = t.checked; audit(`${s.name}: compresenza ${E.GIORNI[d.ovl.split('|')[1]]} ${t.checked ? 'attivata' : 'tolta'}`); });
   if (!isAdmin()) return;
   if (d.tpl) return guard(() => { const [id, tid] = d.tpl.split('|'), em = c.employees.find(x => x.id === id); const cur = em.profile.templateIds || c.templates.filter(y => y.type !== 'custom').map(y => y.id); em.profile.templateIds = t.checked ? [...new Set(cur.concat(tid))] : cur.filter(x => x !== tid); });
-  if (d.lim) return guard(() => { const em = empOf(d.lim); em.limits[d.lim.split('|')[1]].enabled = t.checked; audit(`${em.firstName} ${em.lastName}: limite ${d.lim.split('|')[1]} ${t.checked ? 'attivato' : 'disattivato'}`); });
-  if (d.limv) return guard(() => { const [, k, f] = d.limv.split('|'), em = empOf(d.limv); em.limits[k].value = Math.round(Number(t.value) * Number(f)); });
+  if (d.lim) return guard(() => { const em = empOf(d.lim); const k = d.lim.split('|')[1]; em.limits[k] = Object.assign({ value: k === 'maxWeeklyMinutes' ? 2160 : k === 'maxShiftMinutes' ? 480 : 6 }, em.limits[k], { enabled: t.checked }); audit(`${em.firstName} ${em.lastName}: limite ${d.lim.split('|')[1]} ${t.checked ? 'attivato' : 'disattivato'}`); });
+  if (d.limv) return guard(() => { const [, k, f] = d.limv.split('|'), em = empOf(d.limv); em.limits[k] = Object.assign({ enabled: false }, em.limits[k], { value: Math.round(Number(t.value) * Number(f)) }); });
   if (d.open) return guard(() => { const [sid, day] = d.open.split('|'), s = c.stores.find(x => x.id === sid), r = parseRanges(t.value); if (r === null) delete s.opening[day]; else s.opening[day] = r; audit(`${s.name}: orario ${E.GIORNI[day]} ${r === null ? 'ereditato' : rangesTxt(r)}`); });
   if (d.dopen) return guard(() => { const r = parseRanges(t.value); c.settings.opening[d.dopen] = r || []; audit(`Orario aziendale ${E.GIORNI[d.dopen]}: ${rangesTxt(r || [])}`); });
   if (t.id === 'spp') return guard(() => { c.settings.staffPerSlot = Math.max(1, Number(t.value) || 1); });
 });
 
-// Apre a metà lavoro: proposta già generata per entrambe le aziende demo.
-data.companies.forEach(c => { st.cid = c.id; doGenerate(); c.audit = c.audit.slice(0, 1); });
-st.cid = 'az-a';
-render();
+// Salva subito quando l'app va in secondo piano o viene chiusa (su iPhone succede spesso).
+addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && cloud && co()) { clearTimeout(saveTimer); D.save(co()).catch(() => {}); } });
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js').catch(() => { /* non disponibile in questo contesto */ });
+}
+if (cloud) {
+  D.init(cfg);
+  D.onAuth(ev => { if (ev === 'PASSWORD_RECOVERY') showAuth('newpass'); });
+  if (!/type=recovery/.test(location.hash)) boot();
+} else if (wantsCloud) {
+  showApp(false);
+  $('#main').innerHTML = `<section class="band"><div class="empty"><h1>Sei offline</h1><p>Turnochiaro ha bisogno della connessione per leggere e salvare i turni.</p><button class="pri" onclick="location.reload()">Riprova</button></div></section>`;
+} else {
+  // Modalità dimostrativa: apre a metà lavoro, con proposta già generata per entrambe le aziende demo.
+  $('#mode').textContent = 'Modalità dimostrativa: dati di esempio, nessun salvataggio né accesso reale.';
+  data.companies.forEach(c => { st.cid = c.id; doGenerate(); c.audit = c.audit.slice(0, 1); });
+  st.cid = 'az-a';
+  render();
+}
 }
 </script>
 </body>
