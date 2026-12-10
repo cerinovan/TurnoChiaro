@@ -1036,7 +1036,9 @@ function moveShift(id, t) {
   const where = o => `${(inp.stores.find(z => z.id === o.storeId) || {}).name || ''}, ${longDate(o.date)}, ${E.fmtRange(o.start, o.end)}`;
   // Regola: ogni copertura richiesta ha esattamente le persone previste. Se la casella di arrivo è già coperta e chi si
   // sposta lascia scoperta la sua, le due persone si scambiano; altrimenti chi arriva su una casella piena diventa extra.
-  const y = req && occ.length >= req.staff && x.kind !== 'extra' ? occ.find(o => o.empId !== x.empId) : null;
+  // tra chi occupa la casella, si preferisce chi è libero nell'orario che si libera
+  const busy = o => p.shifts.some(z => z !== o && z !== x && z.empId === o.empId && z.date === x.date && z.start < x.end && z.end > x.start);
+  const y = req && occ.length >= req.staff && x.kind !== 'extra' ? occ.filter(o => o.empId !== x.empId).sort((a, b) => busy(a) - busy(b))[0] : null;
   let kind;
   if (y) {
     const from = { storeId: x.storeId, date: x.date, templateId: x.templateId, start: x.start, end: x.end, kind: x.kind };
