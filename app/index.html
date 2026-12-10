@@ -113,6 +113,23 @@ th{font-size:13px;font-weight:600;color:var(--mute)}
 .chip.extra{background:var(--amberbg);box-shadow:inset 0 0 0 2px #f0c43a}
 .chip.extra small{color:var(--amber)}
 .chip.bad{box-shadow:inset 0 0 0 2px var(--red)}
+.chip.dnd{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;cursor:grab}
+.chip.dragging{opacity:.3}
+.chip.dragghost{position:fixed;left:0;top:0;z-index:60;pointer-events:none;margin:0;box-shadow:0 14px 34px rgb(20 20 60/.28);cursor:grabbing}
+.dragmode,.dragmode *{cursor:grabbing!important}
+.dragmode [data-drop],.dragmode .days [data-day]{outline:2px dashed #c7c2ff;outline-offset:2px;border-radius:10px}
+.dragmode [data-drop].over,.dragmode .days [data-day].over{outline:2px solid var(--brand);background:#eef0ff}
+.switch{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:600;color:var(--ink);cursor:pointer;padding:4px 2px;min-height:40px}
+.switch input{position:absolute;opacity:0;width:1px;height:1px}
+.switch .knob{width:42px;height:26px;border-radius:99px;background:#d4d4de;position:relative;transition:background .15s;flex:none}
+.switch .knob::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgb(0 0 0/.25);transition:transform .15s}
+.switch input:checked+.knob{background:var(--brand)}
+.switch input:checked+.knob::after{transform:translateX(16px)}
+.switch input:focus-visible+.knob{outline:3px solid var(--brand);outline-offset:2px}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:70;width:min(560px,calc(100vw - 24px));display:flex;align-items:center;gap:12px;background:#17171f;color:#fff;padding:12px 14px;border-radius:14px;box-shadow:0 12px 30px rgb(0 0 0/.25);font-size:14px}
+.toast.bad{background:#7a1420}
+.toast span{flex:1}
+.toast button{background:#fff;color:#17171f;border:0;min-height:36px;padding:6px 14px;border-radius:10px;font-weight:700}
 .lock{font-size:11px;color:var(--mute);font-weight:600}
 .hole{display:block;width:100%;font-size:13px;min-height:38px;border:2px dashed var(--red);color:var(--red);background:var(--redbg);border-radius:9px;font-weight:700}
 .add{font-size:18px;line-height:1;min-height:30px;padding:0 8px;border:1px dashed var(--line);color:var(--mute);background:none;border-radius:9px;font-weight:500}
@@ -191,6 +208,7 @@ dialog label{display:grid;gap:4px;font-size:14px;font-weight:600}
   nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;border-radius:0;background:rgb(255 255 255/.96);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom,0px));justify-content:space-around;gap:0}
   nav.tabs button{flex:1;flex-direction:column;gap:2px;font-size:11px;padding:6px 2px;min-height:52px}
   nav.tabs button svg{width:24px;height:24px}
+  .toast{bottom:calc(86px + env(safe-area-inset-bottom,0px))}
   nav.tabs button[aria-current=page]{background:none;box-shadow:none;color:var(--brand)}
   .boardwrap{display:none}
   .agenda{display:block}
@@ -215,6 +233,7 @@ dialog label{display:grid;gap:4px;font-size:14px;font-weight:600}
 </header>
 <main id="main"></main>
 <div id="live" class="note" aria-live="polite" style="position:absolute;left:-9999px"></div>
+<div id="toast" class="toast" hidden></div>
 <dialog id="dlg" aria-labelledby="dlgT"><form id="dlgF" method="dialog"></form></dialog>
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -337,7 +356,7 @@ function viewPlan() {
   const slotLabel = t => `${E.fmtRange(t.start, t.end)}<small>${esc(t.name)}${t.type === 'overlap' && !/compresenza/i.test(t.name) ? ' · compresenza' : t.type === 'custom' ? ' · personalizzata' : ''}</small>`;
   const chip = x => {
     const [bg, dk] = pcol(x.empId), n = empName(x.empId);
-    return `<button class="chip${x.kind === 'extra' ? ' extra' : ''}${badShift.has(x.id) ? ' bad' : ''}" style="--pc:${bg};--pd:${dk}" data-edit="${esc(x.id)}" aria-label="${esc(n)}${x.kind === 'extra' ? ', extra' : ''}${x.locked ? ', bloccato' : ''}: modifica"><span class="av">${esc(initials(n))}</span><span>${esc(n)}${x.locked ? ' <span class="lock">bloccato</span>' : ''}${x.kind === 'extra' ? '<small>EXTRA · oltre copertura</small>' : ''}</span></button>`;
+    return `<button class="chip${dndOn() ? ' dnd' : ''}${x.kind === 'extra' ? ' extra' : ''}${badShift.has(x.id) ? ' bad' : ''}" style="--pc:${bg};--pd:${dk}" data-edit="${esc(x.id)}" aria-label="${esc(n)}${x.kind === 'extra' ? ', extra' : ''}${x.locked ? ', bloccato' : ''}: modifica"><span class="av">${esc(initials(n))}</span><span>${esc(n)}${x.locked ? ' <span class="lock">bloccato</span>' : ''}${x.kind === 'extra' ? '<small>EXTRA · oltre copertura</small>' : ''}</span></button>`;
   };
   const cellHtml = (s, d, id) => {
     const day = s.days[d], t = tpl[id];
@@ -351,12 +370,14 @@ function viewPlan() {
     if (fits && (!req || cov >= req.staff)) h += `<button class="add" data-new="${esc(s.id)}|${d}|${esc(id)}|extra" aria-label="Aggiungi turno ${esc(s.name)} ${dlabel(d)} ${E.fmtRange(t.start, t.end)}">+</button>`;
     return h;
   };
+  const dnd = dndOn() && c.status === 'attiva';
+  const dropAttr = (s, d, id) => dnd && s.days[d].slots.includes(id) ? ` data-drop="${esc(s.id)}|${d}|${esc(id)}"` : '';
   const rows = stores.map(s => `<tr class="store"><th colspan="8" scope="rowgroup">${esc(s.name)}</th></tr>` + slotIds(s).map(id =>
-    `<tr><th class="slot" scope="row">${slotLabel(tpl[id])}</th>` + dates.map(d => s.days[d].ranges.length ? `<td><div class="cell">${cellHtml(s, d, id)}</div></td>` : `<td class="closed">Chiuso</td>`).join('') + '</tr>').join('')).join('');
+    `<tr><th class="slot" scope="row">${slotLabel(tpl[id])}</th>` + dates.map(d => s.days[d].ranges.length ? `<td><div class="cell"${dropAttr(s, d, id)}>${cellHtml(s, d, id)}</div></td>` : `<td class="closed">Chiuso</td>`).join('') + '</tr>').join('')).join('');
   const holeDay = d => issues.some(i => (i.code === 'copertura-mancante' || i.code === 'compresenza-scoperta') && i.ref.date === d);
   const dsel = dates[st.day];
   const agenda = `<div class="agenda"><div class="days" role="group" aria-label="Giorno">${dates.map((d, i) => `<button data-day="${i}" aria-pressed="${i === st.day}"><small>${E.GIORNI[E.dow(d)].slice(0, 3)}</small><b>${Number(d.slice(8))}</b>${holeDay(d) ? '<i title="Turni scoperti"></i>' : ''}</button>`).join('')}</div>
-    ${stores.map(s => { const day = s.days[dsel]; return `<div class="card"><h3>${esc(s.name)}${day.source === 'eccezione' ? ` <span class="ovr">${esc(day.reason || 'orario speciale')}</span>` : ''}</h3>${day.ranges.length ? slotIds(s).filter(id => day.slots.includes(id) || p.shifts.some(x => x.storeId === s.id && x.date === dsel && x.templateId === id)).map(id => `<div class="slotrow"><div class="slotname">${slotLabel(tpl[id])}</div><div class="cell">${cellHtml(s, dsel, id)}</div></div>`).join('') : '<div class="slotrow"><div class="slotname">Chiuso</div><div class="note">Il negozio è chiuso in questo giorno.</div></div>'}</div>`; }).join('')}</div>`;
+    ${stores.map(s => { const day = s.days[dsel]; return `<div class="card"><h3>${esc(s.name)}${day.source === 'eccezione' ? ` <span class="ovr">${esc(day.reason || 'orario speciale')}</span>` : ''}</h3>${day.ranges.length ? slotIds(s).filter(id => day.slots.includes(id) || p.shifts.some(x => x.storeId === s.id && x.date === dsel && x.templateId === id)).map(id => `<div class="slotrow"><div class="slotname">${slotLabel(tpl[id])}</div><div class="cell"${dropAttr(s, dsel, id)}>${cellHtml(s, dsel, id)}</div></div>`).join('') : '<div class="slotrow"><div class="slotname">Chiuso</div><div class="note">Il negozio è chiuso in questo giorno.</div></div>'}</div>`; }).join('')}</div>`;
   const meters = sum.map(s => {
     const [, dk] = pcol(s.empId), max = Math.max(s.target, s.assigned, 1), w = Math.min(100, s.assigned / max * 100);
     const txt = s.diff === 0 ? 'a target' : s.diff < 0 ? E.hours(-s.diff) + ' mancanti' : E.hours(s.diff) + ' in più';
@@ -375,6 +396,7 @@ function viewPlan() {
       <div class="week"><button id="prev" aria-label="Settimana precedente">‹</button><strong class="num">${dlabel(dates[0])} – ${dlabel(dates[6])}</strong><button id="next" aria-label="Settimana successiva">›</button></div>
       ${c.stores.length > 1 ? `<select id="fstore" aria-label="Negozio"><option value="">Tutti i negozi</option>${c.stores.filter(s => s.active !== false).map(s => `<option value="${esc(s.id)}"${st.store === s.id ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}
       <span class="pill ${status[0]}" role="status">${status[1]}</span>
+      <label class="switch"><input type="checkbox" id="dnd" role="switch"${dndOn() ? ' checked' : ''}><span class="knob" aria-hidden="true"></span>Trascina i turni</label>
     </div>
     <div class="row"><button id="gen">Genera proposta</button><button id="pub" class="pri"${block.length || p.status === 'pubblicato' || !p.shifts.length ? ' disabled' : ''}>Pubblica</button></div>
   </div></div>
@@ -383,7 +405,7 @@ function viewPlan() {
     <div class="card boardwrap"><div class="scroll"><table class="board">
       <thead><tr><th scope="col">Turno</th>${dates.map(d => `<th class="day${d === td ? ' today' : ''}" scope="col">${dlabel(d)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div></div>
     ${agenda}
-    <p class="note">Ogni persona ha il suo colore. Rosso tratteggiato: turno scoperto. Giallo: turno extra oltre la copertura. Tocca un nome per modificarlo, + per aggiungere.</p>
+    <p class="note">Ogni persona ha il suo colore. Rosso tratteggiato: turno scoperto. Giallo: turno extra oltre la copertura. Tocca un nome per modificarlo, + per aggiungere.${dndOn() ? ' Per spostare un turno trascinalo su un\'altra casella; sul telefono tieni premuto il nome per mezzo secondo, poi trascinalo (anche su un altro giorno in alto).' : ' Trascinamento spento: lo riattivi con l\'interruttore «Trascina i turni».'}</p>
   </div></div>
   <div class="band" style="padding-top:0"><div class="page cols">
     <section class="card" aria-labelledby="t2"><h2 id="t2">Ore della settimana</h2>${meters}</section>
@@ -677,9 +699,123 @@ $('#main').addEventListener('click', e => {
   if (d.addex) return guard(() => { const s = c.stores.find(x => x.id === d.addex), date = $('#exd-' + s.id).value.trim(); if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Data nel formato AAAA-MM-GG.'); const r = parseRanges($('#exr-' + s.id).value) || []; s.exceptions[date] = { ranges: r, reason: $('#exm-' + s.id).value.trim() || 'Eccezione' }; audit(`${s.name}: eccezione ${date} ${rangesTxt(r)}`); });
   if (d.rmex) return guard(() => { const [sid, date] = d.rmex.split('|'); delete c.stores.find(x => x.id === sid).exceptions[date]; audit('Eccezione rimossa ' + date); });
 });
+// ---------- Trascinamento dei turni (mouse e dita) ----------
+// Su iPhone: tieni premuto un nome per mezzo secondo, poi trascinalo. Si spegne con l'interruttore sopra il tabellone;
+// la scelta resta su questo dispositivo. Senza trascinamento resta sempre la modifica con il tocco (e da tastiera).
+const DND_KEY = 'turnochiaro.trascina';
+const dndOn = () => { try { return localStorage.getItem(DND_KEY) !== 'no'; } catch { return true; } };
+const drag = { active: false, pending: null, timer: null, suppress: false, raf: 0 };
+const dragReady = chip => !!(chip && chip.dataset.edit && dndOn() && st.view === 'plan' && co() && co().status === 'attiva');
+function toast(msg, undo, bad) {
+  const el = $('#toast'); clearTimeout(toast.t);
+  el.className = 'toast' + (bad ? ' bad' : '');
+  el.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button type="button" id="undo">Annulla</button>' : ''}`;
+  el.hidden = false; say(msg);
+  if (undo) $('#undo').onclick = () => { el.hidden = true; undo(); };
+  toast.t = setTimeout(() => { el.hidden = true; }, bad ? 9000 : 6000);
+}
+function dragStart(chip, x, y) {
+  const r = chip.getBoundingClientRect(), g = chip.cloneNode(true);
+  g.classList.add('dragghost'); g.removeAttribute('data-edit'); g.setAttribute('aria-hidden', 'true'); g.tabIndex = -1;
+  g.style.width = r.width + 'px';
+  Object.assign(drag, { active: true, id: chip.dataset.edit, src: chip, ghost: g, dx: x - r.left, dy: y - r.top, target: null });
+  document.body.appendChild(g); chip.classList.add('dragging'); document.body.classList.add('dragmode');
+  try { navigator.vibrate && navigator.vibrate(12); } catch { /* non supportato */ }
+  dragMove(x, y);
+}
+function dropAt(x, y) {
+  const el = document.elementFromPoint(x, y);
+  return el ? el.closest('[data-drop]') || el.closest('.days [data-day]') : null;
+}
+function dragMove(x, y) {
+  drag.x = x; drag.y = y;
+  drag.ghost.style.transform = `translate(${x - drag.dx}px,${y - drag.dy}px) rotate(-2deg)`;
+  const t = dropAt(x, y);
+  if (t !== drag.target) { if (drag.target) drag.target.classList.remove('over'); drag.target = t; if (t) t.classList.add('over'); }
+  if (!drag.raf) drag.raf = requestAnimationFrame(autoScroll);
+}
+function autoScroll() {
+  drag.raf = 0; if (!drag.active) return;
+  const edge = 64, bottom = innerHeight - (innerWidth <= 700 ? 84 : 0);
+  let dy = drag.y < edge + 60 ? -14 : drag.y > bottom - edge ? 14 : 0, moved = false;
+  if (dy) { const y0 = scrollY; scrollBy(0, dy); moved = scrollY !== y0; }
+  const sc = $('.boardwrap .scroll');
+  if (sc && sc.offsetParent) {
+    const r = sc.getBoundingClientRect(), l0 = sc.scrollLeft;
+    if (drag.y > r.top && drag.y < r.bottom) { if (drag.x < r.left + edge) sc.scrollLeft -= 14; else if (drag.x > r.right - edge) sc.scrollLeft += 14; }
+    moved = moved || sc.scrollLeft !== l0;
+  }
+  if (moved) dragMove(drag.x, drag.y);
+}
+function dragEnd(cancel) {
+  clearTimeout(drag.timer); drag.timer = null; drag.pending = null;
+  if (!drag.active) return;
+  drag.active = false; drag.suppress = true; setTimeout(() => { drag.suppress = false; }, 400);
+  drag.ghost.remove(); drag.src.classList.remove('dragging'); document.body.classList.remove('dragmode');
+  const t = drag.target; if (t) t.classList.remove('over');
+  if (!cancel && t) moveShift(drag.id, t); else if (cancel) say('Spostamento annullato');
+}
+function moveShift(id, t) {
+  const c = co(), inp = input(), idx = plan().shifts.findIndex(s => s.id === id);
+  if (idx < 0) return;
+  const x0 = plan().shifts[idx];
+  let storeId = x0.storeId, date = x0.date, templateId = x0.templateId;
+  if (t.dataset.drop) [storeId, date, templateId] = t.dataset.drop.split('|');
+  else date = inp.dates[Number(t.dataset.day)];
+  if (storeId === x0.storeId && date === x0.date && templateId === x0.templateId) return;
+  const tp = c.templates.find(x => x.id === templateId), s = inp.stores.find(x => x.id === storeId), day = s && s.days[date];
+  if (!tp || !day) return;
+  if (!day.ranges.length) return toast(`${s.name} è chiuso ${longDate(date)}: turno non spostato.`, null, true);
+  if (!day.slots.includes(templateId)) return toast(`La fascia ${E.fmtRange(tp.start, tp.end)} è fuori dall'orario di ${s.name} ${longDate(date)}: turno non spostato.`, null, true);
+  const p = editable(), before = p.shifts.map(x => ({ ...x })), x = p.shifts[idx];
+  const req = day.reqs.find(r => r.templateId === templateId);
+  const taken = p.shifts.filter(o => o !== x && o.storeId === storeId && o.date === date && o.templateId === templateId && o.kind !== 'extra').length;
+  const kind = req && taken < req.staff ? (tp.type === 'overlap' ? 'overlap' : 'required') : 'extra';
+  Object.assign(x, { storeId, date, templateId, start: tp.start, end: tp.end, kind, locked: true });
+  const name = (inp.employees.find(e => e.id === x.empId) || {}).name || 'Turno';
+  const bad = E.validate(input(), p.shifts).filter(i => i.level === 'bloccante' && (i.ref.shiftId === x.id || (i.ref.empId === x.empId && /sovrapposizione|limite|target-superato|indisponibile/.test(i.code))));
+  audit(`Settimana ${st.week}: spostato con trascinamento il turno di ${name} a ${s.name}, ${date} ${E.fmtRange(tp.start, tp.end)}`);
+  if (!t.dataset.drop) st.day = Number(t.dataset.day);
+  render();
+  toast(`${name} → ${s.name}, ${longDate(date)}, ${E.fmtRange(tp.start, tp.end)}${kind === 'extra' ? ' (extra)' : ''}${bad.length ? '. Attenzione: ' + bad[0].msg : ''}`,
+    () => { p.shifts = before; audit(`Settimana ${st.week}: annullato lo spostamento del turno di ${name}`); render(); say('Spostamento annullato'); }, bad.length > 0);
+}
+// mouse (e penna): il trascinamento parte dopo qualche pixel di movimento
+$('#main').addEventListener('pointerdown', e => {
+  if (e.pointerType === 'touch' || e.button !== 0) return;
+  const chip = e.target.closest('.chip');
+  if (dragReady(chip)) Object.assign(drag, { pending: chip, x0: e.clientX, y0: e.clientY });
+});
+addEventListener('pointermove', e => {
+  if (e.pointerType === 'touch') return;
+  if (drag.active) { e.preventDefault(); return dragMove(e.clientX, e.clientY); }
+  if (drag.pending && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > 6) { const c = drag.pending; drag.pending = null; dragStart(c, e.clientX, e.clientY); }
+});
+addEventListener('pointerup', e => { if (e.pointerType !== 'touch') dragEnd(false); });
+// dita: pressione lunga (mezzo secondo) senza muoversi, così lo scorrimento della pagina resta normale
+$('#main').addEventListener('touchstart', e => {
+  const chip = e.target.closest('.chip');
+  if (e.touches.length !== 1 || !dragReady(chip)) return;
+  const t = e.touches[0];
+  Object.assign(drag, { pending: chip, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY });
+  clearTimeout(drag.timer);
+  drag.timer = setTimeout(() => { drag.timer = null; const c = drag.pending; drag.pending = null; if (c) dragStart(c, drag.x, drag.y); }, 450);
+}, { passive: true });
+addEventListener('touchmove', e => {
+  const t = e.touches[0];
+  if (drag.active) { e.preventDefault(); return dragMove(t.clientX, t.clientY); }
+  if (drag.pending) { drag.x = t.clientX; drag.y = t.clientY; if (Math.hypot(t.clientX - drag.x0, t.clientY - drag.y0) > 10) { clearTimeout(drag.timer); drag.timer = null; drag.pending = null; } }
+}, { passive: false });
+addEventListener('touchend', () => dragEnd(false));
+addEventListener('touchcancel', () => dragEnd(true));
+addEventListener('keydown', e => { if (e.key === 'Escape' && drag.active) dragEnd(true); });
+addEventListener('click', e => { if (drag.suppress && e.target.closest && e.target.closest('#main')) { e.preventDefault(); e.stopPropagation(); } drag.suppress = false; }, true);
+$('#main').addEventListener('contextmenu', e => { if (dndOn() && e.target.closest('.chip')) e.preventDefault(); });
+
 $('#main').addEventListener('change', e => {
   const t = e.target, d = t.dataset, c = co();
   if (t.id === 'fstore') { st.store = t.value; return render(); }
+  if (t.id === 'dnd') { try { localStorage.setItem(DND_KEY, t.checked ? 'si' : 'no'); } catch { /* memoria non disponibile */ } say(t.checked ? 'Trascinamento attivato' : 'Trascinamento disattivato'); render(); return $('#dnd')?.focus(); }
   const empOf = k => c.employees.find(x => x.id === k.split('|')[0]);
   if (d.target) return guard(() => { const em = c.employees.find(x => x.id === d.target); em.weeks[st.week] = Object.assign(em.weeks[st.week] || {}, { target: Number(t.value) }); audit(`${em.firstName} ${em.lastName}: target ${st.week} = ${t.value / 60} ore`); });
   if (d.avr) return guard(() => { const em = empOf(d.avr), day = d.avr.split('|')[1], r = parseRanges(t.value); if (r === null) delete em.availability[day]; else em.availability[day] = r; });
