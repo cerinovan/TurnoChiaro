@@ -148,7 +148,9 @@
     });
     // Alternanza mattina/pomeriggio: nessuno fa solo mattine o solo pomeriggi in una settimana (se può fare entrambi).
     const alt = (company.settings && company.settings.alternation) || {};
-    const rules = { alternation: ['bloccante', 'avviso', 'off'].includes(alt.level) ? alt.level : 'bloccante', split: Number.isFinite(alt.split) ? alt.split : 720 };
+    const rules = { alternation: ['bloccante', 'avviso', 'off'].includes(alt.level) ? alt.level : 'bloccante', split: Number.isFinite(alt.split) ? alt.split : 720,
+      // Un solo turno al giorno per persona (predefinito sì): niente doppi turni, nemmeno in negozi diversi.
+      oneShiftPerDay: !company.settings || company.settings.oneShiftPerDay !== false };
     return { companyId: company.id, weekKey, dates, templates: tpl, stores, employees, rules };
   }
 
@@ -177,6 +179,7 @@
     if (emp.allowedStoreIds && !emp.allowedStoreIds.has(slot.storeId)) return 'negozio';
     if (!within(emp.avail[slot.date], slot.start, slot.end)) return 'indisponibile';
     if (empShifts.some(s => s.date === slot.date && overlaps(s, slot))) return 'sovrapposizione';
+    if (input.rules && input.rules.oneShiftPerDay && empShifts.some(s => s.date === slot.date)) return 'doppio-turno';
     const dur = slot.end - slot.start;
     if (assigned + dur > emp.target) return 'target';
     const mw = limitOn(emp, 'maxWeeklyMinutes'); if (mw != null && assigned + dur > mw) return 'limite';
@@ -394,6 +397,12 @@
       const list = (byEmp[e.id] || []).slice().sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start);
       for (let i = 1; i < list.length; i++) for (let j = 0; j < i; j++) if (list[j].date === list[i].date && overlaps(list[i], list[j])) {
         add('bloccante', 'sovrapposizione', `${e.name} — ${dayLabel(list[i].date)}: turni sovrapposti in ${storeName(input, list[j].storeId)} ${fmtRange(list[j].start, list[j].end)} e ${storeName(input, list[i].storeId)} ${fmtRange(list[i].start, list[i].end)}.`, { empId: e.id, shiftId: list[i].id }, 'Spostare uno dei due turni.');
+      }
+      if (input.rules && input.rules.oneShiftPerDay) for (let i = 1; i < list.length; i++) {
+        if (list[i].date === list[i - 1].date && !overlaps(list[i], list[i - 1])) {
+          add('bloccante', 'doppio-turno', `${e.name} — ${dayLabel(list[i].date)}: due turni nello stesso giorno (${storeName(input, list[i - 1].storeId)} ${fmtRange(list[i - 1].start, list[i - 1].end)} e ${storeName(input, list[i].storeId)} ${fmtRange(list[i].start, list[i].end)}).`,
+            { empId: e.id, shiftId: list[i].id }, 'Spostare uno dei due turni su un altro giorno o a un collega.');
+        }
       }
       const tot = list.reduce((n, s) => n + s.end - s.start, 0);
       const durs = [...e.allowedTemplateIds].map(id => input.templates[id].duration);

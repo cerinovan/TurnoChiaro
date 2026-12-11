@@ -104,8 +104,20 @@ test('limiti: disattivati non vincolano, attivati sono rigidi (AC-07)', () => {
   assert.ok(codes(E.validate(inp, g.shifts)).includes('target-mancante')); // target 36 > limite 30: diagnosticato
 });
 
-test('nessun riposo implicito: due turni non sovrapposti nello stesso giorno sono ammessi (AC-08)', () => {
-  const inp = E.resolveInput(A(), WEEK);
+test('doppi turni: vietati per regola aziendale (predefinita), ammessi se la regola è spenta (AC-08)', () => {
+  const c = A();
+  const dbl = [
+    { id: 1, empId: 'e-luc', storeId: 'st-cen', date: '2026-12-15', templateId: 'a-mat', start: m('09:00'), end: m('15:00'), kind: 'required' },
+    { id: 2, empId: 'e-luc', storeId: 'st-sta', date: '2026-12-15', templateId: 'a-pom', start: m('15:00'), end: m('21:00'), kind: 'required' }
+  ];
+  const v = E.validate(E.resolveInput(c, WEEK), dbl).filter(i => i.code === 'doppio-turno');
+  assert.equal(v.length, 1); assert.equal(v[0].level, 'bloccante'); assert.match(v[0].msg, /martedì 15 dicembre: due turni nello stesso giorno/);
+  for (const co of fresh().companies) {
+    const g = E.generate(E.resolveInput(co, WEEK)).shifts, seen = new Set();
+    g.forEach(x => { const k = x.empId + x.date; assert.ok(!seen.has(k), 'doppio turno generato: ' + k); seen.add(k); });
+  }
+  c.settings.oneShiftPerDay = false;
+  const inp = E.resolveInput(c, WEEK);
   const sh = [
     { id: 1, empId: 'e-luc', storeId: 'st-cen', date: '2026-12-15', templateId: 'a-mat', start: m('09:00'), end: m('15:00'), kind: 'required' },
     { id: 2, empId: 'e-luc', storeId: 'st-cen', date: '2026-12-15', templateId: 'a-pom', start: m('15:00'), end: m('21:00'), kind: 'required' }
@@ -116,6 +128,7 @@ test('nessun riposo implicito: due turni non sovrapposti nello stesso giorno son
 test('39 ore: impossibili con soli turni da 6, possibili con turno parziale autorizzato (AC-09)', () => {
   const c = A(); const e = c.employees.find(x => x.id === 'e-mar');
   e.weeks[WEEK] = { target: 2340 };
+  e.limits.maxDays.enabled = false; // con un turno al giorno, 39 ore (6 turni + 1 parziale) richiedono 7 giorni
   let inp = E.resolveInput(c, WEEK);
   let v = E.validate(inp, E.generate(inp).shifts);
   assert.ok(codes(v).includes('target-non-ammesso'));
