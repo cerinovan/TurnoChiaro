@@ -409,15 +409,32 @@ function editable() {
   return p;
 }
 const input = () => E.resolveInput(co(), st.week);
+/** Giorno già pubblicato per quel negozio e non sbloccato dall'amministratore: non si tocca. */
+function lockedAt(p, storeId, date) {
+  if (!p || p.unlocked) return false;
+  return (p.versions || []).some(v => v.state === 'pubblicato' && (!v.stores || v.stores.includes(storeId)) &&
+    (!v.from || date >= v.from) && (!v.to || date <= v.to));
+}
+/** Giorni bloccati della settimana corrente (per i negozi attivi): elenco di date. */
+function lockedDates(p) {
+  const c = co(), stores = c.stores.filter(s => s.active !== false && (!st.store || s.id === st.store));
+  return E.weekDates(st.week).filter(d => stores.some(s => lockedAt(p, s.id, d)));
+}
+const lockMsg = () => isAdmin() ? 'Giorno pubblicato: tocca «Sblocca per modificare» per cambiarlo.' : 'Giorno pubblicato: solo un amministratore può sbloccarlo.';
 function doGenerate() {
-  const p = editable(), inp = input(), c = co();
+  const p0 = plan(), c = co(), inp = input();
+  const frozenSet = new Set(); c.stores.forEach(s => E.weekDates(st.week).forEach(d => { if (lockedAt(p0, s.id, d)) frozenSet.add(s.id + '|' + d); }));
+  const p = editable();
+  const isFrozen = s => frozenSet.has(s.storeId + '|' + s.date);
   // Con un negozio scelto nel filtro si genera solo quello: i turni degli altri negozi restano com'erano.
   const only = c.stores.find(s => s.id === st.store && s.active !== false);
   const mine = s => !only || s.storeId === only.id;
   const away = s => { const e = c.employees.find(x => x.id === s.empId); return !!(e && e.baseStoreId && e.baseStoreId !== s.storeId); };
+  // I giorni già pubblicati restano come sono: i loro turni contano per le ore ma non si toccano.
+  const frozen = [...frozenSet];
   const g = E.generate(inp, only
-    ? { storeIds: [only.id], locked: p.shifts.filter(s => mine(s) && (s.locked || away(s))), keep: p.shifts.filter(s => !mine(s)) }
-    : { locked: p.shifts.filter(s => s.locked || away(s)) });
+    ? { storeIds: [only.id], frozen, locked: p.shifts.filter(s => mine(s) && !isFrozen(s) && (s.locked || away(s))), keep: p.shifts.filter(s => !mine(s) || isFrozen(s)) }
+    : { frozen, locked: p.shifts.filter(s => !isFrozen(s) && (s.locked || away(s))), keep: p.shifts.filter(isFrozen) });
   p.shifts = g.shifts.map(s => ({ ...s, id: newId() }));
   p.algo = g.algorithm + ' ' + g.algorithmVersion;
   audit(`Settimana ${st.week}: proposta generata${only ? ' solo ' + only.name : ''} (${p.shifts.length} turni, ${g.nodes} nodi esplorati${g.exhausted ? ', ricerca interrotta per limite' : ''})`);
@@ -471,7 +488,7 @@ async function publishPlans(items, scope, label) {
     p.versions.unshift({ n: p.version, state: 'pubblicato', at: now(), by: data.user.name, shifts: p.shifts.length, stores: sc,
       from: whole ? null : days[0], to: whole ? null : days[days.length - 1], summary: E.summary(E.resolveInput(c, w), p.shifts),
       snapshot: JSON.stringify({ templates: c.templates, settings: c.settings }) });
-    p.status = 'pubblicato'; p.pubStores = sc; p.pubFrom = whole ? null : days[0]; p.pubTo = whole ? null : days[days.length - 1]; p.pubVersion = p.version;
+    p.status = 'pubblicato'; p.unlocked = false; p.pubStores = sc; p.pubFrom = whole ? null : days[0]; p.pubTo = whole ? null : days[days.length - 1]; p.pubVersion = p.version;
     p.pubByStore = p.pubByStore || {}; p.pubShiftsByKey = p.pubShiftsByKey || {};
     c.stores.filter(x => !sc || sc.includes(x.id)).forEach(x => days.forEach(d => {
       (p.pubByStore[x.id] = p.pubByStore[x.id] || {})[d] = p.version;
@@ -568,10 +585,11 @@ function viewPlan() {
     return ids.sort((a, b) => tpl[a].start - tpl[b].start || tpl[a].end - tpl[b].end);
   };
   const slotLabel = t => `${E.fmtRange(t.start, t.end)}<small>${esc(t.name)}${t.type === 'overlap' && !/compresenza/i.test(t.name) ? ' · compresenza' : t.type === 'custom' ? ' · personalizzata' : ''}</small>`;
-  const pubLocked = p.status === 'pubblicato';
+  const isLk = (sid, d) => lockedAt(p, sid, d);
+  const lkDates = lockedDates(p), allLocked = lkDates.length === 7;
   const chip = x => {
     const [bg, dk] = pcol(x.empId), n = empName(x.empId);
-    return `<button class="chip${dndOn() && !pubLocked ? ' dnd' : ''}${x.kind === 'extra' ? ' extra' : ''}${badShift.has(x.id) ? ' bad' : ''}" style="--pc:${bg};--pd:${dk}" data-edit="${esc(x.id)}" aria-label="${esc(n)}${x.kind === 'extra' ? ', extra' : ''}${x.locked ? ', bloccato' : ''}: modifica"><span class="av">${esc(initials(n))}</span><span>${esc(n)}${x.locked ? ' <span class="lock">bloccato</span>' : ''}${x.kind === 'extra' ? '<small>EXTRA · oltre copertura</small>' : ''}</span></button>`;
+    return `<button class="chip${dndOn() && !isLk(x.storeId, x.date) ? ' dnd' : ''}${x.kind === 'extra' ? ' extra' : ''}${badShift.has(x.id) ? ' bad' : ''}" style="--pc:${bg};--pd:${dk}" data-edit="${esc(x.id)}" aria-label="${esc(n)}${x.kind === 'extra' ? ', extra' : ''}${x.locked ? ', bloccato' : ''}: modifica"><span class="av">${esc(initials(n))}</span><span>${esc(n)}${x.locked ? ' <span class="lock">bloccato</span>' : ''}${x.kind === 'extra' ? '<small>EXTRA · oltre copertura</small>' : ''}</span></button>`;
   };
   const cellHtml = (s, d, id) => {
     const day = s.days[d], t = tpl[id];
@@ -581,13 +599,13 @@ function viewPlan() {
     const fits = day.slots.includes(id);
     let h = req ? `<span class="req">${t.type === 'overlap' ? 'Compresenza' : 'Richiesto'} ${cov}/${req.staff}</span>` : fits ? '' : `<span class="req">Fuori orario</span>`;
     h += here.map(chip).join('');
-    if (pubLocked) { for (let i = cov; req && i < req.staff; i++) h += '<span class="hole">Scoperto</span>'; return h; }
+    if (isLk(s.id, d)) { for (let i = cov; req && i < req.staff; i++) h += '<span class="hole">Scoperto</span>'; return h; }
     if (req) for (let i = cov; i < req.staff; i++) h += `<button class="hole" data-new="${esc(s.id)}|${d}|${esc(id)}|required">Scoperto: assegna</button>`;
     if (fits && (!req || cov >= req.staff)) h += `<button class="add" data-new="${esc(s.id)}|${d}|${esc(id)}|extra" aria-label="Aggiungi turno ${esc(s.name)} ${dlabel(d)} ${E.fmtRange(t.start, t.end)}">+</button>`;
     return h;
   };
-  const dnd = dndOn() && c.status === 'attiva' && !pubLocked;
-  const dropAttr = (s, d, id) => dnd && s.days[d].slots.includes(id) ? ` data-drop="${esc(s.id)}|${d}|${esc(id)}"` : '';
+  const dnd = dndOn() && c.status === 'attiva' && !allLocked;
+  const dropAttr = (s, d, id) => dnd && !isLk(s.id, d) && s.days[d].slots.includes(id) ? ` data-drop="${esc(s.id)}|${d}|${esc(id)}"` : '';
   const rows = stores.map(s => `<tr class="store"><th colspan="8" scope="rowgroup">${esc(s.name)}</th></tr>` + slotIds(s).map(id =>
     `<tr><th class="slot" scope="row">${slotLabel(tpl[id])}</th>` + dates.map(d => s.days[d].ranges.length ? `<td><div class="cell" data-cell="${s.id}|${d}|${id}"${dropAttr(s, d, id)}>${cellHtml(s, d, id)}</div></td>` : `<td class="closed">Chiuso</td>`).join('') + '</tr>').join('')).join('');
   const holeDay = d => issues.some(i => (i.code === 'copertura-mancante' || i.code === 'compresenza-scoperta') && i.ref.date === d);
@@ -614,8 +632,8 @@ function viewPlan() {
       <span class="pill ${status[0]}" role="status">${status[1]}</span>
       <label class="switch"><input type="checkbox" id="dnd" role="switch"${dndOn() ? ' checked' : ''}><span class="knob" aria-hidden="true"></span>Trascina i turni</label>
     </div>
-    ${p.status === 'pubblicato' ? `<div class="lockbar" role="status"><span><b>Turni pubblicati: bloccati.</b> ${isAdmin() ? 'Per cambiarli sbloccali: si apre una nuova bozza, e i dipendenti continuano a vedere la versione pubblicata finché non ripubblichi.' : 'Solo un amministratore può sbloccarli per modificarli.'}</span>${isAdmin() ? '<button id="unlock" class="pri">Sblocca per modificare</button>' : ''}</div>` : ''}
-    <div class="row"><button id="gen"${p.status === 'pubblicato' ? ' disabled title="Turni pubblicati: sbloccali per rigenerare"' : ''}>Genera proposta${(() => { const o = c.stores.find(s => s.id === st.store && s.active !== false); return o ? ' · ' + esc(o.name) : ''; })()}</button></div>
+    ${lkDates.length ? `<div class="lockbar" role="status"><span><b>${allLocked ? 'Turni pubblicati: bloccati.' : `Giorni pubblicati bloccati: ${dlabel(lkDates[0])}${lkDates.length > 1 ? ' – ' + dlabel(lkDates[lkDates.length - 1]) : ''}.`}</b> ${allLocked ? '' : 'Gli altri giorni li puoi preparare e generare. '}${isAdmin() ? 'Per cambiare i giorni pubblicati sbloccali: i dipendenti continuano a vedere la versione pubblicata finché non ripubblichi.' : 'Solo un amministratore può sbloccarli per modificarli.'}</span>${isAdmin() ? '<button id="unlock" class="pri">Sblocca per modificare</button>' : ''}</div>` : ''}
+    <div class="row"><button id="gen"${allLocked ? ' disabled title="Turni pubblicati: sbloccali per rigenerare"' : ''}>Genera proposta${(() => { const o = c.stores.find(s => s.id === st.store && s.active !== false); return o ? ' · ' + esc(o.name) : ''; })()}</button></div>
     ${pubPanel(monthOf(st.week), scope)}
   </div></div>
   ${c.status !== 'attiva' ? '<p class="band note">Azienda sospesa: sola lettura.</p>' : ''}
@@ -767,8 +785,10 @@ function openShift(sh, isNew) {
     <div class="row" style="justify-content:space-between">${isNew ? '<span></span>' : '<button type="button" id="fR">Rimuovi</button>'}<div class="row"><button value="cancel" formnovalidate>Annulla</button><button type="button" id="fOk" class="pri">Salva</button></div></div>`;
   f.oninput = e => { if (e.target.id === 'fS') $('#fT').innerHTML = tplOpts($('#fS').value); draw(); };
   $('#fOk').onclick = () => {
-    const p = editable(), cur = read();
+    const cur = read();
     if (!cur.templateId) return;
+    if (lockedAt(plan(), cur.storeId, cur.date)) return toast(`${longDate(cur.date)} è già pubblicato: scegli un altro giorno${isAdmin() ? ' o sblocca la settimana' : ''}.`, null, true);
+    const p = editable();
     // Una persona messa a mano in un negozio diverso dal suo resta lì quando si rigenera.
     const who = c.employees.find(x => x.id === cur.empId);
     if (who && who.baseStoreId && who.baseStoreId !== cur.storeId) cur.locked = true;
@@ -1105,14 +1125,14 @@ $('#main').addEventListener('click', e => {
   if (b.id === 'mprev' || b.id === 'mnext') { const [y, m] = st.month.split('-').map(Number), n = new Date(Date.UTC(y, m - 1 + (b.id === 'mprev' ? -1 : 1), 1)); st.month = n.toISOString().slice(0, 7); return render(); }
   if (b.id === 'print') return print();
   if (d.preview) return startPreview(d.preview).catch(err => setSync(err.message, true));
-  if (b.id === 'unlock') { if (!isAdmin()) return; editable(); render(); say('Turni sbloccati: nuova bozza aperta'); return toast('Turni sbloccati: puoi modificarli. Ripubblica il mese quando hai finito.'); }
-  if (b.id === 'gen') { if (plan().status === 'pubblicato') return; return doGenerate(); }
+  if (b.id === 'unlock') { if (!isAdmin()) return; editable().unlocked = true; render(); say('Turni sbloccati: nuova bozza aperta'); return toast('Turni sbloccati: puoi modificarli. Ripubblica il mese quando hai finito.'); }
+  if (b.id === 'gen') { if (lockedDates(plan()).length === 7) return; return doGenerate(); }
   if (d.pubmonth) { const [m, sid] = d.pubmonth.split('|'); return publishMonth(m, sid || ''); }
   if (d.go) return goToIssue(d.go);
   if (b.id === 'prev' || b.id === 'next') { st.week = E.addDays(st.week, b.id === 'prev' ? -7 : 7); st.day = null; return render(); }
   if (d.day !== undefined) { st.day = Number(d.day); return render(); }
-  if (d.edit) { if (plan().status === 'pubblicato') return toast(isAdmin() ? 'Turni pubblicati: tocca «Sblocca per modificare» per cambiarli.' : 'Turni pubblicati: solo un amministratore può sbloccarli.'); const sh = plan().shifts.find(s => s.id === d.edit); return openShift(sh, false); }
-  if (d.new) { const [storeId, date, templateId, kind] = d.new.split('|'); const t = c.templates.find(x => x.id === templateId); return openShift({ id: newId(), empId: (c.employees.find(x => x.active !== false) || {}).id, storeId, date, templateId, start: t.start, end: t.end, kind: kind === 'required' && t.type === 'overlap' ? 'overlap' : kind, locked: true }, true); }
+  if (d.edit) { const sh = plan().shifts.find(s => s.id === d.edit); if (sh && lockedAt(plan(), sh.storeId, sh.date)) return toast(lockMsg()); return openShift(sh, false); }
+  if (d.new) { const [storeId, date, templateId, kind] = d.new.split('|'); if (lockedAt(plan(), storeId, date)) return toast(lockMsg()); const t = c.templates.find(x => x.id === templateId); return openShift({ id: newId(), empId: (c.employees.find(x => x.active !== false) || {}).id, storeId, date, templateId, start: t.start, end: t.end, kind: kind === 'required' && t.type === 'overlap' ? 'overlap' : kind, locked: true }, true); }
   if (d.auth) return openAuth(d.auth);
   if (!isAdmin()) return; // la UI nasconde o disabilita; il server verifica comunque
   if (b.id === 'sadd') return guard(() => {
@@ -1149,7 +1169,7 @@ $('#main').addEventListener('click', e => {
 const DND_KEY = 'turnochiaro.trascina';
 const dndOn = () => { try { return localStorage.getItem(DND_KEY) !== 'no'; } catch { return true; } };
 const drag = { active: false, pending: null, timer: null, suppress: false, raf: 0 };
-const dragReady = chip => !!(chip && chip.dataset.edit && dndOn() && st.view === 'plan' && co() && co().status === 'attiva' && plan().status !== 'pubblicato');
+const dragReady = chip => !!(chip && chip.dataset.edit && chip.classList.contains('dnd') && dndOn() && st.view === 'plan' && co() && co().status === 'attiva');
 function toast(msg, undo, bad) {
   const el = $('#toast'); clearTimeout(toast.t);
   el.className = 'toast' + (bad ? ' bad' : '');
@@ -1209,6 +1229,7 @@ function moveShift(id, t) {
   if (storeId === x0.storeId && date === x0.date && templateId === x0.templateId) return;
   const tp = c.templates.find(x => x.id === templateId), s = inp.stores.find(x => x.id === storeId), day = s && s.days[date];
   if (!tp || !day) return;
+  if (lockedAt(plan(), storeId, date) || lockedAt(plan(), x0.storeId, x0.date)) return toast(`${longDate(date)} è già pubblicato: turno non spostato.`, null, true);
   if (!day.ranges.length) return toast(`${s.name} è chiuso ${longDate(date)}: turno non spostato.`, null, true);
   if (!day.slots.includes(templateId)) return toast(`La fascia ${E.fmtRange(tp.start, tp.end)} è fuori dall'orario di ${s.name} ${longDate(date)}: turno non spostato.`, null, true);
   const p = editable(), before = p.shifts.map(x => ({ ...x })), x = p.shifts[idx];

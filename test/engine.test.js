@@ -275,3 +275,21 @@ test('il generatore mette ognuno solo nel suo negozio base; i turni messi a mano
   assert.equal(i4.rules.baseStoreOnly, false);
   assert.doesNotMatch(E.validate(i4, []).find(i => i.code === 'copertura-mancante' && i.ref.storeId === 'st-sta').msg, /altri negozi/, 'con la regola spenta chi è di un altro negozio conta come disponibile');
 });
+
+test('settimana a cavallo: i giorni già pubblicati restano, gli altri si generano', () => {
+  const demo = D.build('2026-12-28'), c = demo.companies[0], w = '2026-12-28';
+  const inp = E.resolveInput(c, w);
+  const dec = E.weekDates(w).filter(d => d <= '2026-12-31');
+  const full = E.generate(inp).shifts;
+  const kept = full.filter(s => dec.includes(s.date));
+  const frozen = inp.stores.flatMap(s => dec.map(d => s.id + '|' + d));
+  const g = E.generate(inp, { frozen, keep: kept });
+  const decAfter = g.shifts.filter(s => dec.includes(s.date));
+  // Dicembre identico, gennaio riempito.
+  assert.deepStrictEqual(decAfter.map(s => s.id).sort(), kept.map(s => s.id).sort());
+  const jan = g.shifts.filter(s => s.date >= '2027-01-01');
+  assert.ok(jan.length > 0);
+  const holes = E.validate(inp, g.shifts, { from: '2027-01-01', to: '2027-01-03' }).filter(i => i.code === 'copertura-mancante');
+  assert.equal(holes.length, 0);
+  assert.ok(!E.validate(inp, g.shifts).some(i => i.code === 'sovrapposizione' || i.code === 'doppio-turno'));
+});

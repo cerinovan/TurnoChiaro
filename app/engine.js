@@ -205,6 +205,10 @@
     const scope = opts.storeIds ? new Set(opts.storeIds) : null;
     const keep = (opts.keep || []).map(s => ({ ...s }));
     const inScope = st => !scope || scope.has(st.id);
+    // opts.frozen: chiavi "negozio|data" dei giorni da non toccare (per esempio già pubblicati): niente turni nuovi
+    // né extra; i turni che ci sono vanno passati in keep.
+    const frozen = new Set(opts.frozen || []);
+    const open = (storeId, date) => !frozen.has(storeId + '|' + date);
     // Il generatore usa solo le fasce ordinarie e punta al massimo delle ore componibile con quelle:
     // con un'eccezione da 39 ore riempie 36 ore e lascia all'amministratore il turno autorizzato.
     const emps = input.employees.map(e => {
@@ -222,7 +226,7 @@
     keep.concat(locked).forEach(s => { if (shiftsOf[s.empId]) { shiftsOf[s.empId].push(s); assigned[s.empId] += s.end - s.start; } });
 
     const units = [];
-    input.stores.filter(inScope).forEach(st => Object.values(st.days).forEach(day => day.reqs.forEach(r => {
+    input.stores.filter(inScope).forEach(st => Object.entries(st.days).filter(([date]) => open(st.id, date)).forEach(([, day]) => day.reqs.forEach(r => {
       const already = locked.filter(s => s.storeId === r.storeId && s.date === r.date && s.templateId === r.templateId && s.kind !== 'extra').length;
       for (let i = already; i < r.staff; i++) units.push(r);
     })));
@@ -249,7 +253,7 @@
       input.stores.filter(inScope).forEach(st => {
         if (!homeOk(e, { storeId: st.id })) return;
         if (e.allowedStoreIds && !e.allowedStoreIds.has(st.id)) return;
-        Object.entries(st.days).forEach(([date, day]) => day.slots.forEach(tid => {
+        Object.entries(st.days).filter(([date]) => open(st.id, date)).forEach(([date, day]) => day.slots.forEach(tid => {
           const t = input.templates[tid];
           slots.push({ storeId: st.id, date, templateId: tid, start: t.start, end: t.end, kind: 'extra' });
         }));
