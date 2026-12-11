@@ -390,7 +390,7 @@
       const why = reasonCannot(input, e, r, others, tot) || 'libera';
       count[why] = (count[why] || 0) + 1;
     });
-    if (count.libera) return { text: `copertura mancante; ${count.libera === 1 ? '1 persona compatibile' : count.libera + ' persone compatibili'} ancora assegnabili.`, action: 'Assegnare manualmente o rigenerare.' };
+    if (count.libera) return { text: `copertura mancante; ${count.libera === 1 ? '1 persona compatibile ancora assegnabile' : count.libera + ' persone compatibili ancora assegnabili'}.`, action: 'Assegnare manualmente o rigenerare.' };
     const lab = { indisponibile: 'indisponibili', sovrapposizione: 'già in turno', target: 'già al target', fascia: 'fascia non ammessa', negozio: 'negozio non ammesso', limite: 'al limite contrattuale' };
     const parts = Object.entries(count).map(([k, n]) => `${n} ${lab[k]}`);
     return { text: `nessuna persona disponibile e compatibile (${parts.join(', ') || 'nessuna persona'}).`, action: count.target ? 'Alzare il target di una persona o aggiungere personale.' : 'Aggiungere disponibilità o personale.' };

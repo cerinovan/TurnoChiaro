@@ -264,6 +264,12 @@ th{font-size:13px;font-weight:600;color:var(--mute)}
 .issues b{font-size:12px;text-transform:uppercase;letter-spacing:.04em;display:block;color:var(--mute)}
 .issues li.bloccante b{color:var(--red)}.issues li.avviso b{color:var(--amber)}
 .issues .act{display:block;font-size:14px;color:var(--mute);margin-top:2px}
+.issues li:has(> .go){padding:0}
+.issues .go{display:block;width:100%;text-align:left;background:none;border:0;padding:10px 12px 10px 14px;font:inherit;color:inherit;cursor:pointer;border-radius:10px;min-height:0}
+.issues .go:hover,.issues .go:focus-visible{background:rgb(23 23 31/.04)}
+.issues .goto{display:block;margin-top:4px;font-size:13px;font-weight:700;color:var(--brand)}
+@keyframes flash{0%,100%{box-shadow:0 0 0 0 rgb(67 56 202/0)}20%,60%{box-shadow:0 0 0 4px rgb(67 56 202/.55)}}
+.flash{animation:flash 1.1s ease 2;border-radius:10px}
 /* pagine di gestione */
 .panel{background:var(--bg);border:1px solid var(--line);border-radius:var(--r);padding:18px;margin-bottom:14px;box-shadow:var(--shadow)}
 .phead{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between}
@@ -473,6 +479,34 @@ const pcol = id => { const i = co().employees.findIndex(e => e.id === id); retur
 const initials = n => String(n || '?').split(/\s+/).filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
 const avatar = (id, name) => { const [, dk] = pcol(id); return `<span class="av" style="--pd:${dk}">${esc(initials(name))}</span>`; };
 
+// ---------- Controlli cliccabili: portano al giorno e al turno citati ----------
+function issueWhere(i, week, shifts) {
+  const r = i.ref || {}, sh = r.shiftId ? shifts.find(x => x.id === r.shiftId) : null;
+  return { week, date: r.date || (sh && sh.date) || '', storeId: r.storeId || (sh && sh.storeId) || '', templateId: r.templateId || (sh && sh.templateId) || '', shiftId: r.shiftId || '', empId: r.empId || '' };
+}
+function issueItem(i, week, shifts) {
+  const w = issueWhere(i, week, shifts), lbl = i.level === 'bloccante' ? 'Da risolvere' : i.level === 'avviso' ? 'Avviso' : 'Informazione';
+  const go = w.date ? 'Vai al ' + longDate(w.date) : w.empId ? 'Vai alle ore della persona' : 'Vai alla settimana';
+  const key = [w.week, w.date, w.storeId, w.templateId, w.shiftId, w.empId].join('|');
+  return `<li class="${i.level}"><button type="button" class="go" data-go="${esc(key)}"><b>${lbl}</b>${esc(i.msg)}${i.action ? `<span class="act">${esc(i.action)}</span>` : ''}<span class="goto">${esc(go)} →</span></button></li>`;
+}
+function goToIssue(key) {
+  const [week, date, storeId, templateId, shiftId, empId] = key.split('|');
+  st.view = 'plan'; st.week = week; st.preview = null;
+  if (date) st.day = E.weekDates(week).indexOf(date);
+  if (storeId && st.store && st.store !== storeId) st.store = storeId;
+  render();
+  requestAnimationFrame(() => {
+    const vis = sel => [...document.querySelectorAll(sel)].find(el => el.offsetParent !== null);
+    const el = (shiftId && vis(`[data-edit="${CSS.escape(shiftId)}"]`)) || (storeId && date && templateId && vis(`[data-cell="${CSS.escape(storeId + '|' + date + '|' + templateId)}"]`))
+      || (empId && !date && vis(`.meter[data-emp="${CSS.escape(empId)}"]`)) || (date && vis('.days [aria-pressed="true"]')) || vis('#t1');
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+    setTimeout(() => el.classList.remove('flash'), 2200);
+  });
+}
+
 // Riquadro «Pubblica <mese>»: usato in Turni (mese della settimana) e in Mese.
 function pubPanel(m, scope) {
   const r = role();
@@ -482,7 +516,7 @@ function pubPanel(m, scope) {
   const what = esc(name + (scope ? ' · ' + sname : ''));
   const done = !chk.todo.length, nb = chk.block.length;
   const wk = w => { const d = E.weekDates(w); return `${Number(d[0].slice(8))}/${Number(d[0].slice(5, 7))}–${Number(d[6].slice(8))}/${Number(d[6].slice(5, 7))}`; };
-  const list = nb ? `<ul class="issues pubissues">${chk.block.slice(0, 8).map(i => `<li class="bloccante">${esc(i.msg)} <button class="link" data-goweek="${i.week}">settimana ${wk(i.week)}</button></li>`).join('')}${nb > 8 ? `<li class="note">… e altri ${nb - 8}</li>` : ''}</ul>` : '';
+  const list = nb ? `<ul class="issues pubissues">${chk.block.slice(0, 8).map(i => issueItem(i, i.week, (chk.weeks.find(x => x.w === i.week).p || { shifts: [] }).shifts)).join('')}${nb > 8 ? `<li class="note">… e altri ${nb - 8}</li>` : ''}</ul>` : '';
   const solo = !scope && nb && actives.length > 1 ? actives.filter(s => { const k = monthCheck(m, s.id); return !k.block.length && k.todo.length && k.weeks.some(x => x.p && x.p.shifts.some(y => y.storeId === s.id && y.date >= k.from && y.date <= k.to)); }) : [];
   const line = done ? `<span class="pill pub">${what}: pubblicato</span>`
     : nb ? `<span class="pill bad">${what}: ${nb} ${nb === 1 ? 'problema bloccante' : 'problemi bloccanti'} nel mese</span>`
@@ -542,17 +576,17 @@ function viewPlan() {
   const dnd = dndOn() && c.status === 'attiva';
   const dropAttr = (s, d, id) => dnd && s.days[d].slots.includes(id) ? ` data-drop="${esc(s.id)}|${d}|${esc(id)}"` : '';
   const rows = stores.map(s => `<tr class="store"><th colspan="8" scope="rowgroup">${esc(s.name)}</th></tr>` + slotIds(s).map(id =>
-    `<tr><th class="slot" scope="row">${slotLabel(tpl[id])}</th>` + dates.map(d => s.days[d].ranges.length ? `<td><div class="cell"${dropAttr(s, d, id)}>${cellHtml(s, d, id)}</div></td>` : `<td class="closed">Chiuso</td>`).join('') + '</tr>').join('')).join('');
+    `<tr><th class="slot" scope="row">${slotLabel(tpl[id])}</th>` + dates.map(d => s.days[d].ranges.length ? `<td><div class="cell" data-cell="${s.id}|${d}|${id}"${dropAttr(s, d, id)}>${cellHtml(s, d, id)}</div></td>` : `<td class="closed">Chiuso</td>`).join('') + '</tr>').join('')).join('');
   const holeDay = d => issues.some(i => (i.code === 'copertura-mancante' || i.code === 'compresenza-scoperta') && i.ref.date === d);
   const dsel = dates[st.day];
   const agenda = `<div class="agenda"><div class="days" role="group" aria-label="Giorno">${dates.map((d, i) => `<button data-day="${i}" aria-pressed="${i === st.day}"><small>${E.GIORNI[E.dow(d)].slice(0, 3)}</small><b>${Number(d.slice(8))}</b>${holeDay(d) ? '<i title="Turni scoperti"></i>' : ''}</button>`).join('')}</div>
-    ${stores.map(s => { const day = s.days[dsel]; return `<div class="card"><h3>${esc(s.name)}${day.source === 'eccezione' ? ` <span class="ovr">${esc(day.reason || 'orario speciale')}</span>` : ''}</h3>${day.ranges.length ? slotIds(s).filter(id => day.slots.includes(id) || p.shifts.some(x => x.storeId === s.id && x.date === dsel && x.templateId === id)).map(id => `<div class="slotrow"><div class="slotname">${slotLabel(tpl[id])}</div><div class="cell"${dropAttr(s, dsel, id)}>${cellHtml(s, dsel, id)}</div></div>`).join('') : '<div class="slotrow"><div class="slotname">Chiuso</div><div class="note">Il negozio è chiuso in questo giorno.</div></div>'}</div>`; }).join('')}</div>`;
+    ${stores.map(s => { const day = s.days[dsel]; return `<div class="card"><h3>${esc(s.name)}${day.source === 'eccezione' ? ` <span class="ovr">${esc(day.reason || 'orario speciale')}</span>` : ''}</h3>${day.ranges.length ? slotIds(s).filter(id => day.slots.includes(id) || p.shifts.some(x => x.storeId === s.id && x.date === dsel && x.templateId === id)).map(id => `<div class="slotrow"><div class="slotname">${slotLabel(tpl[id])}</div><div class="cell" data-cell="${s.id}|${dsel}|${id}"${dropAttr(s, dsel, id)}>${cellHtml(s, dsel, id)}</div></div>`).join('') : '<div class="slotrow"><div class="slotname">Chiuso</div><div class="note">Il negozio è chiuso in questo giorno.</div></div>'}</div>`; }).join('')}</div>`;
   const meters = sum.map(s => {
     const [, dk] = pcol(s.empId), max = Math.max(s.target, s.assigned, 1), w = Math.min(100, s.assigned / max * 100);
     const txt = s.diff === 0 ? 'a target' : s.diff < 0 ? E.hours(-s.diff) + ' mancanti' : E.hours(s.diff) + ' in più';
-    return `<div class="meter">${avatar(s.empId, s.name)}<span class="name">${esc(s.name)}</span><div class="track" role="img" aria-label="${E.hours(s.assigned)} su ${E.hours(s.target)}"><i style="width:${w}%;--pd:${dk}"></i></div><span class="v num${s.diff ? ' ko' : ''}"><b>${s.assigned / 60}/${s.target / 60} h</b> · ${txt}${s.extra ? ` · ${s.extra} extra` : ''}</span></div>`;
+    return `<div class="meter" data-emp="${esc(s.empId)}">${avatar(s.empId, s.name)}<span class="name">${esc(s.name)}</span><div class="track" role="img" aria-label="${E.hours(s.assigned)} su ${E.hours(s.target)}"><i style="width:${w}%;--pd:${dk}"></i></div><span class="v num${s.diff ? ' ko' : ''}"><b>${s.assigned / 60}/${s.target / 60} h</b> · ${txt}${s.extra ? ` · ${s.extra} extra` : ''}</span></div>`;
   }).join('');
-  const list = issues.map(i => `<li class="${i.level}"><b>${i.level === 'bloccante' ? 'Da risolvere' : i.level === 'avviso' ? 'Avviso' : 'Informazione'}</b>${esc(i.msg)}${i.action ? `<span class="act">${esc(i.action)}</span>` : ''}</li>`).join('') || '<li>Nessuna segnalazione.</li>';
+  const list = issues.map(i => issueItem(i, st.week, p.shifts)).join('') || '<li>Nessuna segnalazione.</li>';
   const title = block.length ? `${block.length} ${block.length === 1 ? 'problema da risolvere' : 'problemi da risolvere'}` : p.status === 'pubblicato' ? 'Turni pubblicati' : p.shifts.length ? 'Turni pronti da pubblicare' : 'Settimana da preparare';
   return `
   <section class="band hero" aria-labelledby="t1"><div class="page">
@@ -998,7 +1032,7 @@ $('#main').addEventListener('click', e => {
   if (d.preview) return startPreview(d.preview).catch(err => setSync(err.message, true));
   if (b.id === 'gen') return doGenerate();
   if (d.pubmonth) { const [m, sid] = d.pubmonth.split('|'); return publishMonth(m, sid || ''); }
-  if (d.goweek) { st.week = d.goweek; st.view = 'plan'; return render(); }
+  if (d.go) return goToIssue(d.go);
   if (b.id === 'prev' || b.id === 'next') { st.week = E.addDays(st.week, b.id === 'prev' ? -7 : 7); st.day = null; return render(); }
   if (d.day !== undefined) { st.day = Number(d.day); return render(); }
   if (d.edit) { const sh = plan().shifts.find(s => s.id === d.edit); return openShift(sh, false); }
