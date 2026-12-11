@@ -1412,15 +1412,16 @@ function viewMine() {
   if (!e) return `<section class="band"><div class="page"><div class="empty card"><h1>Account non collegato</h1><p>Il tuo account non è collegato a nessuna persona dell'azienda. Chiedi all'amministratore di collegarlo.</p></div></div></section>`;
   const dates = E.weekDates(st.week), p = c.plans[st.week], td = today();
   const names = calNames(c), storeName = id => (c.stores.find(s => s.id === id) || {}).name || '';
-  const mine = p ? p.shifts.filter(x => x.empId === me) : [];
+  const live = new Set(c.stores.filter(s => s.active !== false).map(s => s.id));
+  const mine = p ? p.shifts.filter(x => x.empId === me && live.has(x.storeId)) : [];
   const mins = mine.reduce((n, x) => n + x.end - x.start, 0);
-  const all = Object.values(c.plans).flatMap(x => x.shifts.filter(s => s.empId === me)).sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start);
+  const all = Object.values(c.plans).flatMap(x => x.shifts.filter(s => s.empId === me && live.has(s.storeId))).sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start);
   const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
   const next = all.find(s => s.date > td || (s.date === td && s.end > nowMin));
   const [bg, dk] = pcol(me);
   const rows = dates.map(d => {
     const my = mine.filter(x => x.date === d).sort((a, b) => a.start - b.start);
-    const mates = x => p.shifts.filter(o => o.empId !== me && o.storeId === x.storeId && o.date === d && o.start < x.end && o.end > x.start)
+    const mates = x => p.shifts.filter(o => o.empId !== me && live.has(o.storeId) && o.storeId === x.storeId && o.date === d && o.start < x.end && o.end > x.start)
       .map(o => `${esc((c.employees.find(z => z.id === o.empId) || {}).firstName || '')} ${shortRange(o)}`).join(', ');
     return `<li class="dayrow${d === td ? ' today' : ''}"><div class="dl"><small>${E.GIORNI[E.dow(d)].slice(0, 3)}</small><b>${Number(d.slice(8))}</b></div><div class="dr">${
       !p ? '<span class="note">—</span>' : my.length ? my.map(x => `<div class="myshift" style="--pc:${bg};--pd:${dk}"><b class="num">${E.fmtRange(x.start, x.end)}</b><span>${esc(storeName(x.storeId))}${x.kind === 'extra' ? ' · extra' : ''}</span>${mates(x) ? `<small>Con te: ${mates(x)}</small>` : ''}</div>`).join('') : '<span class="rest">Riposo</span>'}</div></li>`;
@@ -1453,9 +1454,12 @@ function viewMonth() {
   const hl = staff ? me : st.hl, showRest = st.rest !== false, multi = !only && stores.length > 1;
   const rowsDates = []; for (let d = start; d <= last || E.dow(d) !== 0; d = E.addDays(d, 1)) { if (E.dow(d) === 0) rowsDates.push([]); rowsDates[rowsDates.length - 1].push(d); }
   const hours = {}, drafts = new Set(), worksHere = new Set();
-  const dayShifts = d => { const k = wk(d); return k.plan ? k.plan.shifts.filter(x => x.date === d && (!only || x.storeId === only.id)).sort((a, b) => a.start - b.start || a.end - b.end) : null; };
+  // I negozi disattivati non compaiono: né i loro turni, né le ore, né chi vi lavorava come «in riposo».
+  const live = new Set(stores.map(s => s.id));
+  const dayShifts = d => { const k = wk(d); return k.plan ? k.plan.shifts.filter(x => x.date === d && live.has(x.storeId) && (!only || x.storeId === only.id)).sort((a, b) => a.start - b.start || a.end - b.end) : null; };
   rowsDates.flat().forEach(d => { const sh = dayShifts(d); if (sh && d.slice(0, 7) === st.month) sh.forEach(x => { hours[x.empId] = (hours[x.empId] || 0) + x.end - x.start; worksHere.add(x.empId); }); });
-  const people = c.employees.filter(e => e.active !== false && (!only || e.baseStoreId === only.id || worksHere.has(e.id)));
+  // Chi ha come negozio base uno disattivato e non lavora altrove nel mese non compare (altrimenti risulterebbe «in riposo» ogni giorno).
+  const people = c.employees.filter(e => e.active !== false && (!only || e.baseStoreId === only.id || worksHere.has(e.id)) && (worksHere.has(e.id) || !e.baseStoreId || live.has(e.baseStoreId)));
   const mark = (x, rest) => { const [bg, dk] = pcol(x.empId), dim = hl && x.empId !== hl ? ' dim' : hl && x.empId === hl ? ' me' : '';
     const sc = multi && !rest ? `<em>${esc((c.stores.find(s => s.id === x.storeId) || {}).code || '')}</em>` : '';
     return rest ? `<span class="mk rest${dim}" style="--pc:${bg};--pd:${dk}">R <span class="nm">${esc(names[x.empId])}</span><span class="in">${esc(initials(empLabel(c, x.empId)))}</span></span>`
@@ -1479,7 +1483,7 @@ function viewMonth() {
         // Caselle ancora da assegnare (orari provvisori): in tratteggio.
         h += (k.plan && k.plan.open ? k.plan.open.filter(o => o.date === d && (!only || o.storeId === only.id)).sort((a, b) => a.start - b.start) : [])
           .map(o => `<span class="mk open" style="--pc:#fff;--pd:#9a9aaa">${multi ? `<em>${esc((c.stores.find(z => z.id === o.storeId) || {}).code || '')}</em>` : ''}<b>${shortRange(o)}</b> <span class="nm">da assegnare</span><span class="in">?</span></span>`).join('');
-        if (showRest) { const on = new Set(sh.map(x => x.empId)), allDay = k.plan.shifts.filter(x => x.date === d).map(x => x.empId);
+        if (showRest) { const on = new Set(sh.map(x => x.empId)), allDay = k.plan.shifts.filter(x => x.date === d && live.has(x.storeId)).map(x => x.empId);
           h += `<div class="rests">${people.filter(e => !on.has(e.id) && !allDay.includes(e.id)).map(e => mark({ empId: e.id }, true)).join('')}</div>`; }
       }
     }
