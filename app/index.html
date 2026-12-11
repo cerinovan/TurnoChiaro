@@ -224,6 +224,9 @@ th{font-size:13px;font-weight:600;color:var(--mute)}
 body.brushmode .boardwrap [data-new],body.brushmode .agenda [data-new]{outline:2px dashed var(--brand);outline-offset:-2px}
 .chip.dnd{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;cursor:grab}
 .chip.dragging{opacity:.3}
+.chip.dragghost.trash{background:var(--redbg)!important;outline:2px solid var(--red);opacity:.9}
+.chip.dragghost.trash::after{content:"Rimuovi";position:absolute;top:-22px;left:0;background:var(--red);color:#fff;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px}
+fieldset.clr{border:0;padding:0;margin:4px 0;display:grid;gap:8px}fieldset.clr label{display:flex;gap:8px;align-items:flex-start;font-size:14px}
 .chip.dragghost{position:fixed;left:0;top:0;z-index:60;pointer-events:none;margin:0;box-shadow:0 14px 34px rgb(20 20 60/.28);cursor:grabbing}
 .dragmode,.dragmode *{cursor:grabbing!important}
 .dragmode [data-drop],.dragmode .days [data-day]{outline:2px dashed #c7c2ff;outline-offset:2px;border-radius:10px}
@@ -686,7 +689,7 @@ function viewPlan() {
       <label class="switch"><input type="checkbox" id="dnd" role="switch"${dndOn() ? ' checked' : ''}><span class="knob" aria-hidden="true"></span>Trascina i turni</label>
     </div>
     ${lkDates.length ? `<div class="lockbar" role="status"><span><b>${allLocked ? 'Turni pubblicati: bloccati.' : `Giorni pubblicati bloccati: ${dlabel(lkDates[0])}${lkDates.length > 1 ? ' – ' + dlabel(lkDates[lkDates.length - 1]) : ''}.`}</b> ${allLocked ? '' : 'Gli altri giorni li puoi preparare e generare. '}${isAdmin() ? 'Per cambiare i giorni pubblicati sbloccali: i dipendenti continuano a vedere la versione pubblicata finché non ripubblichi.' : 'Solo un amministratore può sbloccarli per modificarli.'}</span>${isAdmin() ? '<button id="unlock" class="pri">Sblocca per modificare</button>' : ''}</div>` : ''}
-    <div class="row"><button id="gen"${allLocked ? ' disabled title="Turni pubblicati: sbloccali per rigenerare"' : ''}>Genera proposta${(() => { const o = c.stores.find(s => s.id === st.store && s.active !== false); return o ? ' · ' + esc(o.name) : ''; })()}</button></div>
+    <div class="row"><button id="clearwk" type="button"${allLocked || !p.shifts.some(x => (!scope || x.storeId === scope) && !lockedAt(p, x.storeId, x.date)) ? ' disabled' : ''}>Svuota settimana</button><button id="gen"${allLocked ? ' disabled title="Turni pubblicati: sbloccali per rigenerare"' : ''}>Genera proposta${(() => { const o = c.stores.find(s => s.id === st.store && s.active !== false); return o ? ' · ' + esc(o.name) : ''; })()}</button></div>
     ${pubPanel(monthOf(st.week), scope)}
   </div></div>
   ${c.status !== 'attiva' ? '<p class="band note">Azienda sospesa: sola lettura.</p>' : ''}
@@ -1288,6 +1291,7 @@ $('#main').addEventListener('click', e => {
   if (b.id === 'print') return print();
   if (d.preview) return startPreview(d.preview).catch(err => setSync(err.message, true));
   if (b.id === 'unlock') { if (!isAdmin()) return; editable().unlocked = true; render(); say('Turni sbloccati: nuova bozza aperta'); return toast('Turni sbloccati: puoi modificarli. Ripubblica il mese quando hai finito.'); }
+  if (b.id === 'clearwk') return openClear();
   if (b.id === 'gen') { if (lockedDates(plan()).length === 7) return; return doGenerate(); }
   if (d.pubmonth) { const [m, sid] = d.pubmonth.split('|'); return publishMonth(m, sid || ''); }
   if (d.go) return goToIssue(d.go);
@@ -1358,11 +1362,18 @@ function dropAt(x, y) {
   const el = document.elementFromPoint(x, y);
   return el ? el.closest('[data-drop]') || el.closest('.days [data-day]') : null;
 }
+function outsideCal(x, y) {
+  const el = document.elementFromPoint(x, y);
+  return !el || !el.closest('.boardwrap .board, .agenda .card, .agenda .days, #toast');
+}
 function dragMove(x, y) {
   drag.x = x; drag.y = y;
   drag.ghost.style.transform = `translate(${x - drag.dx}px,${y - drag.dy}px) rotate(-2deg)`;
   const t = dropAt(x, y);
   if (t !== drag.target) { if (drag.target) drag.target.classList.remove('over'); drag.target = t; if (t) t.classList.add('over'); }
+  // Un turno portato fuori dal calendario si rimuove: il fantasma diventa rosso con «Rimuovi».
+  drag.trash = !drag.pal && !t && outsideCal(x, y);
+  drag.ghost.classList.toggle('trash', drag.trash);
   if (!drag.raf) drag.raf = requestAnimationFrame(autoScroll);
 }
 function autoScroll() {
@@ -1387,7 +1398,49 @@ function dragEnd(cancel) {
   if (!cancel && t && drag.pal) {
     if (t.dataset.drop) { const [sid, d, tid] = t.dataset.drop.split('|'); addFromPalette(drag.pal, sid, d, tid); }
     else { st.day = Number(t.dataset.day); render(); toast('Lascia il nome su una casella del giorno per assegnarlo.'); }
-  } else if (!cancel && t) moveShift(drag.id, t); else if (cancel) say('Spostamento annullato');
+  } else if (!cancel && t) moveShift(drag.id, t);
+  else if (!cancel && drag.trash && !drag.pal) removeShifts([drag.id], 'trascinato fuori dal calendario');
+  else if (cancel) say('Spostamento annullato');
+  drag.trash = false;
+}
+/** Toglie dei turni dalla bozza (mai quelli dei giorni pubblicati), con «Annulla» nel messaggio. */
+function removeShifts(ids, why) {
+  const p0 = plan(), set = new Set(ids.filter(id => { const x = p0.shifts.find(y => y.id === id); return x && !lockedAt(p0, x.storeId, x.date); }));
+  if (!set.size) return toast('Nessun turno da togliere.');
+  const oldIds = p0.shifts.map(x => x.id); // editable() può dare id nuovi (stesso ordine) se apre una nuova bozza
+  const p = editable(), before = p.shifts.map(x => ({ ...x }));
+  const gone = before.filter((x, i) => set.has(oldIds[i]));
+  p.shifts = p.shifts.filter((x, i) => !set.has(oldIds[i]));
+  const nm = id => (input().employees.find(e => e.id === id) || {}).name || 'Turno';
+  const one = gone.length === 1 ? gone[0] : null;
+  audit(`Settimana ${st.week}: ${one ? `rimosso il turno di ${nm(one.empId)} del ${one.date} ${E.fmtRange(one.start, one.end)}` : `rimossi ${gone.length} turni`} (${why})`);
+  render();
+  toast(one ? `Turno di ${nm(one.empId)} rimosso (${longDate(one.date)}, ${E.fmtRange(one.start, one.end)}).` : `${gone.length} turni rimossi.`,
+    () => { p.shifts = before; audit(`Settimana ${st.week}: annullata la rimozione`); render(); say('Rimozione annullata'); });
+}
+/** «Svuota settimana»: toglie i turni della settimana (del negozio scelto, se c'è), tranne i giorni pubblicati. */
+function openClear() {
+  const c = co(), p = plan(), f = $('#dlgF');
+  const only = c.stores.find(s => s.id === st.store && s.active !== false);
+  const mine = p.shifts.filter(x => (!only || x.storeId === only.id) && !lockedAt(p, x.storeId, x.date));
+  const kept = mine.filter(x => x.locked).length;
+  const pub = p.shifts.filter(x => (!only || x.storeId === only.id) && lockedAt(p, x.storeId, x.date)).length;
+  f.oninput = null;
+  f.innerHTML = `<h2 id="dlgT">Svuota la settimana${only ? ' · ' + esc(only.name) : ''}</h2>
+    <p style="margin:0">${dlabel(st.week)} – ${dlabel(E.addDays(st.week, 6))}: <strong>${mine.length}</strong> ${mine.length === 1 ? 'turno' : 'turni'} in bozza${only ? ' in ' + esc(only.name) : ' in tutti i negozi'}.${pub ? ` I ${pub} turni dei giorni già pubblicati restano.` : ''}</p>
+    ${kept ? `<fieldset class="clr"><legend class="note">Cosa togliere</legend>
+      <label><input type="radio" name="clr" value="free" checked> Solo i turni non bloccati: ${kept === 1 ? 'resta 1 turno bloccato' : `restano i ${kept} turni bloccati`} (messi a mano, coperture da altri negozi)</label>
+      <label><input type="radio" name="clr" value="all"> Tutti i turni</label>
+    </fieldset>` : ''}
+    <p class="note" style="margin:0">Dopo puoi premere «Genera proposta» per ripartire, o annullare dal messaggio in basso.</p>
+    <div class="row" style="justify-content:flex-end"><button value="cancel" formnovalidate>Annulla</button><button type="button" id="clrOk" class="pri danger"${mine.length ? '' : ' disabled'}>Svuota</button></div>`;
+  $('#clrOk').onclick = () => {
+    const r = f.querySelector('input[name=clr]:checked'), all = !r || r.value === 'all';
+    const ids = mine.filter(x => all || !x.locked).map(x => x.id);
+    $('#dlg').close();
+    removeShifts(ids, `settimana svuotata${only ? ' — ' + only.name : ''}${all ? '' : ', tenuti i bloccati'}`);
+  };
+  $('#dlg').showModal();
 }
 /** Aggiunge un turno per una persona presa dalla legenda (trascinata o «a ripetizione»), con gli stessi controlli della scheda. */
 function addFromPalette(empId, storeId, date, templateId) {
