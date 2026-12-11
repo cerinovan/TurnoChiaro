@@ -346,3 +346,52 @@ test('pubblicazione provvisoria: lacune ed errori veri si distinguono, le casell
   assert.ok(v2.some(i => i.code === 'sovrapposizione' && !E.isGap(i)));
   assert.ok(E.GAP_CODES.has('target-superato') && !E.GAP_CODES.has('limite') && !E.GAP_CODES.has('indisponibile'));
 });
+
+function sequence(c, weeks) {
+  let w = WEEK; const out = []; c.plans = {};
+  for (let k = 0; k < weeks; k++) {
+    const inp = E.resolveInput(c, w), g = E.generate(inp);
+    c.plans[w] = { status: 'bozza', version: 1, shifts: g.shifts, versions: [] };
+    out.push({ w, inp, shifts: g.shifts, issues: E.validate(E.resolveInput(c, w), g.shifts) });
+    w = E.addDays(w, 7);
+  }
+  return out;
+}
+const splitCount = seq => seq.reduce((n, x) => n + x.inp.employees.filter(e => { const l = x.shifts.filter(s => s.empId === e.id); return 7 - new Set(l.map(s => s.date)).size >= 2 && !E.restsUnited(x.inp, l); }).length, 0);
+
+test('riposi uniti: opzione facoltativa del generatore, domenica e lunedì contano come di seguito', () => {
+  const off = sequence(A(), 6), c = A(); c.settings.generatorUnitedRests = true;
+  const on = sequence(c, 6);
+  assert.equal(on[0].inp.rules.unitedRests, true); assert.equal(off[0].inp.rules.unitedRests, false);
+  assert.equal(splitCount(on), 0, 'nessuno ha riposi separati');
+  assert.ok(splitCount(off) > 0, 'senza l\'opzione capita');
+  on.forEach(x => assert.ok(!x.issues.some(i => i.code === 'copertura-mancante'), 'coperture complete'));
+  on.forEach(x => assert.ok(!x.issues.some(i => i.level === 'bloccante' && !/target/.test(i.code))));
+  // deterministico: stesso piano a parità di dati
+  const c2 = A(); c2.settings.generatorUnitedRests = true;
+  assert.deepEqual(sequence(c2, 2).map(x => x.shifts.map(s => s.empId + s.date + s.templateId).sort()), on.slice(0, 2).map(x => x.shifts.map(s => s.empId + s.date + s.templateId).sort()));
+  // sull'orario di prima c'era l'avviso, con l'opzione accesa e un piano manuale con riposi separati
+  const probe = A(); probe.settings.generatorUnitedRests = true;
+  const inp = E.resolveInput(probe, WEEK), d = inp.dates;
+  const mk = (i, day) => ({ id: 'p' + i, empId: 'e-giu', storeId: 'st-cen', date: d[day], templateId: 'a-mat', start: m('09:00'), end: m('15:00'), kind: 'extra' });
+  const v = E.validate(inp, [0, 2, 3, 4, 6].map((day, i) => mk(i, day))).filter(i => i.code === 'riposi-separati');
+  assert.equal(v.length, 1); assert.equal(v[0].level, 'avviso'); assert.match(v[0].msg, /riposa 2 giorni ma non di seguito/);
+  const v2 = E.validate(inp, [0, 1, 2, 3, 6].map((day, i) => mk(i, day))).filter(i => i.code === 'riposi-separati');
+  assert.equal(v2.length, 0, 'venerdì e sabato di seguito');
+  const plain = A(), inpOff = E.resolveInput(plain, WEEK);
+  assert.equal(E.validate(inpOff, [0, 2, 3, 4, 6].map((day, i) => mk(i, day))).filter(i => i.code === 'riposi-separati').length, 0);
+});
+
+test('weekend a rotazione: i weekend lavorati si distribuiscono tra le persone da una settimana all\'altra', () => {
+  const off = sequence(A(), 6), c = A(); c.settings.generatorWeekendRotation = true;
+  const on = sequence(c, 6);
+  const free = ['e-giu', 'e-mar', 'e-luc', 'e-pao', 'e-ele']; // le persone che possono lavorare sabato e domenica
+  const days = seq => free.map(id => seq.reduce((n, x) => n + new Set(x.shifts.filter(s => s.empId === id && E.dow(s.date) >= 5).map(s => s.date)).size, 0));
+  const spread = a => Math.max(...a) - Math.min(...a);
+  assert.ok(spread(days(on)) < spread(days(off)), `con la rotazione la differenza scende: ${days(off)} → ${days(on)}`);
+  on.forEach(x => assert.ok(!x.issues.some(i => i.code === 'copertura-mancante')));
+  // lo storico delle settimane precedenti pesa: dopo due weekend pieni, il carico è maggiore
+  const inp = E.resolveInput(c, E.addDays(WEEK, 14)), load = id => inp.employees.find(e => e.id === id).weekendLoad;
+  assert.ok(Object.values(inp.employees).every(e => typeof e.weekendLoad === 'number'));
+  assert.ok(load('e-ann') === 0, 'chi non lavora nel weekend ha carico zero');
+});

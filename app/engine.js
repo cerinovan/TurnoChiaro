@@ -169,7 +169,19 @@
       // Un solo turno al giorno per persona (predefinito sì): niente doppi turni, nemmeno in negozi diversi.
       oneShiftPerDay: !company.settings || company.settings.oneShiftPerDay !== false,
       // Il generatore mette ognuno solo nel suo negozio base (predefinito sì); altrove lo assegna solo chi pianifica, a mano.
-      baseStoreOnly: !company.settings || company.settings.generatorBaseStoreOnly !== false };
+      baseStoreOnly: !company.settings || company.settings.generatorBaseStoreOnly !== false,
+      // Opzioni facoltative del generatore (predefinito: spente).
+      // weekendRotation: chi ha lavorato più weekend nelle ultime settimane riposa per primo; unitedRests: più giorni di riposo = di seguito.
+      weekendRotation: !!(company.settings && company.settings.generatorWeekendRotation), unitedRests: !!(company.settings && company.settings.generatorUnitedRests) };
+    // Carico di weekend recente (ultime 4 settimane, le più vicine pesano di più): giorni di sabato/domenica lavorati.
+    if (rules.weekendRotation) employees.forEach(e => {
+      let load = 0;
+      [1, 0.75, 0.5, 0.25].forEach((wt, k) => {
+        const p = (company.plans || {})[addDays(weekKey, -7 * (k + 1))];
+        if (p && p.shifts) load += wt * new Set(p.shifts.filter(s => s.empId === e.id && dow(s.date) >= 5).map(s => s.date)).size;
+      });
+      e.weekendLoad = load;
+    });
     return { companyId: company.id, weekKey, dates, templates: tpl, stores, employees, rules };
   }
 
@@ -189,6 +201,15 @@
     if (parts.size !== 1) return null;
     const only = [...parts][0];
     return canDoPart(input, e, only === 'M' ? 'P' : 'M') ? only : null;
+  }
+
+  /** I giorni di riposo (senza turni) della settimana sono tutti di seguito? Con un solo giorno di riposo, sì.
+   *  Domenica e lunedì contano come consecutivi (si passa da una settimana all'altra): riposare domenica e lunedì è «di seguito». */
+  function restsUnited(input, list) {
+    const worked = new Set(list.map(s => s.date)), n = input.dates.length;
+    const rest = input.dates.map(d => !worked.has(d));
+    const blocks = rest.filter((r, i) => r && !rest[(i + n - 1) % n]).length;
+    return blocks <= 1;
   }
 
   // ---------- Controlli elementari ----------
@@ -312,6 +333,84 @@
       return unassigned === 0 && gaps === 0 && (deficit === 0 || !extrasOn);
     }
 
+    /** Miglioramento a ricerca locale (scambi e spostamenti di turni già assegnati): la copertura resta com'è; diminuisce un costo che
+     *  somma, per persona, riposi non di seguito, weekend sempre alle stesse persone, alternanza mattina/pomeriggio e ore mancanti. */
+    function refine(list) {
+      const rules = input.rules, dur = s => s.end - s.start, minutes = l => l.reduce((n, s) => n + dur(s), 0);
+      const weekendDays = l => new Set(l.filter(s => dow(s.date) >= 5).map(s => s.date)).size;
+      const cost = (e, l) => {
+        let c = Math.max(0, e.target - minutes(l));
+        if (rules.alternation !== 'off' && alternationGap(input, e, l)) c += 1000;
+        if (rules.unitedRests && !restsUnited(input, l)) c += 700;
+        if (rules.weekendRotation) { const v = (e.weekendLoad || 0) + weekendDays(l); c += 40 * v * v; }
+        return c;
+      };
+      const fixed = keep.concat(locked), cur = {};
+      emps.forEach(e => { cur[e.id] = fixed.filter(s => s.empId === e.id).concat(list.filter(s => s.empId === e.id)); });
+      const without = (l, s) => l.filter(x => x !== s);
+      const can = (e, s, l) => homeOk(e, s) && !reasonCannot(input, e, s, l, minutes(l));
+      const move = (s, from, to) => { cur[from.id] = without(cur[from.id], s); s.empId = to.id; cur[to.id].push(s); };
+      const movable = list.filter(s => s.kind !== 'extra');
+      const rebuild = () => { emps.forEach(e => { cur[e.id] = fixed.filter(s => s.empId === e.id).concat(list.filter(s => s.empId === e.id)); }); };
+      // Ricottura simulata (con generatore pseudo-casuale fisso: stesso piano a parità di dati): prova spostamenti e scambi,
+      // accettando ogni tanto un peggioramento per uscire dai vicoli ciechi; poi si tiene il migliore trovato.
+      let seed = 0; for (const ch of input.weekKey + emps.length) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+      const rnd = () => { seed = (seed + 0x6D2B79F5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+      if (movable.length > 1 && emps.length > 1) {
+        const costOf = {}; emps.forEach(e => { costOf[e.id] = cost(e, cur[e.id]); });
+        let total = emps.reduce((n, e) => n + costOf[e.id], 0), bestTotal = total, bestAssign = movable.map(s => s.empId);
+        const N = 25000, T0 = 400, T1 = 5;
+        for (let it = 0; it < N; it++) {
+          const T = T0 * Math.pow(T1 / T0, it / N);
+          if (rnd() < 0.4) {
+            const s = movable[Math.floor(rnd() * movable.length)], a = byId[s.empId], b = emps[Math.floor(rnd() * emps.length)];
+            if (b.id === a.id || !can(b, s, cur[b.id])) continue;
+            const la = without(cur[a.id], s), lb = cur[b.id].concat([{ ...s, empId: b.id }]), ca = cost(a, la), cb = cost(b, lb), d = ca + cb - costOf[a.id] - costOf[b.id];
+            if (d <= 0 || rnd() < Math.exp(-d / T)) { cur[a.id] = la; s.empId = b.id; cur[b.id].push(s); costOf[a.id] = ca; costOf[b.id] = cb; total += d; }
+          } else {
+            const s1 = movable[Math.floor(rnd() * movable.length)], s2 = movable[Math.floor(rnd() * movable.length)];
+            if (s1.empId === s2.empId) continue;
+            const a = byId[s1.empId], b = byId[s2.empId], la = without(cur[a.id], s1), lb = without(cur[b.id], s2);
+            if (!can(a, s2, la) || !can(b, s1, lb)) continue;
+            const na = la.concat([{ ...s2, empId: a.id }]), nb = lb.concat([{ ...s1, empId: b.id }]), ca = cost(a, na), cb = cost(b, nb), d = ca + cb - costOf[a.id] - costOf[b.id];
+            if (d <= 0 || rnd() < Math.exp(-d / T)) {
+              s1.empId = b.id; s2.empId = a.id; cur[a.id] = la.concat([s2]); cur[b.id] = lb.concat([s1]); costOf[a.id] = ca; costOf[b.id] = cb; total += d;
+            }
+          }
+          if (total < bestTotal - 1e-9) { bestTotal = total; bestAssign = movable.map(s => s.empId); }
+        }
+        movable.forEach((s, i) => { s.empId = bestAssign[i]; });
+        rebuild();
+      }
+      // Discesa finale: finché un solo spostamento o scambio migliora, lo si fa.
+      for (let pass = 0; pass < 40; pass++) {
+        let improved = false;
+        for (const s of movable) {
+          const a = byId[s.empId], la = without(cur[a.id], s);
+          let bestE = null, bestD = -0.5;
+          for (const b of emps) {
+            if (b.id === a.id || !can(b, s, cur[b.id])) continue;
+            const d = cost(a, la) + cost(b, cur[b.id].concat([{ ...s, empId: b.id }])) - cost(a, cur[a.id]) - cost(b, cur[b.id]);
+            if (d < bestD) { bestD = d; bestE = b; }
+          }
+          if (bestE) { move(s, a, bestE); improved = true; }
+        }
+        for (let i = 0; i < movable.length; i++) for (let j = i + 1; j < movable.length; j++) {
+          const s1 = movable[i], s2 = movable[j];
+          if (s1.empId === s2.empId) continue;
+          const a = byId[s1.empId], b = byId[s2.empId], la = without(cur[a.id], s1), lb = without(cur[b.id], s2);
+          if (!can(a, s2, la) || !can(b, s1, lb)) continue;
+          const d = cost(a, la.concat([{ ...s2, empId: a.id }])) + cost(b, lb.concat([{ ...s1, empId: b.id }])) - cost(a, cur[a.id]) - cost(b, cur[b.id]);
+          if (d < -0.5) {
+            cur[a.id] = without(cur[a.id], s1); cur[b.id] = without(cur[b.id], s2);
+            s1.empId = b.id; s2.empId = a.id; cur[b.id].push(s1); cur[a.id].push(s2); improved = true;
+          }
+        }
+        if (!improved) break;
+      }
+      return list;
+    }
+
     (function dfs() {
       if (++nodes > budget) return true; // budget esaurito: si tiene il migliore trovato
       let pick = -1, pickList = null;
@@ -343,6 +442,7 @@
       });
       leaf();
     }
+    if (input.rules && (input.rules.unitedRests || input.rules.weekendRotation)) best.shifts = refine(best.shifts);
     const shifts = keep.concat(locked, best.shifts).map((s, i) => ({ id: s.id || 'g' + i + '-' + s.empId + '-' + s.date, locked: !!s.locked, ...s }));
     return { shifts, nodes, exhausted: nodes > budget, algorithm: 'euristica-mrv-backtracking', algorithmVersion: '0.1' };
   }
@@ -472,6 +572,10 @@
       const mw = limitOn(e, 'maxWeeklyMinutes'); if (mw != null && tot > mw) add('bloccante', 'limite', `${e.name}: ${hours(tot)} oltre il limite contrattuale di ${hours(mw)}.`, { empId: e.id });
       const ms = limitOn(e, 'maxShifts'); if (ms != null && list.length > ms) add('bloccante', 'limite', `${e.name}: ${list.length} turni oltre il limite di ${ms}.`, { empId: e.id });
       const md = limitOn(e, 'maxDays'); const nd = new Set(list.map(s => s.date)).size; if (md != null && nd > md) add('bloccante', 'limite', `${e.name}: ${nd} giorni lavorati oltre il limite di ${md}.`, { empId: e.id });
+      if (input.rules && input.rules.unitedRests && list.length && !restsUnited(input, list)) {
+        const rest = input.dates.filter(d => !list.some(s => s.date === d));
+        add('avviso', 'riposi-separati', `${e.name}: riposa ${rest.length} giorni ma non di seguito (${rest.map(d => dayLabel(d).slice(0, 3)).join(', ')}; domenica e lunedì contano come di seguito).`, { empId: e.id }, 'Spostare un turno per unire i riposi, oppure lasciare così.');
+      }
       const gap = alternationGap(input, e, list);
       if (gap) add(input.rules.alternation, 'alternanza', `${e.name}: in settimana fa solo turni di ${PARTS[gap]} (${list.length}); mattine e pomeriggi vanno alternati.`, { empId: e.id },
         `Scambiare un turno di ${PARTS[gap]} con uno di ${PARTS[gap === 'M' ? 'P' : 'M']} di un collega (trascinandolo) o rigenerare la proposta.`);
@@ -544,6 +648,6 @@
   }
 
   return { GIORNI, toMin, fmt, fmtRange, hours, addDays, dow, weekStartOf, weekDates, overlaps, within, compose,
-    resolveOpening, resolveInput, employeeTarget, employeeAvailability, allowedTargets, authorizationFor, oneOffFor, ONE_OFF, overlapRequired, isGap, openSlots, GAP_CODES,
+    resolveOpening, resolveInput, employeeTarget, employeeAvailability, allowedTargets, authorizationFor, oneOffFor, ONE_OFF, overlapRequired, isGap, openSlots, GAP_CODES, restsUnited,
     reasonCannot, generate, validate, summary, validateConfig };
 });

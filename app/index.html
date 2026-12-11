@@ -260,6 +260,7 @@ fieldset.clr{border:0;padding:0;margin:4px 0;display:grid;gap:8px}fieldset.clr l
 .switch input:focus-visible+.knob{outline:3px solid var(--brand);outline-offset:2px}
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:70;width:min(560px,calc(100vw - 24px));display:flex;align-items:center;gap:12px;background:#17171f;color:#fff;padding:12px 14px;border-radius:14px;box-shadow:0 12px 30px rgb(0 0 0/.25);font-size:14px}
 .toast.bad{background:#7a1420}
+.toast{pointer-events:none}.toast button{pointer-events:auto}
 .toast span{flex:1}
 .toast button{background:#fff;color:#17171f;border:0;min-height:36px;padding:6px 14px;border-radius:10px;font-weight:700}
 .lock{font-size:11px;color:var(--mute);font-weight:600}
@@ -1017,6 +1018,8 @@ function viewSettings() {
     <div class="row"><label><input type="checkbox" id="cpsh"> Copia anche i turni (come bozze)</label><button id="mkcopy" class="pri">Crea copia di prova</button></div></div>` : ''}
   <div class="panel"><h2>Regole dei turni</h2><div class="row"><label><input type="checkbox" id="ospd"${c.settings.oneShiftPerDay === false ? '' : ' checked'}${adm ? '' : ' disabled'}>Un solo turno al giorno per persona (niente doppi turni, anche in negozi diversi)</label>
     <label><input type="checkbox" id="gbase"${c.settings.generatorBaseStoreOnly === false ? '' : ' checked'}${adm ? '' : ' disabled'}>Il generatore mette ognuno solo nel suo negozio base (in un altro negozio lo metti tu, a mano)</label>
+    <label><input type="checkbox" id="gwk"${c.settings.generatorWeekendRotation ? ' checked' : ''}${adm ? '' : ' disabled'}>Il generatore alterna i riposi nel weekend: chi ha lavorato più sabati e domeniche nelle ultime settimane riposa per primo</label>
+    <label><input type="checkbox" id="gur"${c.settings.generatorUnitedRests ? ' checked' : ''}${adm ? '' : ' disabled'}>Chi riposa più di un giorno a settimana ha i riposi di seguito (domenica e lunedì contano come di seguito)</label>
     <label><input type="checkbox" id="gext"${c.settings.generatorExtras ? ' checked' : ''}${adm ? '' : ' disabled'}>Il generatore aggiunge turni EXTRA su fasce già coperte per completare le ore (spento: copre solo i turni richiesti; le ore mancanti sono un avviso)</label></div>
     <h3 style="margin-top:14px">Mattine e pomeriggi</h3><div class="row"><label>Alternanza <select id="altl"${adm ? '' : ' disabled'}>${[['avviso', 'Avviso (predefinito, non blocca)'], ['bloccante', 'Obbligatoria (blocca la pubblicazione)'], ['off', 'Disattivata']].map(([k, v]) => `<option value="${k}"${((c.settings.alternation || {}).level || 'avviso') === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
     <label>Il pomeriggio inizia dalle <input type="time" id="alts" value="${E.fmt((c.settings.alternation || {}).split ?? 720)}"${adm ? '' : ' disabled'}></label></div>
@@ -1902,6 +1905,8 @@ $('#main').addEventListener('change', e => {
   if (d.limv) return guard(() => { const [, k, f] = d.limv.split('|'), em = empOf(d.limv); em.limits[k] = Object.assign({ enabled: false }, em.limits[k], { value: Math.round(Number(t.value) * Number(f)) }); });
   if (d.open) return guard(() => { const [sid, day] = d.open.split('|'), s = c.stores.find(x => x.id === sid), r = parseRanges(t.value); if (r === null) delete s.opening[day]; else s.opening[day] = r; audit(`${s.name}: orario ${E.GIORNI[day]} ${r === null ? 'ereditato' : rangesTxt(r)}`); });
   if (d.dopen) return guard(() => { const r = parseRanges(t.value); c.settings.opening[d.dopen] = r || []; audit(`Orario aziendale ${E.GIORNI[d.dopen]}: ${rangesTxt(r || [])}`); });
+  if (t.id === 'gwk') return guard(() => { c.settings.generatorWeekendRotation = t.checked; audit('Generatore: riposi nel weekend alternati ' + (t.checked ? 'attivati' : 'spenti')); });
+  if (t.id === 'gur') return guard(() => { c.settings.generatorUnitedRests = t.checked; audit('Generatore: riposi di seguito ' + (t.checked ? 'attivati' : 'spenti')); });
   if (t.id === 'gext') return guard(() => { c.settings.generatorExtras = t.checked; audit('Generatore: turni extra automatici ' + (t.checked ? 'attivati' : 'spenti')); });
   if (t.id === 'gbase') return guard(() => { c.settings.generatorBaseStoreOnly = t.checked; audit('Generatore: ' + (t.checked ? 'solo negozio base' : 'tutti i negozi')); });
   if (t.id === 'ospd') return guard(() => { c.settings.oneShiftPerDay = t.checked; audit('Doppi turni nello stesso giorno: ' + (t.checked ? 'vietati' : 'ammessi')); });
