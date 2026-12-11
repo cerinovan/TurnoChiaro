@@ -43,10 +43,11 @@
       plans[week] = {
         scheduleId: cur.id, version: cur.version, status: cur.status === 'bozza' ? 'bozza' : 'pubblicato',
         algo: cur.algorithm || '', maxVersion: list[0].version, pubStores: cur.status !== 'bozza' ? cur.published_stores || null : null,
+        provisional: cur.status !== 'bozza' && !!cur.provisional,
         pubFrom: cur.status !== 'bozza' ? cur.published_from || null : null, pubTo: cur.status !== 'bozza' ? cur.published_to || null : null,
         shifts: rows.shifts.filter(x => x.schedule_id === cur.id).map(shiftFromRow),
         versions: list.filter(s => s.status !== 'bozza').map(s => ({ n: s.version, state: s.status, at: fmtAt(s.published_at), by: s.published_by_name || '',
-          shifts: rows.shifts.filter(x => x.schedule_id === s.id).length, summary: s.summary, stores: s.published_stores || null, from: s.published_from || null, to: s.published_to || null }))
+          shifts: rows.shifts.filter(x => x.schedule_id === s.id).length, summary: s.summary, stores: s.published_stores || null, from: s.published_from || null, to: s.published_to || null, provisional: !!s.provisional, forced: s.forced_reason || '' }))
       };
       // Per ogni negozio, la versione pubblicata più recente che lo comprende.
       const pub = list.filter(s => s.status !== 'bozza' && s.published_at).sort((a, b) => (a.published_at < b.published_at ? 1 : -1));
@@ -77,7 +78,8 @@
   function toRoster(j) {
     const c = j.company, plans = {};
     (j.schedules || []).forEach(s => {
-      plans[s.week_start] = { status: 'pubblicato', version: s.version, publishedAt: fmtAt(s.published_at), versions: [],
+      plans[s.week_start] = { status: 'pubblicato', version: s.version, publishedAt: fmtAt(s.published_at), versions: [], provisional: !!s.provisional,
+        open: (s.open || []).map(o => ({ storeId: o.store_id, date: o.date, templateId: o.template_id, start: o.start_min, end: o.end_min, overlap: !!o.overlap })),
         shifts: (s.shifts || []).map((x, i) => ({ id: s.week_start + '-' + i, empId: x.employee_id, storeId: x.store_id, date: x.date,
           templateId: x.template_id, start: x.start_min, end: x.end_min, kind: x.kind, locked: false })) };
     });

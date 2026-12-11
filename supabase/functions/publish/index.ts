@@ -1,7 +1,11 @@
 // Servizio di pubblicazione: l'unico modo per pubblicare un piano.
 // 1. verifica l'utente e il suo ruolo nell'azienda (con il suo token: valgono le regole RLS);
 // 2. ricarica i dati dal database e li valida con lo stesso motore dell'app;
-// 3. se non ci sono conflitti rigidi, pubblica con finalize_publish (riservata al servizio).
+// 3. pubblica con finalize_publish (riservata al servizio):
+//    - nessun problema bloccante: pubblicazione normale;
+//    - solo lacune (turni scoperti, ore da completare): serve `provisional: true`; la pubblicazione è «provvisoria»
+//      e le colleghe vedono l'avviso. La può fare un pianificatore o un amministratore;
+//    - errori veri (sovrapposizioni, indisponibilità, limiti…): solo un amministratore, con `force: true` e una motivazione.
 // I file in ../_shared sono copiati da app/ prima del deploy (vedi scripts/prepare-functions.sh).
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import '../_shared/engine.js';
@@ -38,6 +42,7 @@ Deno.serve(async (req) => {
     const { data: { user } } = await asUser.auth.getUser();
     if (!user) return reply(401, { error: 'Accesso richiesto' });
 
+    const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
     const { data: m } = await asUser.from('memberships').select('role')
       .eq('company_id', companyId).eq('user_id', user.id).eq('active', true).maybeSingle();
     if (!m || m.role === 'dipendente') return reply(404, { error: 'Non trovato' }); // non rivela l'esistenza di altre aziende
@@ -59,17 +64,25 @@ Deno.serve(async (req) => {
       const input = E.resolveInput(company, sched.week_start);
       const shifts = rows.shifts.filter((s: { schedule_id: string }) => s.schedule_id === id).map(A.shiftFromRow);
       const issues = E.validate(input, shifts, { storeIds: scope, from, to });
-      blocking.push(...issues.filter((i: { level: string }) => i.level === 'bloccante'));
-      jobs.push({ sched, input, shifts });
+      const jobBlocking = issues.filter((i: { level: string }) => i.level === 'bloccante');
+      blocking.push(...jobBlocking);
+      jobs.push({ sched, input, shifts, open: E.openSlots(input, jobBlocking) });
     }
-    if (blocking.length) return reply(422, { error: 'Conflitti rigidi non risolti', issues: blocking });
+    // deno-lint-ignore no-explicit-any
+    const errs = blocking.filter((i: any) => !E.isGap(i)), gaps = blocking.filter((i: any) => E.isGap(i));
+    if (errs.length && !(body.force === true && m.role === 'amministratore' && reason))
+      return reply(422, { error: 'Conflitti rigidi non risolti', issues: errs.concat(gaps), errors: errs.length, gaps: gaps.length });
+    if (!errs.length && gaps.length && body.provisional !== true)
+      return reply(422, { error: 'Orario incompleto: confermare la pubblicazione provvisoria', issues: gaps, errors: 0, gaps: gaps.length });
+    const provisional = blocking.length > 0;
 
     const service = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
     for (const j of jobs) {
       const { error } = await service.rpc('finalize_publish', {
         p_schedule: j.sched.id, p_user: user.id, p_user_name: user.email ?? '',
         p_snapshot: { settings: company.settings, templates: company.templates, stores: company.stores, employees: company.employees, authorizations: company.authorizations },
-        p_summary: E.summary(j.input, j.shifts), p_stores: scope, p_from: from, p_to: to
+        p_summary: E.summary(j.input, j.shifts), p_stores: scope, p_from: from, p_to: to,
+        p_provisional: provisional, p_open: provisional ? j.open : [], p_forced_reason: errs.length ? reason : null
       });
       if (error) return reply(409, { error: error.message });
     }

@@ -114,11 +114,12 @@
   function save(c) { queue = queue.catch(() => {}).then(() => saveNow(c)); return queue; }
 
   /** Pubblica una o più settimane (piani in bozza), eventualmente solo alcuni negozi e giorni (scope: { storeIds, from, to }). */
-  async function publish(c, plans, scope) {
+  async function publish(c, plans, scope, opts) {
     await save(c);
     const sc = scope || {};
     const { data, error } = await client.functions.invoke('publish', { body: { companyId: c.id, scheduleIds: [].concat(plans).map(p => p.scheduleId),
-      storeIds: sc.storeIds || null, from: sc.from || null, to: sc.to || null } });
+      storeIds: sc.storeIds || null, from: sc.from || null, to: sc.to || null,
+      provisional: !!(opts && opts.provisional), force: !!(opts && opts.force), reason: (opts && opts.reason) || '' } });
     if (error) {
       let body = null;
       try { body = await error.context.json(); } catch (e) { /* risposta non JSON */ }

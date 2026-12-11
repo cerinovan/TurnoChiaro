@@ -321,6 +321,22 @@ select pg_temp.ok((select count(*) from companies where id = (select v from ids 
 reset role;
 select pg_temp.ok((select count(*) from employees where company_id = (select v from ids where k = 'T')) = 0 and (select count(*) from audit where company_id = (select v from ids where k = 'T')) = 0, 'nessun dato dell''azienda di prova rimasto');
 
+-- Pubblicazione provvisoria: il flag e le caselle aperte arrivano al dipendente.
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select save_draft((select v from ids where k = 'A'), '10000000-0000-0000-0000-0000000000c1', '2027-02-01', 1, null, jsonb_build_array(
+  jsonb_build_object('id', gen_random_uuid(), 'empId', :'emp_id', 'storeId', :'store_id', 'date', '2027-02-01', 'templateId', :'tpl_id', 'start', 540, 'end', 900, 'kind', 'required')));
+reset role;
+select pg_temp.as_service();
+select finalize_publish('10000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-00000000000a', 'alice@example.com', '{}', '[]', null, null, null, true,
+  jsonb_build_array(jsonb_build_object('store_id', :'store_id', 'date', '2027-02-02', 'template_id', :'tpl_id', 'start', 900, 'end', 1260, 'overlap', false)), 'inventario');
+reset role;
+select pg_temp.ok((select provisional and forced_reason = 'inventario' and jsonb_array_length(open_issues) = 1 from schedules where id = '10000000-0000-0000-0000-0000000000c1'), 'pubblicazione provvisoria registrata');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select pg_temp.ok((select (w->>'provisional')::boolean and jsonb_array_length(w->'open') = 1 and (w->'open'->0->>'date') = '2027-02-02'
+  from jsonb_array_elements(published_roster((select v from ids where k = 'A'))->'schedules') w where w->>'week_start' = '2027-02-01'), 'il roster mostra provvisorio e casella aperta');
+select pg_temp.ok((select not (w->>'provisional')::boolean from jsonb_array_elements(published_roster((select v from ids where k = 'A'))->'schedules') w where w->>'week_start' = '2026-12-21' limit 1) is not false, 'le altre settimane non sono provvisorie');
+reset role;
+
 -- Scartare tutte le bozze: pianificatore e amministratore; le versioni pubblicate restano; un dipendente o un'altra azienda no.
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
 select pg_temp.fails(format('select discard_drafts(%L)', (select v from ids where k = 'A')), 'scartare le bozze di un''altra azienda');

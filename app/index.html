@@ -106,6 +106,9 @@ padding:max(10px,env(safe-area-inset-top,0px)) max(4vw,16px) 10px;display:flex;f
 .mk em{font-style:normal;font-size:10px;font-weight:700;color:var(--pd);margin-right:3px}
 .mk.ex{box-shadow:inset 0 0 0 1px #f0c43a}
 .mk.dim{opacity:.32}
+.mk.open{background:#fff;border-left-style:dashed;color:var(--mute);font-weight:600;box-shadow:inset 0 0 0 1px #d4d4e0}
+.provbar{background:#fff4cc;border:1px solid #f0d58a;color:#6b4b00;border-radius:12px;padding:10px 14px;margin:10px 0;font-size:14px;line-height:1.4}
+.provbar b{display:block}
 .mk.me{box-shadow:inset 0 0 0 2px var(--pd);font-weight:800}
 .mk .in{display:none}
 .rests{margin-top:6px}
@@ -294,6 +297,8 @@ button.pill.probbtn{border:0;cursor:pointer;font:inherit;font-size:inherit;min-h
 .issues.probs{max-height:62vh;overflow:auto;margin:8px 0}
 button.ovd{display:block;width:100%;margin:4px 0;padding:5px 8px;min-height:0;border-radius:8px;border:1.5px dashed #b9b2ff;background:#f6f5ff;color:var(--brand);font-weight:700;font-size:12px;cursor:pointer}
 button.ovd.off{display:inline;width:auto;margin:0 0 0 6px;padding:0 6px;border:0;background:none;color:var(--mute);font-weight:600;text-decoration:underline}
+button.warnbtn{background:#b35c00!important;border-color:#b35c00!important}
+.pill.warn{color:#8a5200;background:#fff1cf}
 .panel.danger-zone{border:1.5px solid #f3b8bc;background:#fff8f8}
 button.danger:not(.pri){color:var(--red);border-color:#f3b8bc}
 .testbar{background:repeating-linear-gradient(135deg,#fff4cc 0 14px,#ffeab0 14px 28px);color:#6b4b00;text-align:center;padding:7px 12px;font-size:14px;border-bottom:1px solid #f0d58a}
@@ -507,21 +512,33 @@ function monthCheck(m, storeId) {
     return { w, p, issues, needs: !pubCovers(p, storeIds, f, t) };
   });
   const issues = weeks.flatMap(x => x.issues);
-  return { m, from, to, storeIds, weeks, block: issues.filter(i => i.level === 'bloccante'), warn: issues.filter(i => i.level === 'avviso'), todo: weeks.filter(x => x.needs) };
+  const block = issues.filter(i => i.level === 'bloccante');
+  return { m, from, to, storeIds, weeks, block, gaps: block.filter(E.isGap), errs: block.filter(i => !E.isGap(i)), warn: issues.filter(i => i.level === 'avviso'), todo: weeks.filter(x => x.needs) };
 }
-async function publishMonth(m, storeId) {
+// opts: { provisional } pubblica anche con lacune (turni scoperti, ore da completare); { force, reason } (solo amministratore)
+// anche con errori veri. Senza opzioni si pubblica solo se non c'è nessun problema bloccante.
+async function publishMonth(m, storeId, opts) {
+  opts = opts || {};
   const c = co(), chk = monthCheck(m, storeId);
-  if (chk.block.length || !chk.todo.length) return;
+  if (!chk.todo.length) return;
+  if (chk.errs.length && !(opts.force && opts.reason && isAdmin())) return;
+  if (chk.gaps.length && !chk.errs.length && !opts.provisional) return;
   const keep = st.week, items = chk.todo.map(x => { st.week = x.w; return { w: x.w, p: editable() }; });
   st.week = keep;
+  // Le caselle ancora da assegnare, per ogni settimana, da mostrare alle colleghe.
+  const open = {};
+  chk.todo.forEach(x => { open[x.w] = E.openSlots(E.resolveInput(c, x.w), x.issues.filter(i => i.level === 'bloccante')).map(o => ({ storeId: o.store_id, date: o.date, templateId: o.template_id, start: o.start, end: o.end, overlap: o.overlap })); });
+  const prov = chk.block.length > 0;
   await publishPlans(items, { storeIds: chk.storeIds, from: chk.from, to: chk.to },
-    monthName(m) + (storeId ? ' · ' + (c.stores.find(x => x.id === storeId) || {}).name : ''));
+    monthName(m) + (storeId ? ' · ' + (c.stores.find(x => x.id === storeId) || {}).name : ''),
+    { provisional: prov, force: chk.errs.length > 0, reason: chk.errs.length ? opts.reason : '', open });
 }
-async function publishPlans(items, scope, label) {
+async function publishPlans(items, scope, label, opts) {
+  opts = opts || {};
   const c = co(), sc = scope.storeIds || null;
   if (cloud) {
     st.pubError = null; setSync('Pubblicazione…');
-    try { await D.publish(c, items.map(x => x.p), scope); await openCompany(st.cid); say('Pubblicato: ' + label); setSync('Pubblicato'); toast('Pubblicato: ' + label); }
+    try { await D.publish(c, items.map(x => x.p), scope, opts); await openCompany(st.cid); say('Pubblicato: ' + label); setSync('Pubblicato'); toast((opts.provisional ? 'Pubblicato come provvisorio: ' : 'Pubblicato: ') + label); }
     catch (err) { st.pubError = err; setSync('Pubblicazione respinta', true); render(); }
     return;
   }
@@ -531,16 +548,19 @@ async function publishPlans(items, scope, label) {
     p.versions.forEach(x => { if (x.state === 'pubblicato' && (!sc || (x.stores && x.stores.every(id => sc.includes(id)))) && days[0] <= (x.from || w) && days[days.length - 1] >= (x.to || E.addDays(w, 6))) x.state = 'sostituito'; });
     p.versions.unshift({ n: p.version, state: 'pubblicato', at: now(), by: data.user.name, shifts: p.shifts.length, stores: sc,
       from: whole ? null : days[0], to: whole ? null : days[days.length - 1], summary: E.summary(E.resolveInput(c, w), p.shifts),
+      provisional: !!opts.provisional, forced: opts.force ? opts.reason || '' : '',
       snapshot: JSON.stringify({ templates: c.templates, settings: c.settings }) });
+    p.provisional = !!opts.provisional; p.pubOpenByKey = p.pubOpenByKey || {};
     p.status = 'pubblicato'; p.unlocked = false; p.pubStores = sc; p.pubFrom = whole ? null : days[0]; p.pubTo = whole ? null : days[days.length - 1]; p.pubVersion = p.version;
     p.pubByStore = p.pubByStore || {}; p.pubShiftsByKey = p.pubShiftsByKey || {};
     c.stores.filter(x => !sc || sc.includes(x.id)).forEach(x => days.forEach(d => {
       (p.pubByStore[x.id] = p.pubByStore[x.id] || {})[d] = p.version;
       p.pubShiftsByKey[x.id + '|' + d] = p.shifts.filter(y => y.storeId === x.id && y.date === d).map(y => ({ ...y }));
+      p.pubOpenByKey[x.id + '|' + d] = opts.provisional ? ((opts.open || {})[w] || []).filter(o => o.storeId === x.id && o.date === d) : [];
     }));
-    audit(`Settimana ${w}: pubblicata v${p.version}${whole ? '' : ` (giorni ${days[0].slice(8)}/${days[0].slice(5, 7)} – ${days[days.length - 1].slice(8)}/${days[days.length - 1].slice(5, 7)})`}${sc ? ' (solo ' + sc.map(id => (c.stores.find(x => x.id === id) || {}).name).join(', ') + ')' : ''}`);
+    audit(`Settimana ${w}: pubblicata v${p.version}${opts.provisional ? ' — PROVVISORIA' : ''}${opts.force ? ' — forzata: ' + opts.reason : ''}${whole ? '' : ` (giorni ${days[0].slice(8)}/${days[0].slice(5, 7)} – ${days[days.length - 1].slice(8)}/${days[days.length - 1].slice(5, 7)})`}${sc ? ' (solo ' + sc.map(id => (c.stores.find(x => x.id === id) || {}).name).join(', ') + ')' : ''}`);
   }
-  say('Pubblicato: ' + label); toast('Pubblicato: ' + label);
+  say('Pubblicato: ' + label); toast((opts.provisional ? 'Pubblicato come provvisorio: ' : 'Pubblicato: ') + label);
   render();
 }
 
@@ -592,13 +612,24 @@ function pubPanel(m, scope) {
   const c = co(), actives = c.stores.filter(s => s.active !== false), chk = monthCheck(m, scope), name = monthName(m);
   const sname = scope ? (actives.find(s => s.id === scope) || {}).name : '';
   const what = esc(name + (scope ? ' · ' + sname : ''));
-  const done = !chk.todo.length, nb = chk.block.length;
+  const done = !chk.todo.length, nb = chk.block.length, ne = chk.errs.length, ng = chk.gaps.length, adm = isAdmin();
   const wk = w => { const d = E.weekDates(w); return `${Number(d[0].slice(8))}/${Number(d[0].slice(5, 7))}–${Number(d[6].slice(8))}/${Number(d[6].slice(5, 7))}`; };
   const solo = !scope && nb && actives.length > 1 ? actives.filter(s => { const k = monthCheck(m, s.id); return !k.block.length && k.todo.length && k.weeks.some(x => x.p && x.p.shifts.some(y => y.storeId === s.id && y.date >= k.from && y.date <= k.to)); }) : [];
-  const line = done ? `<span class="pill pub">${what}: pubblicato</span>`
-    : nb ? `<button type="button" class="pill bad probbtn" data-probs="${m}|${esc(scope || '')}" aria-haspopup="dialog">${what}: ${nb} ${nb === 1 ? 'problema bloccante' : 'problemi bloccanti'} · vedi</button>`
+  const provNow = chk.weeks.some(x => x.p && x.p.status === 'pubblicato' && x.p.provisional);
+  const cnt = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const probTxt = [ne ? cnt(ne, 'errore', 'errori') : '', ng ? cnt(ng, 'lacuna', 'lacune') : ''].filter(Boolean).join(' e ');
+  const line = done ? `<span class="pill pub">${what}: pubblicato${provNow ? ' · provvisorio' : ''}</span>`
+    : nb ? `<button type="button" class="pill ${ne ? 'bad' : 'warn'} probbtn" data-probs="${m}|${esc(scope || '')}" aria-haspopup="dialog">${what}: ${probTxt} · vedi</button>`
     : `<span class="pill ok">${what}: pronto da pubblicare</span>${chk.warn.length ? ` <span class="note">${chk.warn.length} avvisi, non bloccanti</span>` : ''}`;
-  return `<div class="pubpanel"><div class="row">${line}<button class="pri" data-pubmonth="${m}|${esc(scope || '')}"${nb || done ? ' disabled' : ''}>Pubblica ${what}</button></div>
+  // Con lacune si può pubblicare comunque (orario provvisorio); con errori veri solo l'amministratore, con motivazione.
+  const btn = done ? `<button class="pri" disabled>Pubblica ${what}</button>`
+    : !nb ? `<button class="pri" data-pubmonth="${m}|${esc(scope || '')}">Pubblica ${what}</button>`
+    : !ne ? `<button class="pri warnbtn" data-pubany="${m}|${esc(scope || '')}">Pubblica comunque (provvisorio)</button>`
+    : adm ? `<button class="pri danger" data-pubany="${m}|${esc(scope || '')}">Pubblica comunque… (errori)</button>`
+    : `<button class="pri" disabled title="Solo un amministratore può pubblicare con errori">Pubblica ${what}</button>`;
+  return `<div class="pubpanel"><div class="row">${line}${btn}</div>
+    ${ne && !adm ? `<p class="note" style="margin:0">Ci sono errori veri (per esempio una persona in due posti insieme): vanno sistemati, oppure li forza un amministratore.</p>` : ''}
+    ${!done && !ne && ng ? `<p class="note" style="margin:0">Le colleghe vedranno gli orari con l'avviso «provvisori» e i turni scoperti come «da assegnare». Potrai ripubblicare quando li completi.</p>` : ''}
     ${solo.length ? `<div class="row"><span class="note">Il mese ha problemi altrove, ma puoi già pubblicare:</span>${solo.map(s => `<button class="pri" data-pubmonth="${m}|${esc(s.id)}">Pubblica ${esc(name)} solo ${esc(s.name)}</button>`).join('')}</div>` : ''}
     ${!scope && nb && actives.length > 1 && !solo.length ? '<p class="note" style="margin:0">Per pubblicare un solo negozio, sceglilo nel menu dei negozi.</p>' : ''}
     <p class="note" style="margin:0">Si pubblica un mese alla volta: contano solo i giorni di ${esc(name)}${scope ? ' e il negozio scelto' : ''}.</p></div>`;
@@ -617,7 +648,7 @@ function viewPlan() {
   const issues = E.validate(inp, p.shifts, { storeIds: scope ? [scope] : null });
   const block = issues.filter(i => i.level === 'bloccante'), warn = issues.filter(i => i.level === 'avviso');
   const pubWhat = p.status === 'pubblicato' ? (p.pubFrom ? ` · giorni ${Number(p.pubFrom.slice(8))}–${Number(p.pubTo.slice(8))}` : '') + (p.pubStores ? ' · solo ' + p.pubStores.map(id => (c.stores.find(x => x.id === id) || {}).name || '?').join(', ') : '') : '';
-  const status = p.status === 'pubblicato' ? ['pub', 'Pubblicato · v' + p.version + pubWhat]
+  const status = p.status === 'pubblicato' ? ['pub', 'Pubblicato · v' + p.version + pubWhat + (p.provisional ? ' · provvisorio' : '')]
     : block.length ? ['bad', 'Bozza v' + p.version + ' · ' + block.length + (block.length === 1 ? ' problema' : ' problemi') + ' in settimana']
     : ['ok', 'Bozza v' + p.version + ' · nessun problema'];
   // Con un negozio scelto, i numeri in alto e le ore riguardano solo quel negozio: le sue persone (negozio base)
@@ -980,7 +1011,7 @@ async function loadMembers() {
 function viewHistory() {
   const c = co();
   const vers = Object.entries(c.plans).flatMap(([w, p]) => p.versions.map(v => ({ w, ...v })));
-  return `<section class="band"><div class="page"><div class="intro"><h1>Storico</h1></div><div class="cols"><div class="panel"><h2>Versioni pubblicate</h2>${vers.length ? `<table><thead><tr><th>Settimana</th><th>Versione</th><th>Stato</th><th>Pubblicata</th></tr></thead><tbody>${vers.map(v => `<tr><td>${v.w}</td><td>v${v.n} · ${v.shifts} turni${v.stores ? ' · solo ' + esc(v.stores.map(id => (c.stores.find(s => s.id === id) || {}).name || '?').join(', ')) : ''}</td><td>${v.state}</td><td>${esc(v.at)}<span class="inh">${esc(v.by)}</span></td></tr>`).join('')}</tbody></table>` : '<p class="note">Nessuna versione pubblicata.</p>'}</div>
+  return `<section class="band"><div class="page"><div class="intro"><h1>Storico</h1></div><div class="cols"><div class="panel"><h2>Versioni pubblicate</h2>${vers.length ? `<table><thead><tr><th>Settimana</th><th>Versione</th><th>Stato</th><th>Pubblicata</th></tr></thead><tbody>${vers.map(v => `<tr><td>${v.w}</td><td>v${v.n} · ${v.shifts} turni${v.stores ? ' · solo ' + esc(v.stores.map(id => (c.stores.find(s => s.id === id) || {}).name || '?').join(', ')) : ''}</td><td>${v.state}${v.provisional ? ' · provvisoria' : ''}${v.forced ? `<span class="inh">forzata: ${esc(v.forced)}</span>` : ''}</td><td>${esc(v.at)}<span class="inh">${esc(v.by)}</span></td></tr>`).join('')}</tbody></table>` : '<p class="note">Nessuna versione pubblicata.</p>'}</div>
   <div class="panel"><h2>Registro attività</h2><ul class="issues">${c.audit.map(a => `<li><b>${esc(a.at)}</b> ${esc(a.action)}<span class="act">${esc(a.by)} · azienda ${esc(c.code)}</span></li>`).join('') || '<li>Vuoto.</li>'}</ul>
   <h2 style="margin-top:18px">Eccezioni autorizzate</h2><ul class="issues">${c.authorizations.map(a => `<li${a.exceptionType === E.ONE_OFF ? ' class="avviso"' : ''}><b>${esc(a.weekKey)}${a.exceptionType === E.ONE_OFF ? ' · monte ore una tantum' : ''}</b> ${esc(a.empName)}: ${E.hours(a.targetMinutes)} — «${esc(a.reason)}»<span class="act">${esc(a.by)}, ${esc(a.at)}${a.templateIds.length ? '; fasce: ' + esc(a.templateIds.map(id => (c.templates.find(t => t.id === id) || {}).name).join(', ')) : ''}</span></li>`).join('') || '<li>Nessuna.</li>'}</ul></div></div></div></section>`;
 }
@@ -1084,6 +1115,31 @@ function openShift(sh, isNew) {
   $('#dlg').showModal(); draw(); $('#fE').focus();
 }
 
+/** «Pubblica comunque»: conferma della pubblicazione provvisoria (lacune) o forzata (errori, solo amministratore). */
+function openPublishAnyway(m, scope) {
+  const c = co(), f = $('#dlgF'), chk = monthCheck(m, scope), ne = chk.errs.length, ng = chk.gaps.length;
+  if (!chk.block.length || (ne && !isAdmin())) return;
+  const nm = monthName(m) + (scope ? ' · ' + ((c.stores.find(s => s.id === scope) || {}).name || '') : '');
+  const kinds = {}; chk.gaps.forEach(i => { kinds[i.code] = (kinds[i.code] || 0) + 1; });
+  const lbl = { 'copertura-mancante': ['turno scoperto', 'turni scoperti'], 'compresenza-scoperta': ['compresenza scoperta', 'compresenze scoperte'], 'doppia-copertura': ['casella con troppe persone', 'caselle con troppe persone'],
+    'target-mancante': ['persona con ore mancanti', 'persone con ore mancanti'], 'target-superato': ['persona con ore in più', 'persone con ore in più'], 'alternanza': ['persona senza alternanza mattina/pomeriggio', 'persone senza alternanza mattina/pomeriggio'] };
+  const gapList = Object.entries(kinds).map(([k, n]) => `<li>${n} ${(lbl[k] || ['lacuna', 'lacune'])[n === 1 ? 0 : 1]}</li>`).join('');
+  f.oninput = () => { $('#paOk').disabled = ne ? !($('#paR').value.trim() && $('#paC').checked) : false; };
+  f.innerHTML = `<h2 id="dlgT">Pubblica ${esc(nm)} anche se incompleto</h2>
+    <p style="margin:0">Le colleghe vedranno gli orari con l'avviso <b>«Orari provvisori»</b>, e i turni ancora scoperti come <b>«da assegnare»</b>. Potrai ripubblicare quando li completi.</p>
+    ${ng ? `<p class="note" style="margin:8px 0 0">Ancora da sistemare:</p><ul class="hourlist">${gapList}</ul>` : ''}
+    ${ne ? `<div class="dblbox"><strong>Attenzione: ci sono ${ne} ${ne === 1 ? 'errore vero' : 'errori veri'}</strong>
+      <ul style="margin:6px 0 0;padding-left:18px">${chk.errs.slice(0, 6).map(i => `<li>${esc(i.msg)}</li>`).join('')}${ne > 6 ? `<li>… e altri ${ne - 6}</li>` : ''}</ul>
+      <label>Motivazione (obbligatoria)<input type="text" id="paR" placeholder="Es. la collega ha cambiato turno, sistemo lunedì"></label>
+      <label class="sure"><input type="checkbox" id="paC"> Sono un amministratore e voglio pubblicare comunque</label></div>` : ''}
+    <div class="row" style="justify-content:flex-end"><button value="cancel" formnovalidate>Annulla</button><button type="button" id="paOk" class="pri${ne ? ' danger' : ''}"${ne ? ' disabled' : ''}>Pubblica provvisorio</button></div>`;
+  $('#paOk').onclick = () => {
+    const reason = ne ? $('#paR').value.trim() : '';
+    if (ne && !(reason && $('#paC').checked)) return;
+    $('#dlg').close(); publishMonth(m, scope, { provisional: true, force: ne > 0, reason });
+  };
+  $('#dlg').showModal();
+}
 /** Finestra con i problemi della settimana («week») o del mese («aaaa-mm|negozio»): il calendario resta in primo piano. */
 $('#dlg').addEventListener('close', () => { $('#dlgF').onclick = null; });
 function openProblems(key) {
@@ -1186,7 +1242,8 @@ function demoRoster(c) {
   const plans = {};
   Object.entries(c.plans).forEach(([w, p]) => {
     const sh = Object.values(p.pubShiftsByKey || {}).flat();
-    if (sh.length) plans[w] = { status: 'pubblicato', version: p.pubVersion, shifts: sh.map(x => ({ ...x })), versions: [] };
+    const open = Object.values(p.pubOpenByKey || {}).flat();
+    if (sh.length || open.length) plans[w] = { status: 'pubblicato', version: p.pubVersion, shifts: sh.map(x => ({ ...x })), versions: [], provisional: !!p.provisional, open: open.map(o => ({ ...o })) };
   });
   return { ...c, readOnly: true, plans, authorizations: [], audit: [],
     employees: c.employees.map(e => ({ ...e, weeks: {}, limits: {}, availability: {}, profile: {} })) };
@@ -1221,6 +1278,8 @@ function weekCache(c) {
   return d => { const w = E.weekStartOf(d, ws); if (!cache[w]) { let inp = null; try { inp = E.resolveInput(c, w); } catch (e) { /* configurazione incompleta */ } cache[w] = { w, inp, plan: c.plans[w] }; } return cache[w]; };
 }
 
+/** Avviso per orari pubblicati come provvisori (con caselle ancora da assegnare). */
+const provBanner = (open) => `<div class="provbar" role="status"><b>Orari provvisori</b>Alcuni turni non sono ancora assegnati${open && open.length ? ' (' + open.length + ')' : ''}: potrebbero cambiare. Ricontrolla quando vengono completati.</div>`;
 function viewMine() {
   if (!staffMode() && !st.self && !cloud) st.self = demoRoster(co());
   if (!staffMode() && !st.self) { setTimeout(loadSelf); return '<section class="band"><div class="page"><p class="note" role="status">Caricamento dei tuoi turni pubblicati…</p></div></section>'; }
@@ -1251,6 +1310,7 @@ function viewMine() {
     <div class="week"><button id="prev" aria-label="Settimana precedente">‹</button><strong class="num">${dlabel(dates[0])} – ${dlabel(dates[6])}</strong><button id="next" aria-label="Settimana successiva">›</button></div>
     <span class="pill ${p ? 'pub' : ''}" role="status">${p ? 'Pubblicato · v' + p.version : 'Non ancora pubblicato'}</span></div>
     <div class="row"><button data-goto="month">Calendario del mese</button></div>
+    ${p && p.provisional ? provBanner(p.open) : ''}
   </div></div>
   <div class="band" style="padding-top:0"><div class="page">
     ${p ? `<ul class="mylist card">${rows}</ul>` : `<div class="empty card"><h2>Turni non ancora pubblicati</h2><p>Quando i turni di questa settimana saranno pubblicati li troverai qui.</p></div>`}
@@ -1291,6 +1351,9 @@ function viewMonth() {
       if (closedSome.length) h += `<div class="why">Chiuso: ${esc(closedSome.join(', '))}</div>`;
       if (sh) {
         h += sh.map(x => mark(x)).join('');
+        // Caselle ancora da assegnare (orari provvisori): in tratteggio.
+        h += (k.plan && k.plan.open ? k.plan.open.filter(o => o.date === d && (!only || o.storeId === only.id)).sort((a, b) => a.start - b.start) : [])
+          .map(o => `<span class="mk open" style="--pc:#fff;--pd:#9a9aaa">${multi ? `<em>${esc((c.stores.find(z => z.id === o.storeId) || {}).code || '')}</em>` : ''}<b>${shortRange(o)}</b> <span class="nm">da assegnare</span><span class="in">?</span></span>`).join('');
         if (showRest) { const on = new Set(sh.map(x => x.empId)), allDay = k.plan.shifts.filter(x => x.date === d).map(x => x.empId);
           h += `<div class="rests">${people.filter(e => !on.has(e.id) && !allDay.includes(e.id)).map(e => mark({ empId: e.id }, true)).join('')}</div>`; }
       }
@@ -1303,6 +1366,7 @@ function viewMonth() {
     const sh = dayShifts(d) || [];
     return `<div class="mdetail" id="mdet"><h2>${esc(longDate(d))}</h2>${sh.length ? `<ul>${sh.map(x => { const [bg, dk] = pcol(x.empId); return `<li style="--pc:${bg};--pd:${dk}"><b class="num">${E.fmtRange(x.start, x.end)}</b> ${esc(empLabel(c, x.empId))}<span class="note"> · ${esc((c.stores.find(s => s.id === x.storeId) || {}).name || '')}${x.kind === 'extra' ? ' · extra' : ''}</span></li>`; }).join('')}</ul>` : '<p class="note">Nessun turno.</p>'}</div>`;
   };
+  const provMonth = rowsDates.flat().some(d => { const k = wk(d); return d.slice(0, 7) === st.month && k.plan && k.plan.status === 'pubblicato' && k.plan.provisional; });
   const grid = rowsDates.map(r => { const w = wk(r[0]); return `<tr>${r.map(cell).join('')}<th class="wn" scope="row">${isoWeek(r[0])}${w.plan && w.plan.status === 'bozza' ? '<small>bozza</small>' : !w.plan ? '<small>—</small>' : ''}</th></tr>`; }).join('');
   const title = new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString('it-IT', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   // Settimane del mese con monte ore accettato una tantum: asterisco accanto alle ore e nota in fondo.
@@ -1319,6 +1383,7 @@ function viewMonth() {
       ${staff ? '' : `<select id="hl" aria-label="Evidenzia una persona"><option value="">Evidenzia: nessuno</option>${people.map(e => `<option value="${esc(e.id)}"${st.hl === e.id ? ' selected' : ''}>${esc(empLabel(c, e.id))}</option>`).join('')}</select>`}
       <label class="switch"><input type="checkbox" id="rest" role="switch"${showRest ? ' checked' : ''}><span class="knob" aria-hidden="true"></span>Riposi</label>
     </div>
+    ${provMonth ? provBanner([]) : ''}
     <div class="row"><button id="print"${staff ? ' class="pri"' : ''}>Stampa</button><button id="pdfm" title="Crea un PDF da condividere, stampare o salvare">PDF</button></div>
     ${staff ? '' : pubPanel(st.month, stores.some(s => s.id === st.store) ? st.store : '')}
   </div></div>
@@ -1327,7 +1392,7 @@ function viewMonth() {
       <div class="mhead"><h1 class="cap">${esc(title)}</h1><p class="note">${esc(c.name)}${only ? ' · ' + esc(only.name) : multi ? ' · tutti i negozi' : ''}${staff ? '' : drafts.size ? ' · contiene settimane in bozza' : ''}</p><div class="legend">${legend}</div></div>
       <table class="mgrid"><thead><tr>${['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato', 'Domenica'].map(g => `<th scope="col"><span class="lgday">${g}</span><span class="shday">${g.slice(0, 3)}</span></th>`).join('')}<th class="wn" scope="col"><span class="lgday">Sett.</span><span class="shday">#</span></th></tr></thead><tbody>${grid}</tbody></table>
       ${mdetail()}
-      ${oneOffNote}<p class="note mfoot">R = riposo (nessun turno quel giorno). ${staff ? 'Solo turni pubblicati.' : 'Le settimane «bozza» non sono ancora pubblicate.'} Ore del mese accanto ai nomi. Stampato da Turnochiaro.</p>
+      ${provMonth ? '<p class="note mfoot">Orari provvisori: i turni «da assegnare» non sono ancora assegnati e alcune ore possono cambiare.</p>' : ''}${oneOffNote}<p class="note mfoot">R = riposo (nessun turno quel giorno). ${staff ? 'Solo turni pubblicati.' : 'Le settimane «bozza» non sono ancora pubblicate.'} Ore del mese accanto ai nomi. Stampato da Turnochiaro.</p>
     </div>
   </div></div>`;
 }
@@ -1480,6 +1545,7 @@ $('#main').addEventListener('click', e => {
   });
   if (b.id === 'gen') { if (lockedDates(plan()).length === 7) return; return doGenerate(); }
   if (d.pubmonth) { const [m, sid] = d.pubmonth.split('|'); return publishMonth(m, sid || ''); }
+  if (d.pubany) { const [m, sid] = d.pubany.split('|'); return openPublishAnyway(m, sid || ''); }
   if (d.go) return goToIssue(d.go);
   if (b.id === 'prev' || b.id === 'next') { st.week = E.addDays(st.week, b.id === 'prev' ? -7 : 7); st.day = null; return render(); }
   if (d.day !== undefined) { st.day = Number(d.day); return render(); }

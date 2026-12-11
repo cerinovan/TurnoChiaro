@@ -518,6 +518,16 @@
     });
   }
 
+  /** Problemi «bloccanti» che sono solo lacune (turni scoperti, ore da completare): si possono pubblicare come orario
+   *  provvisorio. Gli altri (sovrapposizioni, indisponibilità, limiti, negozio chiuso…) sono errori veri. */
+  const GAP_CODES = new Set(['copertura-mancante', 'compresenza-scoperta', 'doppia-copertura', 'target-mancante', 'target-superato', 'target-non-componibile', 'target-non-ammesso', 'alternanza']);
+  const isGap = i => GAP_CODES.has(i.code);
+  /** Le caselle ancora da assegnare, da mostrare alle colleghe in un orario provvisorio. */
+  function openSlots(input, issues) {
+    return issues.filter(i => (i.code === 'copertura-mancante' || i.code === 'compresenza-scoperta') && i.ref && i.ref.templateId && input.templates[i.ref.templateId])
+      .map(i => ({ store_id: i.ref.storeId, date: i.ref.date, template_id: i.ref.templateId, start: input.templates[i.ref.templateId].start, end: input.templates[i.ref.templateId].end, overlap: i.code === 'compresenza-scoperta' }));
+  }
+
   /** Validazione della configurazione, prima della generazione (§7.5). */
   function validateConfig(company) {
     const out = [];
@@ -534,6 +544,6 @@
   }
 
   return { GIORNI, toMin, fmt, fmtRange, hours, addDays, dow, weekStartOf, weekDates, overlaps, within, compose,
-    resolveOpening, resolveInput, employeeTarget, employeeAvailability, allowedTargets, authorizationFor, oneOffFor, ONE_OFF, overlapRequired,
+    resolveOpening, resolveInput, employeeTarget, employeeAvailability, allowedTargets, authorizationFor, oneOffFor, ONE_OFF, overlapRequired, isGap, openSlots, GAP_CODES,
     reasonCannot, generate, validate, summary, validateConfig };
 });

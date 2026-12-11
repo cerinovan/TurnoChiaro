@@ -328,3 +328,21 @@ test('senza extra automatici (predefinito): nessuna fascia raddoppiata, ore manc
     assert.ok(!v.some(i => i.code === 'copertura-mancante'));
   }
 });
+
+test('pubblicazione provvisoria: lacune ed errori veri si distinguono, le caselle aperte si elencano', () => {
+  const c = A(), inp = E.resolveInput(c, WEEK);
+  const g = E.generate(inp).shifts;
+  // Tolgo due turni richiesti: lacune (non errori).
+  const sh = g.filter(s => s.kind !== 'extra');
+  const less = sh.slice(2);
+  const v = E.validate(inp, less).filter(i => i.level === 'bloccante');
+  assert.ok(v.some(i => i.code === 'copertura-mancante'));
+  assert.ok(v.every(E.isGap), 'solo lacune: ' + v.filter(i => !E.isGap(i)).map(i => i.code));
+  const open = E.openSlots(inp, v);
+  assert.ok(open.length >= 2); assert.ok(open.every(o => o.store_id && o.date && o.end > o.start));
+  // Una persona in due posti insieme è un errore vero.
+  const x = sh[0], twin = { ...x, id: 'twin', storeId: inp.stores.find(s => s.id !== x.storeId).id };
+  const v2 = E.validate(inp, sh.concat([twin])).filter(i => i.level === 'bloccante');
+  assert.ok(v2.some(i => i.code === 'sovrapposizione' && !E.isGap(i)));
+  assert.ok(E.GAP_CODES.has('target-superato') && !E.GAP_CODES.has('limite') && !E.GAP_CODES.has('indisponibile'));
+});
