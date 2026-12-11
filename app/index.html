@@ -280,6 +280,8 @@ button.danger{background:var(--red)!important;border-color:var(--red)!important;
 .oneoff{display:inline-block;padding:1px 8px;border-radius:999px;background:#ffe8cc;color:#9a4a00;font-weight:700;font-size:12px;white-space:nowrap}
 button.pill.probbtn{border:0;cursor:pointer;font:inherit;font-size:inherit;min-height:0;text-decoration:underline;text-underline-offset:3px}
 .issues.probs{max-height:62vh;overflow:auto;margin:8px 0}
+button.ovd{display:block;width:100%;margin:4px 0;padding:5px 8px;min-height:0;border-radius:8px;border:1.5px dashed #b9b2ff;background:#f6f5ff;color:var(--brand);font-weight:700;font-size:12px;cursor:pointer}
+button.ovd.off{display:inline;width:auto;margin:0 0 0 6px;padding:0 6px;border:0;background:none;color:var(--mute);font-weight:600;text-decoration:underline}
 .issues .accept{margin:0 12px 12px 14px;padding:6px 12px;min-height:0;border-radius:999px;border:1.5px solid #e07a00;background:#fff7ec;color:#9a4a00;font-weight:700;font-size:14px;cursor:pointer}
 .meter .v{font-size:13px;white-space:nowrap;text-align:right;color:var(--mute)}
 .meter .v b{color:var(--ink);font-size:15px}
@@ -620,6 +622,7 @@ function viewPlan() {
   };
   const slotLabel = t => `${E.fmtRange(t.start, t.end)}<small>${esc(t.name)}${t.type === 'overlap' && !/compresenza/i.test(t.name) ? ' · compresenza' : t.type === 'custom' ? ' · personalizzata' : ''}</small>`;
   const isLk = (sid, d) => lockedAt(p, sid, d);
+  const canOv = c.status === 'attiva' && !staffMode() && (role() === 'amministratore' || role() === 'pianificatore');
   const lkDates = lockedDates(p), allLocked = lkDates.length === 7;
   const chip = x => {
     const [bg, dk] = pcol(x.empId), n = empName(x.empId);
@@ -632,6 +635,10 @@ function viewPlan() {
     const cov = here.filter(x => x.kind !== 'extra').length;
     const fits = day.slots.includes(id);
     let h = req ? `<span class="req">${t.type === 'overlap' ? 'Compresenza' : 'Richiesto'} ${cov}/${req.staff}</span>` : fits ? '' : `<span class="req">Fuori orario</span>`;
+    // Compresenza per singola data: chi fa i turni la chiede (o la toglie) qui, e il generatore la copre.
+    if (t.type === 'overlap' && fits && canOv && !isLk(s.id, d)) h += req
+      ? `<button type="button" class="ovd off" data-ovd="${esc(s.id)}|${d}|0" aria-label="Togli la compresenza ${esc(s.name)} ${dlabel(d)}">togli</button>`
+      : `<button type="button" class="ovd" data-ovd="${esc(s.id)}|${d}|1" aria-label="Richiedi la compresenza ${esc(s.name)} ${dlabel(d)}">Serve compresenza</button>`;
     h += here.map(chip).join('');
     if (isLk(s.id, d)) { for (let i = cov; req && i < req.staff; i++) h += '<span class="hole">Scoperto</span>'; return h; }
     if (req) for (let i = cov; i < req.staff; i++) h += `<button class="hole" data-new="${esc(s.id)}|${d}|${esc(id)}|required">Scoperto: assegna</button>`;
@@ -767,7 +774,7 @@ function viewStores() {
   return `<section class="band"><div class="page"><div class="intro"><h1>Negozi</h1><p class="note">Orari per giorno (es. 09:00–13:00, 15:00–19:00 oppure «chiuso»); vuoto = orario aziendale. La compresenza non è mai automatica.${adm ? '' : ' Solo un amministratore modifica gli orari; la compresenza può essere gestita dal pianificatore.'}</p></div>${add}` + c.stores.map(s => s.active === false ? `<div class="panel inactive"><div class="phead"><h2>${esc(s.name)}</h2><span class="note">Non attivo</span>${adm ? `<button data-sact="${esc(s.id)}">Riattiva</button>` : ''}</div></div>` : `
     <div class="panel"><div class="phead"><h2>${esc(s.name)} <span class="note">${esc(s.code)} · ${esc(s.address)}</span></h2>${adm ? `<button data-sact="${esc(s.id)}">Disattiva</button>` : ''}</div>
     <h3>Orario di apertura settimanale</h3><div class="grid7">${days.map(d => { const own = s.opening[d]; return `<label>${E.GIORNI[d].slice(0, 3)}<input type="text" data-open="${s.id}|${d}" value="${esc(rangesTxt(own))}" placeholder="${esc(rangesTxt(c.settings.opening[d]))}"${adm ? '' : ' disabled'}>${own !== undefined && own !== null ? '<span class="ovr">negozio</span>' : '<span class="inh">azienda</span>'}</label>`; }).join('')}</div>
-    <h3 style="margin-top:14px">Compresenza richiesta</h3><div class="row">${days.map(d => `<label><input type="checkbox" data-ovl="${s.id}|${d}"${s.overlapDays[d] ? ' checked' : ''}>${E.GIORNI[d]}</label>`).join('')}</div>
+    <h3 style="margin-top:14px">Compresenza richiesta</h3><p class="note" style="margin:0">Ogni settimana in questi giorni. Per una data sola usa «Serve compresenza» nel calendario di Turni.</p><div class="row">${days.map(d => `<label><input type="checkbox" data-ovl="${s.id}|${d}"${s.overlapDays[d] ? ' checked' : ''}>${E.GIORNI[d]}</label>`).join('')}</div>
     <h3 style="margin-top:14px">Eccezioni per data</h3>
     <ul>${Object.entries(s.exceptions).sort(([a], [b]) => a < b ? -1 : 1).map(([d, x]) => `<li>${d}: ${esc(Array.isArray(x.ranges) ? rangesTxt(x.ranges) : 'orario normale')}${typeof x.overlap === 'boolean' ? (x.overlap ? ' · con compresenza' : ' · senza compresenza') : ''}${x.templateIds && x.templateIds.length ? ' · fasce ' + esc(x.templateIds.map(id => { const t = c.templates.find(y => y.id === id); return t ? E.fmtRange(t.start, t.end) : '?'; }).join(', ')) : ''} — ${esc(x.reason)} <button data-rmex="${s.id}|${d}"${adm ? '' : ' disabled'}>Rimuovi</button></li>`).join('') || '<li class="note">Nessuna eccezione.</li>'}</ul>
     <div class="row"><input type="text" aria-label="Data" placeholder="AAAA-MM-GG" id="exd-${s.id}" ${adm ? '' : 'disabled'}><input type="text" aria-label="Orario" placeholder="chiuso o 09:00–13:00" id="exr-${s.id}" ${adm ? '' : 'disabled'}><input type="text" aria-label="Motivo" placeholder="Motivo" id="exm-${s.id}" ${adm ? '' : 'disabled'}><button data-addex="${s.id}"${adm ? '' : ' disabled'}>Aggiungi eccezione</button></div></div>`).join('') + '</div></section>';
@@ -784,7 +791,8 @@ function viewSettings() {
   <div class="row" style="margin-top:12px"><input type="text" id="tn" aria-label="Nome fascia" placeholder="Nome" ${adm ? '' : 'disabled'}><input type="time" id="ts" aria-label="Inizio" value="08:00" ${adm ? '' : 'disabled'}><input type="time" id="te" aria-label="Fine" value="14:00" ${adm ? '' : 'disabled'}><select id="tt" aria-label="Tipo" ${adm ? '' : 'disabled'}><option value="standard">Standard</option><option value="overlap">Compresenza</option><option value="custom">Personalizzata</option></select><button id="tadd" ${adm ? '' : 'disabled'}>Aggiungi fascia</button></div>
   <p class="note">Una fascia usata in piani pubblicati non si elimina: si disattiva.</p></div>
   <div class="panel"><h2>Regole dei turni</h2><div class="row"><label><input type="checkbox" id="ospd"${c.settings.oneShiftPerDay === false ? '' : ' checked'}${adm ? '' : ' disabled'}>Un solo turno al giorno per persona (niente doppi turni, anche in negozi diversi)</label>
-    <label><input type="checkbox" id="gbase"${c.settings.generatorBaseStoreOnly === false ? '' : ' checked'}${adm ? '' : ' disabled'}>Il generatore mette ognuno solo nel suo negozio base (in un altro negozio lo metti tu, a mano)</label></div>
+    <label><input type="checkbox" id="gbase"${c.settings.generatorBaseStoreOnly === false ? '' : ' checked'}${adm ? '' : ' disabled'}>Il generatore mette ognuno solo nel suo negozio base (in un altro negozio lo metti tu, a mano)</label>
+    <label><input type="checkbox" id="gext"${c.settings.generatorExtras ? ' checked' : ''}${adm ? '' : ' disabled'}>Il generatore aggiunge turni EXTRA su fasce già coperte per completare le ore (spento: copre solo i turni richiesti; le ore mancanti sono un avviso)</label></div>
     <h3 style="margin-top:14px">Mattine e pomeriggi</h3><div class="row"><label>Alternanza <select id="altl"${adm ? '' : ' disabled'}>${[['avviso', 'Avviso (predefinito, non blocca)'], ['bloccante', 'Obbligatoria (blocca la pubblicazione)'], ['off', 'Disattivata']].map(([k, v]) => `<option value="${k}"${((c.settings.alternation || {}).level || 'avviso') === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
     <label>Il pomeriggio inizia dalle <input type="time" id="alts" value="${E.fmt((c.settings.alternation || {}).split ?? 720)}"${adm ? '' : ' disabled'}></label></div>
     <p class="note">In una settimana nessuno fa solo mattine o solo pomeriggi: almeno un turno di ciascuno. Non vale per chi ha un solo turno o è disponibile solo in una parte del giorno. Un turno è «pomeriggio» se inizia dall'orario indicato in poi.</p></div>
@@ -1292,6 +1300,14 @@ $('#main').addEventListener('click', e => {
   if (d.preview) return startPreview(d.preview).catch(err => setSync(err.message, true));
   if (b.id === 'unlock') { if (!isAdmin()) return; editable().unlocked = true; render(); say('Turni sbloccati: nuova bozza aperta'); return toast('Turni sbloccati: puoi modificarli. Ripubblica il mese quando hai finito.'); }
   if (b.id === 'clearwk') return openClear();
+  if (d.ovd) return guard(() => {
+    const [sid, date, on] = d.ovd.split('|'), s = c.stores.find(x => x.id === sid), want = on === '1';
+    s.overlapDates = Object.assign({}, s.overlapDates);
+    if (!!(s.overlapDays || {})[E.dow(date)] === want) delete s.overlapDates[date]; else s.overlapDates[date] = want;
+    audit(`${s.name}: compresenza ${longDate(date)} ${want ? 'richiesta' : 'tolta'}`);
+    const left = want ? 0 : plan().shifts.filter(x => x.storeId === sid && x.date === date && (c.templates.find(t => t.id === x.templateId) || {}).type === 'overlap').length;
+    toast(want ? `Compresenza richiesta: ${s.name}, ${longDate(date)}. «Genera proposta» la copre.` : `Compresenza tolta: ${s.name}, ${longDate(date)}.${left ? ' Il turno già assegnato resta: trascinalo fuori dal calendario per toglierlo.' : ''}`);
+  });
   if (b.id === 'gen') { if (lockedDates(plan()).length === 7) return; return doGenerate(); }
   if (d.pubmonth) { const [m, sid] = d.pubmonth.split('|'); return publishMonth(m, sid || ''); }
   if (d.go) return goToIssue(d.go);
@@ -1575,6 +1591,7 @@ $('#main').addEventListener('change', e => {
   if (d.limv) return guard(() => { const [, k, f] = d.limv.split('|'), em = empOf(d.limv); em.limits[k] = Object.assign({ enabled: false }, em.limits[k], { value: Math.round(Number(t.value) * Number(f)) }); });
   if (d.open) return guard(() => { const [sid, day] = d.open.split('|'), s = c.stores.find(x => x.id === sid), r = parseRanges(t.value); if (r === null) delete s.opening[day]; else s.opening[day] = r; audit(`${s.name}: orario ${E.GIORNI[day]} ${r === null ? 'ereditato' : rangesTxt(r)}`); });
   if (d.dopen) return guard(() => { const r = parseRanges(t.value); c.settings.opening[d.dopen] = r || []; audit(`Orario aziendale ${E.GIORNI[d.dopen]}: ${rangesTxt(r || [])}`); });
+  if (t.id === 'gext') return guard(() => { c.settings.generatorExtras = t.checked; audit('Generatore: turni extra automatici ' + (t.checked ? 'attivati' : 'spenti')); });
   if (t.id === 'gbase') return guard(() => { c.settings.generatorBaseStoreOnly = t.checked; audit('Generatore: ' + (t.checked ? 'solo negozio base' : 'tutti i negozi')); });
   if (t.id === 'ospd') return guard(() => { c.settings.oneShiftPerDay = t.checked; audit('Doppi turni nello stesso giorno: ' + (t.checked ? 'vietati' : 'ammessi')); });
   if (t.id === 'altl' || t.id === 'alts') return guard(() => {

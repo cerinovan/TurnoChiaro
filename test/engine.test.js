@@ -66,7 +66,8 @@ test('compresenza solo nei giorni configurati (AC-02)', () => {
 });
 
 test('generazione: coperture complete, target esatti, extra marcati (AC-01, AC-04, AC-06)', () => {
-  const inp = E.resolveInput(A(), WEEK);
+  const c0 = A(); c0.settings.generatorExtras = true; // extra automatici attivati (predefinito: spenti)
+  const inp = E.resolveInput(c0, WEEK);
   const g = E.generate(inp);
   const v = E.validate(inp, g.shifts);
   assert.deepEqual(blocking(v), []);
@@ -130,7 +131,7 @@ test('doppi turni: vietati per regola aziendale (predefinita), ammessi se la reg
 });
 
 test('39 ore: impossibili con soli turni da 6, possibili con turno parziale autorizzato (AC-09)', () => {
-  const c = A(); const e = c.employees.find(x => x.id === 'e-mar');
+  const c = A(); c.settings.generatorExtras = true; const e = c.employees.find(x => x.id === 'e-mar');
   e.weeks[WEEK] = { target: 2340 };
   let inp = E.resolveInput(c, WEEK);
   let v = E.validate(inp, E.generate(inp).shifts);
@@ -315,4 +316,15 @@ test('monte ore una tantum: accettato dall\'amministratore per una settimana, i 
   assert.ok(giu(six.slice(0, 5)).some(i => i.code === 'target-mancante' && /accettate una tantum/.test(i.msg)));
   // Solo quella settimana.
   assert.equal(E.resolveInput(c, E.addDays(w, 7)).employees.find(e => e.id === 'e-giu').target, 1800);
+});
+
+test('senza extra automatici (predefinito): nessuna fascia raddoppiata, ore mancanti come avviso', () => {
+  for (const co of fresh().companies) {
+    const inp = E.resolveInput(co, WEEK), g = E.generate(inp);
+    assert.equal(inp.rules.extras, false);
+    assert.ok(!g.shifts.some(s => s.kind === 'extra'), 'nessun extra generato in ' + co.name);
+    const v = E.validate(inp, g.shifts);
+    assert.ok(v.filter(i => i.code === 'target-mancante').every(i => i.level === 'avviso'));
+    assert.ok(!v.some(i => i.code === 'copertura-mancante'));
+  }
 });

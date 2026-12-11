@@ -164,7 +164,8 @@
     });
     // Alternanza mattina/pomeriggio: nessuno fa solo mattine o solo pomeriggi in una settimana (se può fare entrambi).
     const alt = (company.settings && company.settings.alternation) || {};
-    const rules = { alternation: ['bloccante', 'avviso', 'off'].includes(alt.level) ? alt.level : 'avviso', split: Number.isFinite(alt.split) ? alt.split : 720,
+    // extras: il generatore può aggiungere turni EXTRA su fasce già coperte per completare le ore (predefinito: no).
+    const rules = { extras: !!(company.settings && company.settings.generatorExtras), alternation: ['bloccante', 'avviso', 'off'].includes(alt.level) ? alt.level : 'avviso', split: Number.isFinite(alt.split) ? alt.split : 720,
       // Un solo turno al giorno per persona (predefinito sì): niente doppi turni, nemmeno in negozi diversi.
       oneShiftPerDay: !company.settings || company.settings.oneShiftPerDay !== false,
       // Il generatore mette ognuno solo nel suo negozio base (predefinito sì); altrove lo assegna solo chi pianifica, a mano.
@@ -295,7 +296,8 @@
 
     function leaf() {
       const added = [];
-      emps.forEach(e => { extrasFor(e).forEach(s => { s.empId = e.id; added.push(s); }); });
+      const extrasOn = !!(input.rules && input.rules.extras);
+      if (extrasOn) emps.forEach(e => { extrasFor(e).forEach(s => { s.empId = e.id; added.push(s); }); });
       const unassigned = chosen.filter(c => c === null).length;
       const deficit = emps.reduce((n, e) => n + Math.max(0, e.target - assigned[e.id]), 0);
       const gaps = altGaps();
@@ -306,7 +308,8 @@
         added.forEach(s => best.shifts.push({ ...s }));
       }
       added.forEach(s => { const l = shiftsOf[s.empId]; l.splice(l.indexOf(s), 1); assigned[s.empId] -= s.end - s.start; });
-      return unassigned === 0 && deficit === 0 && gaps === 0;
+      // Senza extra le ore mancanti non si possono recuperare (il totale dei turni richiesti è fisso): basta coprire tutto.
+      return unassigned === 0 && gaps === 0 && (deficit === 0 || !extrasOn);
     }
 
     (function dfs() {
@@ -457,7 +460,12 @@
         const manualMissing = e.manualTemplateIds && e.manualTemplateIds.size && !list.some(s => e.manualTemplateIds.has(s.templateId));
         if (manualMissing) add('bloccante', 'target-mancante', `${e.name}: target ${hours(e.target)} (eccezione autorizzata), assegnate ${hours(tot)}; mancano ${hours(e.target - tot)}: il turno autorizzato va aggiunto a mano.`, { empId: e.id },
           `Aggiungere a mano il turno ${[...e.manualTemplateIds].map(id => input.templates[id] ? fmtRange(input.templates[id].start, input.templates[id].end) : '').join(', ')} in un giorno a scelta, anche accanto a un altro turno.`);
-        else add('bloccante', 'target-mancante', `${e.name}: target ${hours(e.target)}${oneTxt}, assegnate ${hours(tot)}; mancano ${hours(e.target - tot)}${list.length ? '' : ''}${explainDeficit(input, e, list)}`, { empId: e.id }, 'Aggiungere un turno, ampliare la disponibilità o cambiare il target della settimana.');
+        else {
+          // Senza turni extra automatici le ore mancanti sono un avviso (salvo un monte ore accettato una tantum).
+          const soft = input.rules && !input.rules.extras && !e.oneOff;
+          add(soft ? 'avviso' : 'bloccante', 'target-mancante', `${e.name}: target ${hours(e.target)}${oneTxt}, assegnate ${hours(tot)}; mancano ${hours(e.target - tot)}${explainDeficit(input, e, list)}`, { empId: e.id },
+            soft ? 'Se servono, aggiungi a mano un turno extra (anche trascinando il nome dalla legenda); oppure cambia il target della settimana.' : 'Aggiungere un turno, ampliare la disponibilità o cambiare il target della settimana.');
+        }
       } else if (tot > e.target) {
         add('bloccante', 'target-superato', `${e.name}: target ${hours(e.target)}${oneTxt}, assegnate ${hours(tot)}; ${hours(tot - e.target)} in eccesso.`, { empId: e.id }, 'Rimuovere o accorciare un turno.');
       }

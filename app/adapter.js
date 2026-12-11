@@ -21,6 +21,8 @@
     return rows;
   }
 
+  // Compresenza: overlap_days = { 0..6: sì/no per giorno della settimana, dates: { 'aaaa-mm-gg': sì/no } }.
+  const weekOv = o => Object.fromEntries(Object.entries(o || {}).filter(([k]) => k !== 'dates'));
   const shiftFromRow = r => ({ id: r.id, empId: r.employee_id, storeId: r.store_id, date: r.date, templateId: r.template_id,
     start: r.start_min, end: r.end_min, kind: r.kind, locked: r.locked, forced: !!r.forced });
   const shiftToJson = s => ({ id: s.id, empId: s.empId, storeId: s.storeId, date: s.date, templateId: s.templateId,
@@ -61,7 +63,7 @@
       templates: rows.shift_templates.map(r => ({ id: r.id, storeId: r.store_id, name: r.name, start: r.start_min, end: r.end_min, type: r.type,
         enabled: r.enabled, enabledBy: r.enabled_by || '', enabledAt: fmtAt(r.enabled_at) })),
       stores: rows.stores.map(r => ({ id: r.id, code: r.code, name: r.name, address: r.address, active: r.active, opening: r.opening || {},
-        exceptions: r.exceptions || {}, overlapDays: r.overlap_days || {}, templateIds: r.template_ids, staffPerSlot: r.staff_per_slot })),
+        exceptions: r.exceptions || {}, overlapDays: weekOv(r.overlap_days), overlapDates: (r.overlap_days || {}).dates || {}, templateIds: r.template_ids, staffPerSlot: r.staff_per_slot })),
       employees: emps,
       authorizations: rows.authorizations.slice().sort((a, b) => (a.approved_at < b.approved_at ? -1 : 1)).map(r => ({ id: r.id, empId: r.employee_id, empName: name(r.employee_id), weekKey: r.week_start,
         status: r.status, exceptionType: r.exception_type, targetMinutes: r.target_minutes, templateIds: r.template_ids || [], reason: r.reason,
@@ -83,7 +85,7 @@
       id: c.id, name: c.name, status: c.status, settings: c.settings || {}, readOnly: true, me: j.me || null,
       templates: (j.templates || []).map(r => ({ id: r.id, storeId: r.store_id, name: r.name, start: r.start_min, end: r.end_min, type: r.type, enabled: r.enabled })),
       stores: (j.stores || []).map(r => ({ id: r.id, code: r.code, name: r.name, address: '', active: r.active, opening: r.opening || {},
-        exceptions: r.exceptions || {}, overlapDays: r.overlap_days || {}, templateIds: r.template_ids, staffPerSlot: r.staff_per_slot })),
+        exceptions: r.exceptions || {}, overlapDays: weekOv(r.overlap_days), overlapDates: (r.overlap_days || {}).dates || {}, templateIds: r.template_ids, staffPerSlot: r.staff_per_slot })),
       employees: (j.employees || []).map(r => ({ id: r.id, code: '', firstName: r.first_name, lastName: r.last_name || '', baseStoreId: r.base_store_id,
         role: '', active: r.active, profile: {}, availability: {}, weeks: {}, limits: {} })),
       authorizations: [], audit: [], plans
@@ -93,7 +95,7 @@
   // Righe scrivibili dal client (solo i campi che l'utente può impostare).
   const companyRow = c => ({ id: c.id, name: c.name, legal_name: c.legalName || '', code: c.code || '', timezone: c.timezone, settings: c.settings });
   const storeRow = (cid, s) => ({ id: s.id, company_id: cid, code: s.code, name: s.name, address: s.address || '', active: s.active !== false,
-    opening: s.opening || {}, exceptions: s.exceptions || {}, overlap_days: s.overlapDays || {}, template_ids: s.templateIds || null, staff_per_slot: s.staffPerSlot || null });
+    opening: s.opening || {}, exceptions: s.exceptions || {}, overlap_days: Object.assign({}, weekOv(s.overlapDays), Object.keys(s.overlapDates || {}).length ? { dates: s.overlapDates } : {}), template_ids: s.templateIds || null, staff_per_slot: s.staffPerSlot || null });
   const employeeRow = (cid, e) => ({ id: e.id, company_id: cid, code: e.code, first_name: e.firstName, last_name: e.lastName || '',
     base_store_id: e.baseStoreId || null, role: e.role || '', active: e.active !== false, email: (e.email || '').trim().toLowerCase() || null, access_role: e.accessRole || null, profile: e.profile || {}, availability: e.availability || {},
     weeks: e.weeks || {}, limits: e.limits || {} });

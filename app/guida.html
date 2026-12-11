@@ -161,7 +161,7 @@ footer{text-align:center;color:var(--mute);font-size:14px;padding:0 16px 40px}
   <h3>Festivi e giorni particolari</h3>
   <p>In <em>Eccezioni per data</em> scrivi la data come <code>2026-12-24</code>, l'orario (o <code>chiuso</code>) e il motivo, poi <span class="ui">Aggiungi eccezione</span>. Vale solo per quel giorno. Il motivo (per esempio «Natale») compare anche nel calendario del mese.</p>
   <h3>Compresenza</h3>
-  <p>Spunta i giorni in cui vuoi una persona in più a metà giornata (13:00–19:00). Non viene mai aggiunta da sola.</p>
+  <p>Spunta i giorni della settimana in cui vuoi sempre una persona in più a metà giornata (13:00–19:00). Per una <strong>data sola</strong> (per esempio un sabato di saldi) vai in <span class="ui">Turni</span>: nella riga Compresenza tocca <span class="ui">Serve compresenza</span> sotto quel giorno; per toglierla tocca «togli». <span class="ui">Genera proposta</span> la copre come gli altri turni richiesti. Può farlo anche il pianificatore. Non viene mai aggiunta da sola.</p>
   <p>Un negozio che non serve più si <span class="ui">Disattiva</span>: i turni già pubblicati restano nello storico.</p>
 </section>
 
@@ -206,6 +206,8 @@ footer{text-align:center;color:var(--mute);font-size:14px;padding:0 16px 40px}
     <li><strong>Assegnare a ripetizione</strong>: tocca un nome (si evidenzia), poi tocca le caselle «Scoperto» o «+» dove vuoi metterlo, una dopo l'altra. Tocca di nuovo il nome (o premi Esc) per smettere.</li>
   </ul>
   <p>Valgono gli stessi controlli della scheda del turno: niente giorni pubblicati o chiusi, niente sovrapposizioni e niente doppi turni nello stesso giorno (per forzarne uno l'amministratore usa + e la scheda). Ogni assegnazione si può annullare dal messaggio in basso.</p>
+  <h3>Turni extra</h3>
+  <p>Il generatore copre solo i turni richiesti (le fasce del negozio e le compresenze dei giorni in cui le hai attivate): non raddoppia mai una fascia. Se le ore delle persone sono più dei turni del negozio, chi resta sotto le sue ore riceve un <strong>avviso</strong> giallo, che non blocca la pubblicazione. Se un extra serve davvero, mettilo tu a mano (anche trascinando il nome dalla legenda). Per tornare agli extra automatici: <span class="ui">Impostazioni</span> → <em>Regole dei turni</em>.</p>
   <h3>Persone di altri negozi</h3>
   <p>Il generatore mette ogni persona solo nel suo <strong>negozio base</strong>. Se a Grande Mela serve qualcuno di un altro negozio, aggiungilo tu a mano: il turno resta <strong>bloccato</strong> e quando rigeneri non viene toccato. Se un turno resta scoperto, i Controlli ti dicono quante persone di altri negozi potrebbero coprirlo. Per lasciare libero il generatore, togli la spunta in <span class="ui">Impostazioni</span> → <em>Regole dei turni</em>.</p>
   <h3>Come si legge</h3>
