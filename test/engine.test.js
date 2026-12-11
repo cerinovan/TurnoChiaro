@@ -136,7 +136,7 @@ test('copertura impossibile: diagnostica con negozio, giorno, fascia e causa (AC
   const inp = E.resolveInput(c, WEEK);
   const v = E.validate(inp, E.generate(inp).shifts);
   const i = v.find(x => x.code === 'copertura-mancante' && x.ref.date === '2026-12-16');
-  assert.match(i.msg, /Centro — mercoledì, 09:00–15:00: nessuna persona disponibile e compatibile \(7 indisponibili\)/);
+  assert.match(i.msg, /Centro — mercoledì \d+ dicembre, 09:00–15:00: nessuna persona disponibile e compatibile \(7 indisponibili\)/);
 });
 
 test('turno fuori catalogo bloccato, doppia copertura bloccata', () => {

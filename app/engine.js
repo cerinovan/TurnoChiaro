@@ -273,7 +273,9 @@
 
   // ---------- Validazione e diagnostica ----------
   function storeName(input, id) { const s = input.stores.find(x => x.id === id); return s ? s.name : id; }
-  function dayLabel(date) { return GIORNI[dow(date)]; }
+  const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+  /** Giorno nei messaggi: «giovedì 31 dicembre». */
+  function dayLabel(date) { return GIORNI[dow(date)] + ' ' + Number(date.slice(8, 10)) + ' ' + MESI[Number(date.slice(5, 7)) - 1]; }
 
   /**
    * Controlli del piano, eventualmente limitati a ciò che si pubblica:
