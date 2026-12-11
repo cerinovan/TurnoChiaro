@@ -293,4 +293,32 @@ select pg_temp.ok((select count(*) from shifts where schedule_id = '10000000-000
 select pg_temp.ok((select count(*) from shifts where schedule_id = '10000000-0000-0000-0000-000000000091') = 2, 'la bozza resta con i suoi due turni');
 reset role;
 
+-- Azienda di prova: solo lì si svuota il calendario o si elimina l'azienda.
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select pg_temp.fails(format('select clear_test_calendar(%L)', (select v from ids where k = 'A')), 'svuotare il calendario di un''azienda vera');
+select pg_temp.fails(format('select delete_test_company(%L)', (select v from ids where k = 'A')), 'eliminare un''azienda vera');
+select pg_temp.fails(format('update companies set settings = settings || %L where id = %L', '{"isTest":true}', (select v from ids where k = 'A')), 'rendere di prova un''azienda vera');
+insert into ids select 'T', create_company('Aurora (prova)', '{"opening":{},"isTest":true}', '[{"name":"Mattina","start":540,"end":900,"type":"standard"}]');
+insert into stores (company_id, code, name) select v, 'CEN', 'Centro' from ids where k = 'T' returning id \gset tst_
+insert into employees (company_id, code, first_name) select v, 'E1', 'Giulia' from ids where k = 'T' returning id \gset tem_
+select id as ttpl_id from shift_templates where company_id = (select v from ids where k = 'T') \gset
+select save_draft((select v from ids where k = 'T'), '10000000-0000-0000-0000-0000000000a1', '2027-01-04', 1, null, jsonb_build_array(
+  jsonb_build_object('id', gen_random_uuid(), 'empId', :'tem_id', 'storeId', :'tst_id', 'date', '2027-01-04', 'templateId', :'ttpl_id', 'start', 540, 'end', 900, 'kind', 'required')));
+reset role;
+select pg_temp.as_service();
+select finalize_publish('10000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000000a', 'alice@example.com', '{}', '[]');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select set_config('turnochiaro.wipe', 'on', false);
+select pg_temp.fails('delete from schedules where id = ''10000000-0000-0000-0000-0000000000a1''', 'cancellare una versione pubblicata fingendo la cancellazione di prova');
+select set_config('turnochiaro.wipe', 'off', false);
+select clear_test_calendar((select v from ids where k = 'T'));
+select pg_temp.ok((select count(*) from schedules where company_id = (select v from ids where k = 'T')) = 0, 'calendario di prova svuotato, versioni pubblicate comprese');
+select pg_temp.ok((select count(*) from stores where company_id = (select v from ids where k = 'T')) = 1, 'svuotando il calendario restano negozi e persone');
+select pg_temp.ok((select count(*) from schedules where company_id = (select v from ids where k = 'A')) > 0, 'l''azienda vera non è toccata');
+select delete_test_company((select v from ids where k = 'T'));
+select pg_temp.ok((select count(*) from companies where id = (select v from ids where k = 'T')) = 0, 'azienda di prova eliminata');
+reset role;
+select pg_temp.ok((select count(*) from employees where company_id = (select v from ids where k = 'T')) = 0 and (select count(*) from audit where company_id = (select v from ids where k = 'T')) = 0, 'nessun dato dell''azienda di prova rimasto');
+
 \echo 'Tutti i test del database sono passati.'

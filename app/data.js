@@ -35,6 +35,9 @@
   /** Collega l'account alle persone che hanno la sua email (confermata). Restituisce quante. */
   const claimAccess = () => client.rpc('claim_access').then(must);
   const canCreateCompany = () => client.rpc('can_create_company').then(must);
+  /** Solo aziende di prova (il server lo verifica): svuota tutto il calendario, o elimina l'azienda intera. */
+  const clearTestCalendar = cid => client.rpc('clear_test_calendar', { p_company: cid }).then(must);
+  const deleteTestCompany = cid => client.rpc('delete_test_company', { p_company: cid }).then(must);
   const setMember = (cid, uid, patch) => client.from('memberships').update(patch).eq('company_id', cid).eq('user_id', uid).select().then(must);
 
   function snapshot(c) {
@@ -123,5 +126,5 @@
   }
 
   root.TurnoData = { init, user, signIn, signUp, signOut, resetPassword, updatePassword, onAuth, memberships, createCompany,
-    members, claimAccess, canCreateCompany, setMember, loadCompany, loadRoster, save, publish };
+    members, claimAccess, canCreateCompany, clearTestCalendar, deleteTestCompany, setMember, loadCompany, loadRoster, save, publish };
 })(typeof self !== 'undefined' ? self : this);

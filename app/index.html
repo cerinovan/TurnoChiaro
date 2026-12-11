@@ -140,19 +140,31 @@ padding:max(10px,env(safe-area-inset-top,0px)) max(4vw,16px) 10px;display:flex;f
   @page{size:A4 landscape;margin:8mm}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   body{background:#fff!important;padding:0!important}
-  .bar,nav.tabs,.noprint,.toast,#toast,.preview,.hero,.toolbar,.mdetail,.mtip{display:none!important}
-  .mgrid td.sel{box-shadow:none}
+  #live,.bar,nav.tabs,.noprint,.toast,#toast,.preview,.testbar,.hero,.toolbar,.mdetail,.mtip,.palette{display:none!important}
   main .band{padding:0!important}
   .page{max-width:none!important;padding:0!important}
   .card{box-shadow:none!important;border:0!important;padding:0!important}
-  .month .mhead h1{font-size:26px}
-  .mgrid td{height:31mm;padding:3px 4px}
-  .mk{font-size:11.5px}
-  .mk{display:block!important}.mk .nm,.mk em{display:inline!important}.mk .in{display:none!important}
-  .lgday{display:inline!important}.shday{display:none!important}
-  .mgrid .wn{width:14mm}
-  .mgrid tr{break-inside:avoid}
+  .card.month{break-inside:avoid;page-break-inside:avoid;break-after:avoid}
+  /* niente oltre il calendario: evita la seconda pagina vuota */
+  html,body,main{height:auto!important;min-height:0!important;margin:0!important;padding:0!important}
+  body.printfit main > :not(:has(.card.month)){display:none!important}
+  body.printfit .card.month ~ *{display:none!important}
 }
+/* Stampa del mese su un solo foglio A4 orizzontale: impaginazione compatta e, se serve, riduzione in scala
+   (fitPrint misura il calendario a larghezza di foglio e lo rimpicciolisce finché ci sta). */
+body.printfit .card.month{width:1060px;max-width:none;padding:0!important;box-shadow:none;border:0}
+body.printfit .month .mhead{margin-bottom:6px;gap:2px 12px}
+body.printfit .month .mhead h1{font-size:22px}
+body.printfit .legend{gap:3px 6px;margin-top:3px}
+body.printfit .mgrid thead th{padding:4px 2px;font-size:12px}
+body.printfit .mgrid td{height:17mm;padding:2px 3px 3px}
+body.printfit .mgrid td.sel,body.printfit .mgrid td.today{box-shadow:none}
+body.printfit .mk{display:block!important;font-size:11px;margin:1px 0;padding:0 4px}
+body.printfit .mk .nm,body.printfit .mk em{display:inline!important}body.printfit .mk .in{display:none!important}
+body.printfit .lgday{display:inline!important}body.printfit .shday{display:none!important}
+body.printfit .mgrid .wn{width:12mm;font-size:13px}
+body.printfit .rests{margin-top:2px}body.printfit .mk.rest{font-size:10px}
+body.printfit .mfoot{margin-top:4px;font-size:10px}
 /* navigazione: in alto su schermi larghi, in basso su telefono */
 nav.tabs{display:flex;gap:4px;background:var(--soft);padding:4px;border-radius:12px}
 nav.tabs button{background:none;border:0;border-radius:9px;padding:8px 11px;min-height:40px;color:var(--mute);font-weight:600;display:flex;align-items:center;gap:8px}
@@ -282,6 +294,8 @@ button.pill.probbtn{border:0;cursor:pointer;font:inherit;font-size:inherit;min-h
 .issues.probs{max-height:62vh;overflow:auto;margin:8px 0}
 button.ovd{display:block;width:100%;margin:4px 0;padding:5px 8px;min-height:0;border-radius:8px;border:1.5px dashed #b9b2ff;background:#f6f5ff;color:var(--brand);font-weight:700;font-size:12px;cursor:pointer}
 button.ovd.off{display:inline;width:auto;margin:0 0 0 6px;padding:0 6px;border:0;background:none;color:var(--mute);font-weight:600;text-decoration:underline}
+.panel.danger-zone{border:1.5px solid #f3b8bc;background:#fff8f8}
+button.danger:not(.pri){color:var(--red);border-color:#f3b8bc}
 .testbar{background:repeating-linear-gradient(135deg,#fff4cc 0 14px,#ffeab0 14px 28px);color:#6b4b00;text-align:center;padding:7px 12px;font-size:14px;border-bottom:1px solid #f0d58a}
 .issues .accept{margin:0 12px 12px 14px;padding:6px 12px;min-height:0;border-radius:999px;border:1.5px solid #e07a00;background:#fff7ec;color:#9a4a00;font-weight:700;font-size:14px;cursor:pointer}
 .meter .v{font-size:13px;white-space:nowrap;text-align:right;color:var(--mute)}
@@ -835,6 +849,45 @@ async function createTestCopy(withShifts) {
   await boot(id);
   toast(`Creata «${name}»: ora sei nell'azienda di prova. La scegli o la lasci dal menu delle aziende in alto.`);
 }
+/** Pulizia dell'azienda di prova: svuota il calendario o elimina l'azienda. Conferma scrivendo una parola. */
+function openWipe(all) {
+  const c = co(), f = $('#dlgF'), word = all ? 'ELIMINA' : 'SVUOTA';
+  const weeks = Object.values(c.plans).filter(p => p.shifts.length || (p.versions || []).length).length;
+  f.oninput = () => { $('#wOk').disabled = $('#wW').value.trim().toUpperCase() !== word; };
+  f.innerHTML = `<h2 id="dlgT">${all ? 'Elimina l\'azienda di prova' : 'Svuota tutto il calendario'}</h2>
+    <p style="margin:0">${all ? `«<b>${esc(c.name)}</b>» sparisce con tutti i suoi negozi, persone, turni e storico. L'azienda vera non cambia.`
+      : `Tolgo da «<b>${esc(c.name)}</b>» tutti i turni di tutte le settimane (${weeks}), anche quelli pubblicati, e le ore accettate una tantum. Negozi, persone e impostazioni restano.`}</p>
+    <p class="note" style="margin:0">Non si può annullare. Per confermare scrivi <b>${word}</b>.</p>
+    <label>Conferma<input type="text" id="wW" autocomplete="off" aria-label="Scrivi ${word} per confermare"></label>
+    <div class="row" style="justify-content:flex-end"><button value="cancel" formnovalidate>Annulla</button><button type="button" id="wOk" class="pri danger" disabled>${all ? 'Elimina azienda' : 'Svuota calendario'}</button></div>`;
+  $('#wOk').onclick = async () => {
+    if (!c.settings.isTest) return;
+    $('#wOk').disabled = true;
+    try {
+      if (all) {
+        if (cloud) { await D.deleteTestCompany(c.id); $('#dlg').close(); st.store = ''; await boot(); }
+        else { data.companies = data.companies.filter(x => x.id !== c.id); delete data.user.memberships[c.id]; st.cid = data.companies[0].id; st.store = ''; $('#dlg').close(); render(); }
+        toast(`Azienda di prova «${c.name}» eliminata.`);
+      } else {
+        if (cloud) { await D.save(c); await D.clearTestCalendar(c.id); $('#dlg').close(); await openCompany(c.id); }
+        else { c.plans = {}; c.authorizations = []; audit('Calendario dell\'azienda di prova svuotato'); $('#dlg').close(); render(); }
+        toast('Calendario dell\'azienda di prova svuotato.');
+      }
+    } catch (err) { $('#wOk').disabled = false; toast('Non riuscito: ' + err.message, null, true); }
+  };
+  $('#dlg').showModal(); $('#wW').focus();
+}
+// Area stampabile di un A4 orizzontale con margini di 8 mm, in pixel CSS (96 per pollice), con un piccolo margine.
+const PRINT_W = 1055, PRINT_H = 718;
+function fitPrint() {
+  const m = $('.card.month'); if (!m) return;
+  document.body.classList.add('printfit'); m.style.zoom = '';
+  const z = Math.min(1, PRINT_H / m.scrollHeight, PRINT_W / m.scrollWidth);
+  m.style.zoom = z < 1 ? String(Math.floor(z * 1000) / 1000) : '';
+}
+function unfitPrint() { document.body.classList.remove('printfit'); const m = $('.card.month'); if (m) m.style.zoom = ''; }
+addEventListener('beforeprint', fitPrint);
+addEventListener('afterprint', unfitPrint);
 function viewSettings() {
   const c = co(), adm = isAdmin(), cfg = E.validateConfig(c), days = [0, 1, 2, 3, 4, 5, 6];
   const used = id => Object.values(c.plans).some(p => p.versions.length && p.shifts.some(s => s.templateId === id));
@@ -845,7 +898,9 @@ function viewSettings() {
   </tbody></table></div>
   <div class="row" style="margin-top:12px"><input type="text" id="tn" aria-label="Nome fascia" placeholder="Nome" ${adm ? '' : 'disabled'}><input type="time" id="ts" aria-label="Inizio" value="08:00" ${adm ? '' : 'disabled'}><input type="time" id="te" aria-label="Fine" value="14:00" ${adm ? '' : 'disabled'}><select id="tt" aria-label="Tipo" ${adm ? '' : 'disabled'}><option value="standard">Standard</option><option value="overlap">Compresenza</option><option value="custom">Personalizzata</option></select><button id="tadd" ${adm ? '' : 'disabled'}>Aggiungi fascia</button></div>
   <p class="note">Una fascia usata in piani pubblicati non si elimina: si disattiva.</p></div>
-  ${adm ? `<div class="panel"><h2>Azienda di prova</h2><p class="note" style="margin-top:0">Crea una copia di «${esc(c.name)}» con le stesse impostazioni, fasce, negozi e persone, per provare senza toccare i dati veri. Gli accessi copiati sono solo quelli degli amministratori: altre persone le inviti dalla loro scheda nella copia.</p>
+  ${adm && c.settings.isTest ? `<div class="panel danger-zone"><h2>Azienda di prova: pulizia</h2><p class="note" style="margin-top:0">Questi pulsanti esistono solo nelle aziende di prova. Nell'azienda vera non compaiono e il server li rifiuta.</p>
+    <div class="row"><button id="wipecal" class="danger">Svuota tutto il calendario</button><button id="delco" class="danger">Elimina questa azienda di prova</button></div></div>` : ''}
+  ${adm && !c.settings.isTest ? `<div class="panel"><h2>Azienda di prova</h2><p class="note" style="margin-top:0">Crea una copia di «${esc(c.name)}» con le stesse impostazioni, fasce, negozi e persone, per provare senza toccare i dati veri. Gli accessi copiati sono solo quelli degli amministratori: altre persone le inviti dalla loro scheda nella copia.</p>
     <div class="row"><label><input type="checkbox" id="cpsh"> Copia anche i turni (come bozze)</label><button id="mkcopy" class="pri">Crea copia di prova</button></div></div>` : ''}
   <div class="panel"><h2>Regole dei turni</h2><div class="row"><label><input type="checkbox" id="ospd"${c.settings.oneShiftPerDay === false ? '' : ' checked'}${adm ? '' : ' disabled'}>Un solo turno al giorno per persona (niente doppi turni, anche in negozi diversi)</label>
     <label><input type="checkbox" id="gbase"${c.settings.generatorBaseStoreOnly === false ? '' : ' checked'}${adm ? '' : ' disabled'}>Il generatore mette ognuno solo nel suo negozio base (in un altro negozio lo metti tu, a mano)</label>
@@ -1354,10 +1409,11 @@ $('#main').addEventListener('click', e => {
   if (!c) return;
   if (d.goto) { st.view = d.goto; return render(); }
   if (b.id === 'mprev' || b.id === 'mnext') { const [y, m] = st.month.split('-').map(Number), n = new Date(Date.UTC(y, m - 1 + (b.id === 'mprev' ? -1 : 1), 1)); st.month = n.toISOString().slice(0, 7); return render(); }
-  if (b.id === 'print') return print();
+  if (b.id === 'print') { fitPrint(); return print(); }
   if (d.preview) return startPreview(d.preview).catch(err => setSync(err.message, true));
   if (b.id === 'unlock') { if (!isAdmin()) return; editable().unlocked = true; render(); say('Turni sbloccati: nuova bozza aperta'); return toast('Turni sbloccati: puoi modificarli. Ripubblica il mese quando hai finito.'); }
   if (b.id === 'clearwk') return openClear();
+  if (b.id === 'wipecal' || b.id === 'delco') { if (isAdmin() && c.settings.isTest) openWipe(b.id === 'delco'); return; }
   if (b.id === 'mkcopy') { if (!isAdmin()) return; b.disabled = true; return createTestCopy(!!$('#cpsh')?.checked).catch(err => { b.disabled = false; setSync(err.message, true); toast('Copia non riuscita: ' + err.message, null, true); }); }
   if (d.ovd) return guard(() => {
     const [sid, date, on] = d.ovd.split('|'), s = c.stores.find(x => x.id === sid), want = on === '1';
