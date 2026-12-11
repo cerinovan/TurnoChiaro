@@ -63,7 +63,7 @@
       stores: rows.stores.map(r => ({ id: r.id, code: r.code, name: r.name, address: r.address, active: r.active, opening: r.opening || {},
         exceptions: r.exceptions || {}, overlapDays: r.overlap_days || {}, templateIds: r.template_ids, staffPerSlot: r.staff_per_slot })),
       employees: emps,
-      authorizations: rows.authorizations.map(r => ({ id: r.id, empId: r.employee_id, empName: name(r.employee_id), weekKey: r.week_start,
+      authorizations: rows.authorizations.slice().sort((a, b) => (a.approved_at < b.approved_at ? -1 : 1)).map(r => ({ id: r.id, empId: r.employee_id, empName: name(r.employee_id), weekKey: r.week_start,
         status: r.status, exceptionType: r.exception_type, targetMinutes: r.target_minutes, templateIds: r.template_ids || [], reason: r.reason,
         by: r.approved_by_name, at: fmtAt(r.approved_at) })),
       audit: rows.audit.map(r => ({ at: fmtAt(r.at), by: r.actor, action: r.action })),

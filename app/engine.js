@@ -93,8 +93,20 @@
   function allowedTargets(company, emp) {
     return (emp.profile && emp.profile.allowedTargets) || company.settings.allowedTargets;
   }
+  /** Tipo di autorizzazione con cui l'amministratore accetta, per una sola settimana, un monte ore diverso. */
+  const ONE_OFF = 'monte ore una tantum';
+  function authorizationsFor(company, empId, weekKey) {
+    return (company.authorizations || []).filter(a => a.empId === empId && a.weekKey === weekKey && a.status === 'approvata');
+  }
+  /** L'eccezione di settimana (es. 39 ore con turno parziale): la più recente che non sia un monte ore una tantum. */
   function authorizationFor(company, empId, weekKey) {
-    return (company.authorizations || []).find(a => a.empId === empId && a.weekKey === weekKey && a.status === 'approvata') || null;
+    const l = authorizationsFor(company, empId, weekKey).filter(a => a.exceptionType !== ONE_OFF);
+    return l.length ? l[l.length - 1] : null;
+  }
+  /** Monte ore accettato una tantum: vale l'ultimo registrato. */
+  function oneOffFor(company, empId, weekKey) {
+    const l = authorizationsFor(company, empId, weekKey).filter(a => a.exceptionType === ONE_OFF);
+    return l.length ? l[l.length - 1] : null;
   }
   function employeeAvailability(emp, weekKey, date) {
     const d = dow(date), w = weekOf(emp, weekKey);
@@ -133,14 +145,16 @@
     });
     const employees = company.employees.filter(e => e.active !== false).map(emp => {
       const t = employeeTarget(company, emp, weekKey);
-      const auth = authorizationFor(company, emp.id, weekKey);
+      const auth = authorizationFor(company, emp.id, weekKey), one = oneOffFor(company, emp.id, weekKey);
       const base = (emp.profile && emp.profile.templateIds) || company.templates.filter(x => x.type !== 'custom').map(x => x.id);
       const dayOnly = emp.profile && emp.profile.templateIds ? [] : [...dayTpl];
       const allowedTpl = new Set([...base, ...dayOnly, ...(auth ? auth.templateIds || [] : [])].filter(id => tpl[id] && tpl[id].enabled));
       const avail = {}; dates.forEach(d => { avail[d] = employeeAvailability(emp, weekKey, d).ranges; });
       return {
         id: emp.id, name: (emp.firstName + ' ' + (emp.lastName || '')).trim(), baseStoreId: emp.baseStoreId,
-        target: t.value, targetSource: t.source, targetAllowed: allowedTargets(company, emp).includes(t.value) || !!(auth && auth.targetMinutes === t.value),
+        // Con un monte ore accettato una tantum il target della settimana diventa quello: se i turni cambiano, i controlli tornano.
+        target: one ? one.targetMinutes : t.value, targetSource: one ? 'una tantum' : t.source, baseTarget: t.value, oneOff: one,
+        targetAllowed: !!one || allowedTargets(company, emp).includes(t.value) || !!(auth && auth.targetMinutes === t.value),
         authorization: auth, allowedTemplateIds: allowedTpl,
         // Fasce concesse solo dall'eccezione (es. il parziale delle 39 ore): le mette a mano l'amministratore, il generatore no.
         manualTemplateIds: new Set((auth ? auth.templateIds || [] : []).filter(id => !base.includes(id) && !dayOnly.includes(id))),
@@ -436,15 +450,16 @@
       const tot = list.reduce((n, s) => n + s.end - s.start, 0);
       const durs = [...e.allowedTemplateIds].map(id => input.templates[id].duration);
       if (!e.targetAllowed) add('bloccante', 'target-non-ammesso', `${e.name}: target di ${hours(e.target)} non ammesso senza autorizzazione.`, { empId: e.id }, 'Scegliere un target ammesso o registrare un\'eccezione.');
-      if (!compose(e.target, durs)) {
+      const oneTxt = e.oneOff ? ' (accettate una tantum)' : '';
+      if (!e.oneOff && !compose(e.target, durs)) {
         add('bloccante', 'target-non-componibile', `${e.name}: il target di ${hours(e.target)} non è raggiungibile con turni da ${[...new Set(durs)].map(hours).join(', ') || 'nessuna durata'}; autorizzare un turno parziale.`, { empId: e.id }, 'Autorizzare un turno parziale o personalizzato, oppure scegliere un target componibile.');
       } else if (tot < e.target) {
         const manualMissing = e.manualTemplateIds && e.manualTemplateIds.size && !list.some(s => e.manualTemplateIds.has(s.templateId));
         if (manualMissing) add('bloccante', 'target-mancante', `${e.name}: target ${hours(e.target)} (eccezione autorizzata), assegnate ${hours(tot)}; mancano ${hours(e.target - tot)}: il turno autorizzato va aggiunto a mano.`, { empId: e.id },
           `Aggiungere a mano il turno ${[...e.manualTemplateIds].map(id => input.templates[id] ? fmtRange(input.templates[id].start, input.templates[id].end) : '').join(', ')} in un giorno a scelta, anche accanto a un altro turno.`);
-        else add('bloccante', 'target-mancante', `${e.name}: target ${hours(e.target)}, assegnate ${hours(tot)}; mancano ${hours(e.target - tot)}${list.length ? '' : ''}${explainDeficit(input, e, list)}`, { empId: e.id }, 'Aggiungere un turno, ampliare la disponibilità o cambiare il target della settimana.');
+        else add('bloccante', 'target-mancante', `${e.name}: target ${hours(e.target)}${oneTxt}, assegnate ${hours(tot)}; mancano ${hours(e.target - tot)}${list.length ? '' : ''}${explainDeficit(input, e, list)}`, { empId: e.id }, 'Aggiungere un turno, ampliare la disponibilità o cambiare il target della settimana.');
       } else if (tot > e.target) {
-        add('bloccante', 'target-superato', `${e.name}: target ${hours(e.target)}, assegnate ${hours(tot)}; ${hours(tot - e.target)} in eccesso.`, { empId: e.id }, 'Rimuovere o accorciare un turno.');
+        add('bloccante', 'target-superato', `${e.name}: target ${hours(e.target)}${oneTxt}, assegnate ${hours(tot)}; ${hours(tot - e.target)} in eccesso.`, { empId: e.id }, 'Rimuovere o accorciare un turno.');
       }
       const mw = limitOn(e, 'maxWeeklyMinutes'); if (mw != null && tot > mw) add('bloccante', 'limite', `${e.name}: ${hours(tot)} oltre il limite contrattuale di ${hours(mw)}.`, { empId: e.id });
       const ms = limitOn(e, 'maxShifts'); if (ms != null && list.length > ms) add('bloccante', 'limite', `${e.name}: ${list.length} turni oltre il limite di ${ms}.`, { empId: e.id });
@@ -452,6 +467,7 @@
       const gap = alternationGap(input, e, list);
       if (gap) add(input.rules.alternation, 'alternanza', `${e.name}: in settimana fa solo turni di ${PARTS[gap]} (${list.length}); mattine e pomeriggi vanno alternati.`, { empId: e.id },
         `Scambiare un turno di ${PARTS[gap]} con uno di ${PARTS[gap === 'M' ? 'P' : 'M']} di un collega (trascinandolo) o rigenerare la proposta.`);
+      if (e.oneOff) add('info', 'una-tantum', `${e.name}: ${hours(e.oneOff.targetMinutes)} invece di ${hours(e.baseTarget)} questa settimana, accettate una tantum da ${e.oneOff.by || 'un amministratore'}${e.oneOff.at ? ' il ' + e.oneOff.at : ''} — «${e.oneOff.reason}».`, { empId: e.id });
       if (e.authorization) add('info', 'eccezione', `${e.name}: eccezione autorizzata da ${e.authorization.by} — «${e.authorization.reason}».`, { empId: e.id });
     });
     const rank = { bloccante: 0, avviso: 1, info: 2 };
@@ -490,7 +506,7 @@
   function summary(input, shifts) {
     return input.employees.map(e => {
       const tot = shifts.filter(s => s.empId === e.id).reduce((n, s) => n + s.end - s.start, 0);
-      return { empId: e.id, name: e.name, target: e.target, assigned: tot, diff: tot - e.target, extra: shifts.filter(s => s.empId === e.id && s.kind === 'extra').length };
+      return { empId: e.id, name: e.name, target: e.target, base: e.baseTarget != null ? e.baseTarget : e.target, oneOff: !!e.oneOff, assigned: tot, diff: tot - e.target, extra: shifts.filter(s => s.empId === e.id && s.kind === 'extra').length };
     });
   }
 
@@ -510,6 +526,6 @@
   }
 
   return { GIORNI, toMin, fmt, fmtRange, hours, addDays, dow, weekStartOf, weekDates, overlaps, within, compose,
-    resolveOpening, resolveInput, employeeTarget, employeeAvailability, allowedTargets, authorizationFor, overlapRequired,
+    resolveOpening, resolveInput, employeeTarget, employeeAvailability, allowedTargets, authorizationFor, oneOffFor, ONE_OFF, overlapRequired,
     reasonCannot, generate, validate, summary, validateConfig };
 });

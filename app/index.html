@@ -263,6 +263,10 @@ button.danger{background:var(--red)!important;border-color:var(--red)!important;
 .hourlist li.ko small{color:var(--red)}.warnbox{border-color:#f3b8bc}
 .track{height:10px;background:var(--soft);border-radius:6px;overflow:hidden;position:relative}
 .track i{position:absolute;inset:0 auto 0 0;background:var(--pd,var(--brand));border-radius:6px}
+.track i.over{inset:0 auto 0 auto;border-radius:0 6px 6px 0;background:repeating-linear-gradient(135deg,#e07a00 0 5px,#ffd08a 5px 10px)}
+.meter .oneoff{grid-column:2/-1;justify-self:start;margin-top:-4px}
+.oneoff{display:inline-block;padding:1px 8px;border-radius:999px;background:#ffe8cc;color:#9a4a00;font-weight:700;font-size:12px;white-space:nowrap}
+.issues .accept{margin:0 12px 12px 14px;padding:6px 12px;min-height:0;border-radius:999px;border:1.5px solid #e07a00;background:#fff7ec;color:#9a4a00;font-weight:700;font-size:14px;cursor:pointer}
 .meter .v{font-size:13px;white-space:nowrap;text-align:right;color:var(--mute)}
 .meter .v b{color:var(--ink);font-size:15px}
 .meter .v.ko b{color:var(--red)}
@@ -523,7 +527,13 @@ function issueItem(i, week, shifts) {
   const w = issueWhere(i, week, shifts), lbl = i.level === 'bloccante' ? 'Da risolvere' : i.level === 'avviso' ? 'Avviso' : 'Informazione';
   const go = w.date ? 'Vai al ' + longDate(w.date) : w.empId ? 'Vai alle ore della persona' : 'Vai alla settimana';
   const key = [w.week, w.date, w.storeId, w.templateId, w.shiftId, w.empId].join('|');
-  return `<li class="${i.level}"><button type="button" class="go" data-go="${esc(key)}"><b>${lbl}</b>${esc(i.msg)}${i.action ? `<span class="act">${esc(i.action)}</span>` : ''}<span class="goto">${esc(go)} →</span></button></li>`;
+  // Ore diverse dal target: l'amministratore può accettarle una tantum per quella settimana.
+  let acc = '';
+  if ((i.code === 'target-superato' || i.code === 'target-mancante') && i.ref.empId && isAdmin() && !staffMode() && co().status === 'attiva') {
+    const tot = (shifts || []).filter(x => x.empId === i.ref.empId).reduce((n, x) => n + x.end - x.start, 0);
+    if (tot > 0) acc = `<button type="button" class="accept" data-accept="${esc(w.week || week)}|${esc(i.ref.empId)}|${tot}">Accetta ${E.hours(tot)} per questa settimana</button>`;
+  }
+  return `<li class="${i.level}"><button type="button" class="go" data-go="${esc(key)}"><b>${lbl}</b>${esc(i.msg)}${i.action ? `<span class="act">${esc(i.action)}</span>` : ''}<span class="goto">${esc(go)} →</span></button>${acc}</li>`;
 }
 function goToIssue(key) {
   const [week, date, storeId, templateId, shiftId, empId] = key.split('|');
@@ -623,10 +633,13 @@ function viewPlan() {
   const ghost = p.shifts.filter(x => !inp.stores.some(s => s.id === x.storeId));
   const ghostHtml = ghost.length ? `<section class="card warnbox" aria-labelledby="tg"><h2 id="tg">Turni in negozi non attivi</h2><p class="note">Contano nelle ore della settimana ma il negozio non è attivo: spostali o rimuovili.</p>${ghost.map(x => `<div class="slotrow"><div class="slotname">${esc((c.stores.find(s => s.id === x.storeId) || {}).name || 'Negozio eliminato')}<small>${longDate(x.date)}</small></div><div class="cell">${chip(x)}</div></div>`).join('')}</section>` : '';
   const meters = sum.map(s => {
-    const [, dk] = pcol(s.empId), max = Math.max(s.target, s.assigned, 1), w = Math.min(100, s.assigned / max * 100);
+    const [, dk] = pcol(s.empId), max = Math.max(s.target, s.assigned, s.base || 0, 1), w = Math.min(100, s.assigned / max * 100);
+    const od = s.oneOff ? s.target - s.base : 0;
+    const over = od > 0 ? `<i class="over" style="left:${s.base / max * 100}%;width:${Math.min(s.assigned, s.target) / max * 100 - s.base / max * 100}%"></i>` : '';
+    const badge = s.oneOff ? `<span class="oneoff">${od > 0 ? '+' : '−'}${Math.abs(od) / 60} h una tantum · ${s.target / 60} invece di ${s.base / 60}</span>` : '';
     const txt = s.diff === 0 ? 'a target' : s.diff < 0 ? E.hours(-s.diff) + ' mancanti' : E.hours(s.diff) + ' in più';
     const elsewhere = st.store ? p.shifts.filter(x => x.empId === s.empId && x.storeId !== st.store).reduce((n, x) => n + x.end - x.start, 0) : 0;
-    return `<div class="meter" data-emp="${esc(s.empId)}">${avatar(s.empId, s.name)}<button class="name linkish" data-hours="${esc(s.empId)}" aria-label="${esc(s.name)}: vedi i turni contati">${esc(s.name)}</button><div class="track" role="img" aria-label="${E.hours(s.assigned)} su ${E.hours(s.target)}"><i style="width:${w}%;--pd:${dk}"></i></div><span class="v num${s.diff ? ' ko' : ''}"><b>${s.assigned / 60}/${s.target / 60} h</b> · ${txt}${s.extra ? ` · ${s.extra} extra` : ''}${elsewhere ? ` · ${E.hours(elsewhere)} in altri negozi` : ''}</span></div>`;
+    return `<div class="meter" data-emp="${esc(s.empId)}">${avatar(s.empId, s.name)}<button class="name linkish" data-hours="${esc(s.empId)}" aria-label="${esc(s.name)}: vedi i turni contati">${esc(s.name)}</button><div class="track" role="img" aria-label="${E.hours(s.assigned)} su ${E.hours(s.target)}"><i style="width:${od > 0 ? Math.min(w, s.base / max * 100) : w}%;--pd:${dk}"></i>${over}</div><span class="v num${s.diff ? ' ko' : ''}"><b>${s.assigned / 60}/${s.target / 60} h</b> · ${txt}${s.extra ? ` · ${s.extra} extra` : ''}${elsewhere ? ` · ${E.hours(elsewhere)} in altri negozi` : ''}</span>${badge}</div>`;
   }).join('');
   const list = issues.map(i => issueItem(i, st.week, p.shifts)).join('') || '<li>Nessuna segnalazione.</li>';
   const title = block.length ? `${block.length} ${block.length === 1 ? 'problema da risolvere' : 'problemi da risolvere'}` : p.status === 'pubblicato' ? 'Turni pubblicati' : p.shifts.length ? 'Turni pronti da pubblicare' : 'Settimana da preparare';
@@ -764,7 +777,7 @@ function viewHistory() {
   const vers = Object.entries(c.plans).flatMap(([w, p]) => p.versions.map(v => ({ w, ...v })));
   return `<section class="band"><div class="page"><div class="intro"><h1>Storico</h1></div><div class="cols"><div class="panel"><h2>Versioni pubblicate</h2>${vers.length ? `<table><thead><tr><th>Settimana</th><th>Versione</th><th>Stato</th><th>Pubblicata</th></tr></thead><tbody>${vers.map(v => `<tr><td>${v.w}</td><td>v${v.n} · ${v.shifts} turni${v.stores ? ' · solo ' + esc(v.stores.map(id => (c.stores.find(s => s.id === id) || {}).name || '?').join(', ')) : ''}</td><td>${v.state}</td><td>${esc(v.at)}<span class="inh">${esc(v.by)}</span></td></tr>`).join('')}</tbody></table>` : '<p class="note">Nessuna versione pubblicata.</p>'}</div>
   <div class="panel"><h2>Registro attività</h2><ul class="issues">${c.audit.map(a => `<li><b>${esc(a.at)}</b> ${esc(a.action)}<span class="act">${esc(a.by)} · azienda ${esc(c.code)}</span></li>`).join('') || '<li>Vuoto.</li>'}</ul>
-  <h2 style="margin-top:18px">Eccezioni autorizzate</h2><ul class="issues">${c.authorizations.map(a => `<li><b>${esc(a.weekKey)}</b> ${esc(a.empName)}: ${E.hours(a.targetMinutes)} — «${esc(a.reason)}»<span class="act">${esc(a.by)}, ${esc(a.at)}; fasce: ${esc(a.templateIds.map(id => (c.templates.find(t => t.id === id) || {}).name).join(', '))}</span></li>`).join('') || '<li>Nessuna.</li>'}</ul></div></div></div></section>`;
+  <h2 style="margin-top:18px">Eccezioni autorizzate</h2><ul class="issues">${c.authorizations.map(a => `<li${a.exceptionType === E.ONE_OFF ? ' class="avviso"' : ''}><b>${esc(a.weekKey)}${a.exceptionType === E.ONE_OFF ? ' · monte ore una tantum' : ''}</b> ${esc(a.empName)}: ${E.hours(a.targetMinutes)} — «${esc(a.reason)}»<span class="act">${esc(a.by)}, ${esc(a.at)}${a.templateIds.length ? '; fasce: ' + esc(a.templateIds.map(id => (c.templates.find(t => t.id === id) || {}).name).join(', ')) : ''}</span></li>`).join('') || '<li>Nessuna.</li>'}</ul></div></div></div></section>`;
 }
 
 // ---------- Modale turno ----------
@@ -866,6 +879,28 @@ function openShift(sh, isNew) {
   $('#dlg').showModal(); draw(); $('#fE').focus();
 }
 
+/** L'amministratore accetta per una sola settimana un monte ore diverso dal target (in più o in meno). */
+function openAccept(week, empId, minutes) {
+  if (!isAdmin()) return;
+  const c = co(), e = c.employees.find(x => x.id === empId), f = $('#dlgF'); if (!e) return;
+  const base = E.employeeTarget(c, e, week).value, diff = minutes - base, nm = (e.firstName + ' ' + (e.lastName || '')).trim();
+  f.oninput = null;
+  f.innerHTML = `<h2 id="dlgT">Monte ore una tantum — ${esc(nm)}</h2>
+    <p style="margin:0">Settimana ${dlabel(week)} – ${dlabel(E.addDays(week, 6))}: <strong>${E.hours(minutes)}</strong> invece di ${E.hours(base)} (<strong>${diff > 0 ? '+' : '−'}${E.hours(Math.abs(diff))}</strong>).</p>
+    <p class="note" style="margin:0">Vale solo per questa settimana e solo con queste ore: se poi i turni cambiano, i controlli tornano a segnalarlo. Resta evidenziato nelle ore della settimana, nei controlli, nello Storico e nel calendario stampato.</p>
+    <label>Motivazione (obbligatoria)<input type="text" id="oR" required placeholder="${diff > 0 ? 'Es. inventario, sostituzione di una collega' : 'Es. ferie, permesso'}"></label>
+    <ul class="warn" id="oW"></ul>
+    <div class="row" style="justify-content:flex-end"><button value="cancel" formnovalidate>Annulla</button><button type="button" id="oOk" class="pri">Accetta ${E.hours(minutes)}</button></div>`;
+  $('#oOk').onclick = () => {
+    const reason = $('#oR').value.trim();
+    if (!reason) { $('#oW').innerHTML = '<li>Inserisci una motivazione.</li>'; return; }
+    c.authorizations.push({ id: newId(), empId, empName: nm, weekKey: week, status: 'approvata', exceptionType: E.ONE_OFF, targetMinutes: minutes, templateIds: [], reason, by: data.user.name, at: now() });
+    audit(`Monte ore una tantum per ${nm}, settimana ${week}: ${E.hours(minutes)} invece di ${E.hours(base)} — ${reason}`);
+    $('#dlg').close(); render(); say('Monte ore accettato');
+    toast(`${nm}: ${E.hours(minutes)} accettate per la settimana del ${dlabel(week)}.`);
+  };
+  $('#dlg').showModal(); $('#oR').focus();
+}
 function openAuth(empId) {
   const c = co(), e = c.employees.find(x => x.id === empId), f = $('#dlgF');
   f.oninput = null;
@@ -1038,7 +1073,12 @@ function viewMonth() {
   };
   const grid = rowsDates.map(r => { const w = wk(r[0]); return `<tr>${r.map(cell).join('')}<th class="wn" scope="row">${isoWeek(r[0])}${w.plan && w.plan.status === 'bozza' ? '<small>bozza</small>' : !w.plan ? '<small>—</small>' : ''}</th></tr>`; }).join('');
   const title = new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString('it-IT', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-  const legend = people.map(e => { const [bg, dk] = pcol(e.id); return `<span class="lg${hl && e.id !== hl ? ' dim' : ''}" style="--pc:${bg};--pd:${dk}"><i></i>${esc(names[e.id])} <b class="num">${(hours[e.id] || 0) / 60}h</b></span>`; }).join('');
+  // Settimane del mese con monte ore accettato una tantum: asterisco accanto alle ore e nota in fondo.
+  const monthWeeksList = [...new Set(rowsDates.flat().map(d => E.weekStartOf(d, 0)))];
+  const oneOffs = staff ? [] : people.flatMap(e => monthWeeksList.map(w => ({ e, w, a: E.oneOffFor(c, e.id, w) })).filter(x => x.a));
+  const starred = new Set(oneOffs.map(x => x.e.id));
+  const legend = people.map(e => { const [bg, dk] = pcol(e.id); return `<span class="lg${hl && e.id !== hl ? ' dim' : ''}" style="--pc:${bg};--pd:${dk}"><i></i>${esc(names[e.id])} <b class="num">${(hours[e.id] || 0) / 60}h${starred.has(e.id) ? '*' : ''}</b></span>`; }).join('');
+  const oneOffNote = oneOffs.length ? `<p class="note mfoot">* Monte ore accettato una tantum: ${oneOffs.map(x => `${esc(names[x.e.id])}, settimana del ${dlabel(x.w)}: ${E.hours(x.a.targetMinutes)} invece di ${E.hours(E.employeeTarget(c, x.e, x.w).value)} («${esc(x.a.reason)}»)`).join('; ')}.</p>` : '';
   return `
   <div class="band toolbar noprint"><div class="page">
     <div class="row">
@@ -1055,7 +1095,7 @@ function viewMonth() {
       <div class="mhead"><h1 class="cap">${esc(title)}</h1><p class="note">${esc(c.name)}${only ? ' · ' + esc(only.name) : multi ? ' · tutti i negozi' : ''}${staff ? '' : drafts.size ? ' · contiene settimane in bozza' : ''}</p><div class="legend">${legend}</div></div>
       <table class="mgrid"><thead><tr>${['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato', 'Domenica'].map(g => `<th scope="col"><span class="lgday">${g}</span><span class="shday">${g.slice(0, 3)}</span></th>`).join('')}<th class="wn" scope="col"><span class="lgday">Sett.</span><span class="shday">#</span></th></tr></thead><tbody>${grid}</tbody></table>
       ${mdetail()}
-      <p class="note mfoot">R = riposo (nessun turno quel giorno). ${staff ? 'Solo turni pubblicati.' : 'Le settimane «bozza» non sono ancora pubblicate.'} Ore del mese accanto ai nomi. Stampato da Turnochiaro.</p>
+      ${oneOffNote}<p class="note mfoot">R = riposo (nessun turno quel giorno). ${staff ? 'Solo turni pubblicati.' : 'Le settimane «bozza» non sono ancora pubblicate.'} Ore del mese accanto ai nomi. Stampato da Turnochiaro.</p>
     </div>
   </div></div>`;
 }
@@ -1195,6 +1235,7 @@ $('#main').addEventListener('click', e => {
   if (b.id === 'prev' || b.id === 'next') { st.week = E.addDays(st.week, b.id === 'prev' ? -7 : 7); st.day = null; return render(); }
   if (d.day !== undefined) { st.day = Number(d.day); return render(); }
   if (d.hours) return openHours(d.hours);
+  if (d.accept) { const [w, eid, mins] = d.accept.split('|'); return openAccept(w, eid, Number(mins)); }
   if (d.edit) { const sh = plan().shifts.find(s => s.id === d.edit); if (sh && lockedAt(plan(), sh.storeId, sh.date)) return toast(lockMsg()); return openShift(sh, false); }
   if (d.new) { const [storeId, date, templateId, kind] = d.new.split('|'); if (lockedAt(plan(), storeId, date)) return toast(lockMsg()); const t = c.templates.find(x => x.id === templateId); return openShift({ id: newId(), empId: (c.employees.find(x => x.active !== false) || {}).id, storeId, date, templateId, start: t.start, end: t.end, kind: kind === 'required' && t.type === 'overlap' ? 'overlap' : kind, locked: true }, true); }
   if (d.auth) return openAuth(d.auth);
