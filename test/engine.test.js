@@ -199,3 +199,35 @@ test('generazione limitata a un negozio: gli altri restano com\'erano', () => {
   assert.ok(g.shifts.some(s => s.storeId === a.id));
   assert.ok(!E.validate(inp, g.shifts).some(i => i.code === 'sovrapposizione'));
 });
+
+test('alternanza mattina/pomeriggio: segnalata, rispettata dal generatore, configurabile', () => {
+  const c = A(), inp = () => E.resolveInput(c, WEEK);
+  const cen = c.stores.find(s => s.id === 'st-cen'), mat = c.templates.find(t => t.start === m('09:00') && t.end === m('15:00'));
+  const pom = c.templates.find(t => t.start === m('15:00') && t.end === m('21:00'));
+  const sh = (date, t) => ({ id: 'x' + date + t.id, empId: 'e-mar', storeId: cen.id, date, templateId: t.id, start: t.start, end: t.end, kind: 'required' });
+  const allMorning = E.weekDates(WEEK).slice(0, 4).map(d => sh(d, mat));
+  const alt = v => E.validate(inp(), v).filter(i => i.code === 'alternanza');
+  assert.equal(alt(allMorning).length, 1);
+  assert.equal(alt(allMorning)[0].level, 'bloccante');
+  assert.match(alt(allMorning)[0].msg, /solo turni di mattina/);
+  assert.equal(alt(allMorning.slice(0, 3).concat(sh(E.weekDates(WEEK)[3], pom))).length, 0, 'una mattina e un pomeriggio bastano');
+  assert.equal(alt(allMorning.slice(0, 1)).length, 0, 'un solo turno non conta');
+  // Chi è disponibile solo la mattina non viene segnalato.
+  const marco = c.employees.find(e => e.id === 'e-mar'); const saved = marco.availability;
+  marco.availability = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(d => [d, [[m('09:00'), m('15:00')]]]));
+  assert.equal(alt(allMorning).length, 0);
+  marco.availability = saved;
+  c.settings.alternation = { level: 'avviso' }; assert.equal(alt(allMorning)[0].level, 'avviso');
+  c.settings.alternation = { level: 'off' }; assert.equal(alt(allMorning).length, 0);
+  c.settings.alternation = { level: 'bloccante', split: m('16:00') };
+  assert.equal(alt(allMorning).length, 0, 'con la soglia alle 16:00 tutte le fasce sono mattina: nessun pomeriggio da alternare');
+  c.settings.alternation = { level: 'bloccante', split: m('10:00') };
+  assert.equal(alt(allMorning).length, 1, 'con la soglia alle 10:00 il 09–15 resta mattina');
+  assert.equal(alt(E.weekDates(WEEK).slice(0, 3).map(d => sh(d, pom))).length, 1, 'tre pomeriggi 15–21 restano da alternare');
+  c.settings.alternation = {};
+  // Generatore: nessuna persona con soli turni di una parte del giorno, in tutte le aziende demo e settimane.
+  for (const co of fresh().companies) for (const w of ['2026-12-07', WEEK, '2026-12-21']) {
+    const i2 = E.resolveInput(co, w);
+    assert.equal(E.validate(i2, E.generate(i2).shifts).filter(i => i.code === 'alternanza').length, 0, co.name + ' ' + w);
+  }
+});

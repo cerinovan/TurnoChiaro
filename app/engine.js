@@ -146,7 +146,28 @@
         avail, limits: emp.limits || {}
       };
     });
-    return { companyId: company.id, weekKey, dates, templates: tpl, stores, employees };
+    // Alternanza mattina/pomeriggio: nessuno fa solo mattine o solo pomeriggi in una settimana (se può fare entrambi).
+    const alt = (company.settings && company.settings.alternation) || {};
+    const rules = { alternation: ['bloccante', 'avviso', 'off'].includes(alt.level) ? alt.level : 'bloccante', split: Number.isFinite(alt.split) ? alt.split : 720 };
+    return { companyId: company.id, weekKey, dates, templates: tpl, stores, employees, rules };
+  }
+
+  // ---------- Mattina / pomeriggio ----------
+  const PARTS = { M: 'mattina', P: 'pomeriggio' };
+  /** Parte del giorno di un turno: mattina se inizia prima della soglia (predefinita 12:00), altrimenti pomeriggio. */
+  function dayPart(input, s) { return s.start < ((input.rules && input.rules.split) || 720) ? 'M' : 'P'; }
+  /** La persona potrebbe fare in settimana almeno un turno di questa parte del giorno (fascia ammessa, negozio, disponibilità)? */
+  function canDoPart(input, e, part) {
+    return input.stores.some(st => (!e.allowedStoreIds || e.allowedStoreIds.has(st.id)) && Object.entries(st.days).some(([date, day]) =>
+      day.slots.some(tid => { const t = input.templates[tid]; return e.allowedTemplateIds.has(tid) && dayPart(input, t) === part && within(e.avail[date], t.start, t.end); })));
+  }
+  /** Turni tutti della stessa parte del giorno, quando la persona potrebbe farne anche dell'altra: restituisce la parte, altrimenti null. */
+  function alternationGap(input, e, list) {
+    if (!input.rules || input.rules.alternation === 'off' || list.length < 2) return null;
+    const parts = new Set(list.map(s => dayPart(input, s)));
+    if (parts.size !== 1) return null;
+    const only = [...parts][0];
+    return canDoPart(input, e, only === 'M' ? 'P' : 'M') ? only : null;
   }
 
   // ---------- Controlli elementari ----------
@@ -188,8 +209,13 @@
     const chosen = new Array(units.length).fill(undefined);
     let nodes = 0, best = null;
     const cands = u => emps.filter(e => !reasonCannot(input, e, u, shiftsOf[e.id], assigned[e.id]));
+    // Alternanza: si preferisce chi ha meno turni nella stessa parte del giorno rispetto all'altra.
+    const altOn = input.rules && input.rules.alternation !== 'off';
+    const lean = (e, u) => { const p = dayPart(input, u); return shiftsOf[e.id].reduce((n, s) => n + (dayPart(input, s) === p ? 1 : -1), 0); };
+    const altGaps = () => altOn ? emps.filter(e => alternationGap(input, e, shiftsOf[e.id])).length : 0;
     const order = (u, list) => list.slice().sort((a, b) =>
       ((b.target - assigned[b.id]) - (a.target - assigned[a.id])) ||
+      (altOn && (lean(a, u) - lean(b, u))) ||
       ((a.baseStoreId === u.storeId ? 0 : 1) - (b.baseStoreId === u.storeId ? 0 : 1)) ||
       (shiftsOf[a.id].filter(s => s.date === u.date).length - shiftsOf[b.id].filter(s => s.date === u.date).length) ||
       a.name.localeCompare(b.name));
@@ -206,7 +232,7 @@
         }));
       });
       // Preferenze morbide: negozio base, giorni senza altri turni, fasce più lunghe.
-      slots.sort((a, b) => ((a.storeId === e.baseStoreId ? 0 : 1) - (b.storeId === e.baseStoreId ? 0 : 1)) ||
+      slots.sort((a, b) => (altOn && (lean(e, a) - lean(e, b))) || ((a.storeId === e.baseStoreId ? 0 : 1) - (b.storeId === e.baseStoreId ? 0 : 1)) ||
         (shiftsOf[e.id].some(s => s.date === a.date) - shiftsOf[e.id].some(s => s.date === b.date)) ||
         ((b.end - b.start) - (a.end - a.start)) || a.date.localeCompare(b.date));
       const picked = [];
@@ -231,14 +257,15 @@
       emps.forEach(e => { extrasFor(e).forEach(s => { s.empId = e.id; added.push(s); }); });
       const unassigned = chosen.filter(c => c === null).length;
       const deficit = emps.reduce((n, e) => n + Math.max(0, e.target - assigned[e.id]), 0);
-      const score = unassigned * 100000 + deficit + added.length;
+      const gaps = altGaps();
+      const score = unassigned * 100000 + gaps * 1000 + deficit + added.length;
       if (!best || score < best.score) {
         best = { score, unassigned, deficit, shifts: [] };
         units.forEach((u, i) => { if (chosen[i]) best.shifts.push({ empId: chosen[i], storeId: u.storeId, date: u.date, templateId: u.templateId, start: u.start, end: u.end, kind: u.type === 'overlap' ? 'overlap' : 'required' }); });
         added.forEach(s => best.shifts.push({ ...s }));
       }
       added.forEach(s => { const l = shiftsOf[s.empId]; l.splice(l.indexOf(s), 1); assigned[s.empId] -= s.end - s.start; });
-      return unassigned === 0 && deficit === 0;
+      return unassigned === 0 && deficit === 0 && gaps === 0;
     }
 
     (function dfs() {
@@ -381,6 +408,9 @@
       const mw = limitOn(e, 'maxWeeklyMinutes'); if (mw != null && tot > mw) add('bloccante', 'limite', `${e.name}: ${hours(tot)} oltre il limite contrattuale di ${hours(mw)}.`, { empId: e.id });
       const ms = limitOn(e, 'maxShifts'); if (ms != null && list.length > ms) add('bloccante', 'limite', `${e.name}: ${list.length} turni oltre il limite di ${ms}.`, { empId: e.id });
       const md = limitOn(e, 'maxDays'); const nd = new Set(list.map(s => s.date)).size; if (md != null && nd > md) add('bloccante', 'limite', `${e.name}: ${nd} giorni lavorati oltre il limite di ${md}.`, { empId: e.id });
+      const gap = alternationGap(input, e, list);
+      if (gap) add(input.rules.alternation, 'alternanza', `${e.name}: in settimana fa solo turni di ${PARTS[gap]} (${list.length}); mattine e pomeriggi vanno alternati.`, { empId: e.id },
+        `Scambiare un turno di ${PARTS[gap]} con uno di ${PARTS[gap === 'M' ? 'P' : 'M']} di un collega (trascinandolo) o rigenerare la proposta.`);
       if (e.authorization) add('info', 'eccezione', `${e.name}: eccezione autorizzata da ${e.authorization.by} — «${e.authorization.reason}».`, { empId: e.id });
     });
     const rank = { bloccante: 0, avviso: 1, info: 2 };
