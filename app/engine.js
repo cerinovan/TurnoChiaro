@@ -142,6 +142,8 @@
         id: emp.id, name: (emp.firstName + ' ' + (emp.lastName || '')).trim(), baseStoreId: emp.baseStoreId,
         target: t.value, targetSource: t.source, targetAllowed: allowedTargets(company, emp).includes(t.value) || !!(auth && auth.targetMinutes === t.value),
         authorization: auth, allowedTemplateIds: allowedTpl,
+        // Fasce concesse solo dall'eccezione (es. il parziale delle 39 ore): le mette a mano l'amministratore, il generatore no.
+        manualTemplateIds: new Set((auth ? auth.templateIds || [] : []).filter(id => !base.includes(id) && !dayOnly.includes(id))),
         allowedStoreIds: emp.profile && emp.profile.storeIds && emp.profile.storeIds.length ? new Set(emp.profile.storeIds) : null,
         avail, limits: emp.limits || {}
       };
@@ -179,7 +181,9 @@
     if (emp.allowedStoreIds && !emp.allowedStoreIds.has(slot.storeId)) return 'negozio';
     if (!within(emp.avail[slot.date], slot.start, slot.end)) return 'indisponibile';
     if (empShifts.some(s => s.date === slot.date && overlaps(s, slot))) return 'sovrapposizione';
-    if (input.rules && input.rules.oneShiftPerDay && empShifts.some(s => s.date === slot.date)) return 'doppio-turno';
+    const manual = emp.manualTemplateIds;
+    if (input.rules && input.rules.oneShiftPerDay && !(manual && manual.has(slot.templateId)) &&
+      empShifts.some(s => s.date === slot.date && !(manual && manual.has(s.templateId)))) return 'doppio-turno';
     const dur = slot.end - slot.start;
     if (assigned + dur > emp.target) return 'target';
     const mw = limitOn(emp, 'maxWeeklyMinutes'); if (mw != null && assigned + dur > mw) return 'limite';
@@ -199,7 +203,19 @@
     const scope = opts.storeIds ? new Set(opts.storeIds) : null;
     const keep = (opts.keep || []).map(s => ({ ...s }));
     const inScope = st => !scope || scope.has(st.id);
-    const emps = input.employees, byId = {}; emps.forEach(e => { byId[e.id] = e; });
+    // Il generatore usa solo le fasce ordinarie e punta al massimo delle ore componibile con quelle:
+    // con un'eccezione da 39 ore riempie 36 ore e lascia all'amministratore il turno autorizzato.
+    const emps = input.employees.map(e => {
+      const manual = e.manualTemplateIds || new Set();
+      if (!manual.size) return e;
+      const allowed = new Set([...e.allowedTemplateIds].filter(id => !manual.has(id)));
+      // Ore del turno autorizzato già messo a mano (bloccato): si tengono, il resto si compone con le fasce ordinarie.
+      const done = keep.concat(locked).filter(s => s.empId === e.id && manual.has(s.templateId)).reduce((n, s) => n + s.end - s.start, 0);
+      const durs = [...allowed].map(id => input.templates[id].duration);
+      let t = e.target - done; while (t > 0 && !compose(t, durs)) t -= 15;
+      return Object.assign({}, e, { allowedTemplateIds: allowed, target: Math.max(0, t) + done });
+    });
+    const byId = {}; emps.forEach(e => { byId[e.id] = e; });
     const shiftsOf = {}, assigned = {}; emps.forEach(e => { shiftsOf[e.id] = []; assigned[e.id] = 0; });
     keep.concat(locked).forEach(s => { if (shiftsOf[s.empId]) { shiftsOf[s.empId].push(s); assigned[s.empId] += s.end - s.start; } });
 
@@ -399,7 +415,8 @@
         add('bloccante', 'sovrapposizione', `${e.name} — ${dayLabel(list[i].date)}: turni sovrapposti in ${storeName(input, list[j].storeId)} ${fmtRange(list[j].start, list[j].end)} e ${storeName(input, list[i].storeId)} ${fmtRange(list[i].start, list[i].end)}.`, { empId: e.id, shiftId: list[i].id }, 'Spostare uno dei due turni.');
       }
       if (input.rules && input.rules.oneShiftPerDay) for (let i = 1; i < list.length; i++) {
-        if (list[i].date === list[i - 1].date && !overlaps(list[i], list[i - 1])) {
+        const manual = e.manualTemplateIds || new Set();
+        if (list[i].date === list[i - 1].date && !overlaps(list[i], list[i - 1]) && !manual.has(list[i].templateId) && !manual.has(list[i - 1].templateId)) {
           add('bloccante', 'doppio-turno', `${e.name} — ${dayLabel(list[i].date)}: due turni nello stesso giorno (${storeName(input, list[i - 1].storeId)} ${fmtRange(list[i - 1].start, list[i - 1].end)} e ${storeName(input, list[i].storeId)} ${fmtRange(list[i].start, list[i].end)}).`,
             { empId: e.id, shiftId: list[i].id }, 'Spostare uno dei due turni su un altro giorno o a un collega.');
         }
@@ -410,7 +427,10 @@
       if (!compose(e.target, durs)) {
         add('bloccante', 'target-non-componibile', `${e.name}: il target di ${hours(e.target)} non è raggiungibile con turni da ${[...new Set(durs)].map(hours).join(', ') || 'nessuna durata'}; autorizzare un turno parziale.`, { empId: e.id }, 'Autorizzare un turno parziale o personalizzato, oppure scegliere un target componibile.');
       } else if (tot < e.target) {
-        add('bloccante', 'target-mancante', `${e.name}: target ${hours(e.target)}, assegnate ${hours(tot)}; mancano ${hours(e.target - tot)}${list.length ? '' : ''}${explainDeficit(input, e, list)}`, { empId: e.id }, 'Aggiungere un turno, ampliare la disponibilità o cambiare il target della settimana.');
+        const manualMissing = e.manualTemplateIds && e.manualTemplateIds.size && !list.some(s => e.manualTemplateIds.has(s.templateId));
+        if (manualMissing) add('bloccante', 'target-mancante', `${e.name}: target ${hours(e.target)} (eccezione autorizzata), assegnate ${hours(tot)}; mancano ${hours(e.target - tot)}: il turno autorizzato va aggiunto a mano.`, { empId: e.id },
+          `Aggiungere a mano il turno ${[...e.manualTemplateIds].map(id => input.templates[id] ? fmtRange(input.templates[id].start, input.templates[id].end) : '').join(', ')} in un giorno a scelta, anche accanto a un altro turno.`);
+        else add('bloccante', 'target-mancante', `${e.name}: target ${hours(e.target)}, assegnate ${hours(tot)}; mancano ${hours(e.target - tot)}${list.length ? '' : ''}${explainDeficit(input, e, list)}`, { empId: e.id }, 'Aggiungere un turno, ampliare la disponibilità o cambiare il target della settimana.');
       } else if (tot > e.target) {
         add('bloccante', 'target-superato', `${e.name}: target ${hours(e.target)}, assegnate ${hours(tot)}; ${hours(tot - e.target)} in eccesso.`, { empId: e.id }, 'Rimuovere o accorciare un turno.');
       }

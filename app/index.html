@@ -778,7 +778,7 @@ function openAuth(empId) {
   f.oninput = null;
   const custom = c.templates.filter(t => t.enabled && t.type === 'custom');
   f.innerHTML = `<h2 id="dlgT">Eccezione 39 ore — ${esc(e.firstName + ' ' + e.lastName)}</h2>
-    <p class="note" style="margin:0">Con soli turni da 6 ore, 39 ore esatte non sono ottenibili. Registra un turno parziale o personalizzato, valido solo per la settimana ${st.week} e solo per questa persona.</p>
+    <p class="note" style="margin:0">Con soli turni da 6 ore, 39 ore esatte non sono ottenibili. Registra un turno parziale o personalizzato, valido solo per la settimana ${st.week} e solo per questa persona. Il generatore non lo mette da solo: dopo l'autorizzazione aggiungilo tu nel giorno che preferisci, anche accanto a un altro turno.</p>
     <label>Fascia autorizzata<select id="aT">${custom.map(t => `<option value="${t.id}">${esc(t.name)} ${E.fmtRange(t.start, t.end)}</option>`).join('')}</select></label>
     ${custom.length ? '' : '<p class="warn">Nessuna fascia personalizzata abilitata: aggiungila nelle impostazioni azienda.</p>'}
     <label>Motivazione (obbligatoria)<input type="text" id="aR" required placeholder="Es. inventario di fine anno"></label>

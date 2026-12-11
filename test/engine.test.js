@@ -128,7 +128,6 @@ test('doppi turni: vietati per regola aziendale (predefinita), ammessi se la reg
 test('39 ore: impossibili con soli turni da 6, possibili con turno parziale autorizzato (AC-09)', () => {
   const c = A(); const e = c.employees.find(x => x.id === 'e-mar');
   e.weeks[WEEK] = { target: 2340 };
-  e.limits.maxDays.enabled = false; // con un turno al giorno, 39 ore (6 turni + 1 parziale) richiedono 7 giorni
   let inp = E.resolveInput(c, WEEK);
   let v = E.validate(inp, E.generate(inp).shifts);
   assert.ok(codes(v).includes('target-non-ammesso'));
@@ -136,11 +135,23 @@ test('39 ore: impossibili con soli turni da 6, possibili con turno parziale auto
   assert.match(msg, /39 ore non è raggiungibile con turni da 6 ore/);
   c.authorizations.push({ empId: 'e-mar', weekKey: WEEK, status: 'approvata', targetMinutes: 2340, templateIds: ['a-par'], reason: 'Inventario di fine anno', by: 'Sara Conti' });
   inp = E.resolveInput(c, WEEK);
+  // Il generatore non piazza il turno autorizzato: riempie 36 ore con turni da 6 e lascia le 3 all'amministratore.
   const g = E.generate(inp);
+  assert.ok(!g.shifts.some(s => s.empId === 'e-mar' && s.templateId === 'a-par'));
+  assert.equal(E.summary(inp, g.shifts).find(s => s.empId === 'e-mar').assigned, 2160);
   v = E.validate(inp, g.shifts);
+  assert.deepEqual(blocking(v).map(i => i.code), ['target-mancante']);
+  assert.match(blocking(v)[0].msg, /il turno autorizzato va aggiunto a mano/);
+  // L'amministratore lo aggiunge a mano nello stesso giorno di un pomeriggio: la regola «un turno al giorno» non vale per il turno autorizzato.
+  const pm = g.shifts.find(s => s.empId === 'e-mar' && s.start >= m('15:00'));
+  const shifts = g.shifts.concat({ id: 'par', empId: 'e-mar', storeId: pm.storeId, date: pm.date, templateId: 'a-par', start: m('09:00'), end: m('12:00'), kind: 'extra' });
+  v = E.validate(inp, shifts);
   assert.deepEqual(blocking(v), []);
-  assert.equal(E.summary(inp, g.shifts).find(s => s.empId === 'e-mar').assigned, 2340);
-  assert.ok(g.shifts.some(s => s.empId === 'e-mar' && s.templateId === 'a-par'));
+  assert.equal(E.summary(inp, shifts).find(s => s.empId === 'e-mar').assigned, 2340);
+  // Rigenerando con il turno autorizzato bloccato, Marco resta a 39 ore esatte.
+  const g2 = E.generate(inp, { locked: [shifts[shifts.length - 1]] });
+  assert.equal(E.summary(inp, g2.shifts).find(s => s.empId === 'e-mar').assigned, 2340);
+  assert.deepEqual(blocking(E.validate(inp, g2.shifts)), []);
 });
 
 test('copertura impossibile: diagnostica con negozio, giorno, fascia e causa (AC-11)', () => {
