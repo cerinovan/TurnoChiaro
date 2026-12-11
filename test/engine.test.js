@@ -255,3 +255,23 @@ test('alternanza mattina/pomeriggio: segnalata, rispettata dal generatore, confi
     assert.equal(E.validate(i2, E.generate(i2).shifts).filter(i => i.code === 'alternanza').length, 0, co.name + ' ' + w);
   }
 });
+
+test('il generatore mette ognuno solo nel suo negozio base; i turni messi a mano altrove restano', () => {
+  const c = A(), inp = E.resolveInput(c, WEEK), base = id => inp.employees.find(e => e.id === id).baseStoreId;
+  const g = E.generate(inp).shifts;
+  assert.ok(g.every(s => !base(s.empId) || base(s.empId) === s.storeId), 'nessuna persona fuori dal suo negozio');
+  // Giulia (Centro) messa a mano alla Stazione e bloccata: rigenerando resta lì.
+  const forced = { id: 'f1', empId: 'e-giu', storeId: 'st-sta', date: '2026-12-15', templateId: 'a-mat', start: m('09:00'), end: m('15:00'), kind: 'required', locked: true };
+  const g2 = E.generate(inp, { locked: [forced] }).shifts;
+  assert.ok(g2.some(s => s.id === 'f1' && s.storeId === 'st-sta'));
+  assert.equal(g2.filter(s => s.storeId === 'st-sta' && s.date === '2026-12-15' && s.templateId === 'a-mat' && s.kind !== 'extra').length, 1);
+  // Se nel negozio non c'è nessuno, la diagnostica suggerisce di assegnare a mano qualcuno di un altro negozio.
+  c.employees.filter(e => e.baseStoreId === 'st-sta').forEach(e => { e.availability[1] = []; });
+  const i3 = E.resolveInput(c, WEEK), v = E.validate(i3, []).find(i => i.code === 'copertura-mancante' && i.ref.storeId === 'st-sta' && i.ref.date === '2026-12-15');
+  assert.match(v.msg, /nessuna persona di questo negozio disponibile.*di altri negozi potrebbero coprirlo/);
+  assert.match(v.action, /assegnala a mano/);
+  c.settings.generatorBaseStoreOnly = false;
+  const i4 = E.resolveInput(c, WEEK);
+  assert.equal(i4.rules.baseStoreOnly, false);
+  assert.doesNotMatch(E.validate(i4, []).find(i => i.code === 'copertura-mancante' && i.ref.storeId === 'st-sta').msg, /altri negozi/, 'con la regola spenta chi è di un altro negozio conta come disponibile');
+});

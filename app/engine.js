@@ -152,7 +152,9 @@
     const alt = (company.settings && company.settings.alternation) || {};
     const rules = { alternation: ['bloccante', 'avviso', 'off'].includes(alt.level) ? alt.level : 'bloccante', split: Number.isFinite(alt.split) ? alt.split : 720,
       // Un solo turno al giorno per persona (predefinito sì): niente doppi turni, nemmeno in negozi diversi.
-      oneShiftPerDay: !company.settings || company.settings.oneShiftPerDay !== false };
+      oneShiftPerDay: !company.settings || company.settings.oneShiftPerDay !== false,
+      // Il generatore mette ognuno solo nel suo negozio base (predefinito sì); altrove lo assegna solo chi pianifica, a mano.
+      baseStoreOnly: !company.settings || company.settings.generatorBaseStoreOnly !== false };
     return { companyId: company.id, weekKey, dates, templates: tpl, stores, employees, rules };
   }
 
@@ -227,7 +229,8 @@
 
     const chosen = new Array(units.length).fill(undefined);
     let nodes = 0, best = null;
-    const cands = u => emps.filter(e => !reasonCannot(input, e, u, shiftsOf[e.id], assigned[e.id]));
+    const homeOk = (e, slot) => !(input.rules && input.rules.baseStoreOnly) || !e.baseStoreId || e.baseStoreId === slot.storeId;
+    const cands = u => emps.filter(e => homeOk(e, u) && !reasonCannot(input, e, u, shiftsOf[e.id], assigned[e.id]));
     // Alternanza: si preferisce chi ha meno turni nella stessa parte del giorno rispetto all'altra.
     const altOn = input.rules && input.rules.alternation !== 'off';
     const lean = (e, u) => { const p = dayPart(input, u); return shiftsOf[e.id].reduce((n, s) => n + (dayPart(input, s) === p ? 1 : -1), 0); };
@@ -244,6 +247,7 @@
       if (deficit <= 0) return [];
       const slots = [];
       input.stores.filter(inScope).forEach(st => {
+        if (!homeOk(e, { storeId: st.id })) return;
         if (e.allowedStoreIds && !e.allowedStoreIds.has(st.id)) return;
         Object.entries(st.days).forEach(([date, day]) => day.slots.forEach(tid => {
           const t = input.templates[tid];
@@ -451,11 +455,17 @@
     input.employees.forEach(e => {
       const others = (byEmp[e.id] || []).filter(s => !(s.storeId === r.storeId && s.date === r.date && s.templateId === r.templateId));
       const tot = others.reduce((n, s) => n + s.end - s.start, 0);
-      const why = reasonCannot(input, e, r, others, tot) || 'libera';
+      let why = reasonCannot(input, e, r, others, tot) || 'libera';
+      if (why === 'libera' && input.rules && input.rules.baseStoreOnly && e.baseStoreId && e.baseStoreId !== r.storeId) why = 'altro-negozio';
       count[why] = (count[why] || 0) + 1;
     });
     if (count.libera) return { text: `copertura mancante; ${count.libera === 1 ? '1 persona compatibile ancora assegnabile' : count.libera + ' persone compatibili ancora assegnabili'}.`, action: 'Assegnare manualmente o rigenerare.' };
-    const lab = { indisponibile: 'indisponibili', sovrapposizione: 'già in turno', target: 'già al target', fascia: 'fascia non ammessa', negozio: 'negozio non ammesso', limite: 'al limite contrattuale' };
+    const lab = { indisponibile: 'indisponibili', sovrapposizione: 'già in turno', 'doppio-turno': 'già in turno quel giorno', target: 'già al target', fascia: 'fascia non ammessa', negozio: 'negozio non ammesso', limite: 'al limite contrattuale', 'altro-negozio': 'di altri negozi' };
+    if (count['altro-negozio']) {
+      const parts = Object.entries(count).filter(([k]) => k !== 'altro-negozio').map(([k, n]) => `${n} ${lab[k]}`);
+      return { text: `nessuna persona di questo negozio disponibile${parts.length ? ' (' + parts.join(', ') + ')' : ''}; ${count['altro-negozio'] === 1 ? '1 persona di un altro negozio potrebbe coprirlo' : count['altro-negozio'] + ' persone di altri negozi potrebbero coprirlo'}.`,
+        action: 'Il generatore non sposta le persone tra negozi: assegnala a mano (il turno resta bloccato quando rigeneri).' };
+    }
     const parts = Object.entries(count).map(([k, n]) => `${n} ${lab[k]}`);
     return { text: `nessuna persona disponibile e compatibile (${parts.join(', ') || 'nessuna persona'}).`, action: count.target ? 'Alzare il target di una persona o aggiungere personale.' : 'Aggiungere disponibilità o personale.' };
   }
