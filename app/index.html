@@ -282,6 +282,7 @@ button.pill.probbtn{border:0;cursor:pointer;font:inherit;font-size:inherit;min-h
 .issues.probs{max-height:62vh;overflow:auto;margin:8px 0}
 button.ovd{display:block;width:100%;margin:4px 0;padding:5px 8px;min-height:0;border-radius:8px;border:1.5px dashed #b9b2ff;background:#f6f5ff;color:var(--brand);font-weight:700;font-size:12px;cursor:pointer}
 button.ovd.off{display:inline;width:auto;margin:0 0 0 6px;padding:0 6px;border:0;background:none;color:var(--mute);font-weight:600;text-decoration:underline}
+.testbar{background:repeating-linear-gradient(135deg,#fff4cc 0 14px,#ffeab0 14px 28px);color:#6b4b00;text-align:center;padding:7px 12px;font-size:14px;border-bottom:1px solid #f0d58a}
 .issues .accept{margin:0 12px 12px 14px;padding:6px 12px;min-height:0;border-radius:999px;border:1.5px solid #e07a00;background:#fff7ec;color:#9a4a00;font-weight:700;font-size:14px;cursor:pointer}
 .meter .v{font-size:13px;white-space:nowrap;text-align:right;color:var(--mute)}
 .meter .v b{color:var(--ink);font-size:15px}
@@ -370,6 +371,7 @@ dialog label{display:grid;gap:4px;font-size:14px;font-weight:600}
   <div class="who" id="who" hidden><span class="sync" id="sync" role="status"></span><span class="note email" id="email"></span><a class="help" href="guida.html" aria-label="Guida" title="Guida">?</a><button id="logout" class="ghost">Esci</button></div>
   <span class="demo" id="mode"></span>
   <div class="preview" id="pv" hidden></div>
+  <div class="testbar" id="tb" role="note" hidden><b>Azienda di prova</b> · qui puoi provare tutto: i dati dell'azienda vera non cambiano.</div>
 </header>
 <main id="main"></main>
 <div id="live" class="note" aria-live="polite" style="position:absolute;left:-9999px"></div>
@@ -780,6 +782,59 @@ function viewStores() {
     <div class="row"><input type="text" aria-label="Data" placeholder="AAAA-MM-GG" id="exd-${s.id}" ${adm ? '' : 'disabled'}><input type="text" aria-label="Orario" placeholder="chiuso o 09:00–13:00" id="exr-${s.id}" ${adm ? '' : 'disabled'}><input type="text" aria-label="Motivo" placeholder="Motivo" id="exm-${s.id}" ${adm ? '' : 'disabled'}><button data-addex="${s.id}"${adm ? '' : ' disabled'}>Aggiungi eccezione</button></div></div>`).join('') + '</div></section>';
 }
 
+// ---------- Azienda di prova ----------
+// Copia l'azienda attiva (impostazioni, fasce, negozi, persone e, se vuoi, i turni come bozze) in una nuova azienda
+// «di prova», dove si può provare tutto senza toccare i dati veri. Gli accessi copiati sono solo quelli degli amministratori.
+const clone = o => JSON.parse(JSON.stringify(o));
+function copyParts(c, withShifts) {
+  const sMap = {}, eMap = {};
+  c.stores.forEach(x => { sMap[x.id] = newId(); });
+  c.employees.forEach(x => { eMap[x.id] = newId(); });
+  return { sMap, eMap, build(tMap) {
+    const t = id => tMap[id] || null, ts = l => l ? l.map(t).filter(Boolean) : l, ss = l => l ? l.map(id => sMap[id]).filter(Boolean) : l;
+    const stores = c.stores.map(x => { const y = clone(x); y.id = sMap[x.id]; y.templateIds = ts(y.templateIds);
+      Object.values(y.exceptions || {}).forEach(ex => { if (ex.templateIds) ex.templateIds = ts(ex.templateIds); }); return y; });
+    const employees = c.employees.map(x => { const y = clone(x); y.id = eMap[x.id]; y.baseStoreId = sMap[x.baseStoreId] || null;
+      y.profile = Object.assign({}, y.profile, { templateIds: ts(y.profile && y.profile.templateIds), storeIds: ss(y.profile && y.profile.storeIds) });
+      if (y.accessRole !== 'amministratore') { y.email = ''; y.accessRole = ''; } return y; });
+    const plans = {};
+    if (withShifts) Object.entries(c.plans).forEach(([w, p]) => {
+      const sh = p.shifts.filter(x => sMap[x.storeId] && eMap[x.empId] && t(x.templateId))
+        .map(x => Object.assign({}, x, { id: newId(), storeId: sMap[x.storeId], empId: eMap[x.empId], templateId: t(x.templateId) }));
+      if (sh.length) plans[w] = { status: 'bozza', version: 1, shifts: sh, versions: [] };
+    });
+    return { stores, employees, plans };
+  } };
+}
+async function createTestCopy(withShifts) {
+  const c = co(), name = c.name.replace(/\s*\(prova\)$/, '') + ' (prova)', settings = Object.assign(clone(c.settings), { isTest: true });
+  const parts = copyParts(c, withShifts);
+  if (!cloud) {
+    const tMap = {}, templates = c.templates.map(t => { const y = clone(t); y.id = newId(); tMap[t.id] = y.id; return y; });
+    const b = parts.build(tMap);
+    templates.forEach(y => { if (y.storeId) y.storeId = parts.sMap[y.storeId] || null; });
+    const n = Object.assign(clone({ legalName: c.legalName, code: c.code, timezone: c.timezone, locale: c.locale, weekStartDay: c.weekStartDay }),
+      { id: newId(), name, status: 'attiva', settings, templates, stores: b.stores, employees: b.employees, plans: b.plans, authorizations: [], audit: [] });
+    data.companies.push(n); data.user.memberships[n.id] = 'amministratore';
+    st.cid = n.id; st.store = ''; st.self = null; st.view = 'plan';
+    audit(`Azienda di prova creata copiando «${c.name}»`); render(); return toast(`Creata «${name}»: ora sei nell'azienda di prova.`);
+  }
+  setSync('Creo l\'azienda di prova…');
+  await D.save(c);
+  const id = await D.createCompany(name, settings, c.templates.map(({ name, start, end, type }) => ({ name, start, end, type })));
+  const n = await D.loadCompany(id);
+  // Le fasce create dal server hanno id nuovi: si abbinano per nome, orario e tipo.
+  const free = n.templates.slice(), tMap = {};
+  c.templates.forEach(t => { const i = free.findIndex(y => y.name === t.name && y.start === t.start && y.end === t.end && y.type === t.type);
+    if (i >= 0) { const y = free.splice(i, 1)[0]; tMap[t.id] = y.id; y.enabled = t.enabled; y.storeId = t.storeId ? parts.sMap[t.storeId] || null : null; } });
+  const b = parts.build(tMap);
+  n.stores = b.stores; n.employees = b.employees; n.plans = Object.assign(n.plans || {}, b.plans);
+  n.audit.unshift({ at: now(), by: data.user.name + ' (amministratore)', action: `Azienda di prova creata copiando «${c.name}»`, _new: true });
+  await D.save(n);
+  st.store = ''; st.view = 'plan';
+  await boot(id);
+  toast(`Creata «${name}»: ora sei nell'azienda di prova. La scegli o la lasci dal menu delle aziende in alto.`);
+}
 function viewSettings() {
   const c = co(), adm = isAdmin(), cfg = E.validateConfig(c), days = [0, 1, 2, 3, 4, 5, 6];
   const used = id => Object.values(c.plans).some(p => p.versions.length && p.shifts.some(s => s.templateId === id));
@@ -790,6 +845,8 @@ function viewSettings() {
   </tbody></table></div>
   <div class="row" style="margin-top:12px"><input type="text" id="tn" aria-label="Nome fascia" placeholder="Nome" ${adm ? '' : 'disabled'}><input type="time" id="ts" aria-label="Inizio" value="08:00" ${adm ? '' : 'disabled'}><input type="time" id="te" aria-label="Fine" value="14:00" ${adm ? '' : 'disabled'}><select id="tt" aria-label="Tipo" ${adm ? '' : 'disabled'}><option value="standard">Standard</option><option value="overlap">Compresenza</option><option value="custom">Personalizzata</option></select><button id="tadd" ${adm ? '' : 'disabled'}>Aggiungi fascia</button></div>
   <p class="note">Una fascia usata in piani pubblicati non si elimina: si disattiva.</p></div>
+  ${adm ? `<div class="panel"><h2>Azienda di prova</h2><p class="note" style="margin-top:0">Crea una copia di «${esc(c.name)}» con le stesse impostazioni, fasce, negozi e persone, per provare senza toccare i dati veri. Gli accessi copiati sono solo quelli degli amministratori: altre persone le inviti dalla loro scheda nella copia.</p>
+    <div class="row"><label><input type="checkbox" id="cpsh"> Copia anche i turni (come bozze)</label><button id="mkcopy" class="pri">Crea copia di prova</button></div></div>` : ''}
   <div class="panel"><h2>Regole dei turni</h2><div class="row"><label><input type="checkbox" id="ospd"${c.settings.oneShiftPerDay === false ? '' : ' checked'}${adm ? '' : ' disabled'}>Un solo turno al giorno per persona (niente doppi turni, anche in negozi diversi)</label>
     <label><input type="checkbox" id="gbase"${c.settings.generatorBaseStoreOnly === false ? '' : ' checked'}${adm ? '' : ' disabled'}>Il generatore mette ognuno solo nel suo negozio base (in un altro negozio lo metti tu, a mano)</label>
     <label><input type="checkbox" id="gext"${c.settings.generatorExtras ? ' checked' : ''}${adm ? '' : ' disabled'}>Il generatore aggiunge turni EXTRA su fasce già coperte per completare le ore (spento: copre solo i turni richiesti; le ore mancanti sono un avviso)</label></div>
@@ -1185,6 +1242,7 @@ function render() {
   $('#role').textContent = st.preview ? 'Anteprima dipendente' : { amministratore: 'Amministratore', pianificatore: 'Pianificatore', dipendente: 'Dipendente' }[role()] || '';
   sel.disabled = !!st.preview;
   const pv = $('#pv'); pv.hidden = !st.preview;
+  $('#tb').hidden = !(co().settings && co().settings.isTest);
   if (st.preview) pv.innerHTML = `<span>Anteprima: stai vedendo l'app come la vede <b>${esc(empLabel(st.preview.data, st.preview.empId))}</b> (dipendente). Solo turni pubblicati, nessuna modifica.</span><button type="button" id="pvExit">Esci dall'anteprima</button>`;
   document.querySelectorAll('#nav button').forEach(b => { b.hidden = !views.includes(b.dataset.v); if (b.dataset.v === st.view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   document.body.classList.toggle('staff', staff);
@@ -1300,6 +1358,7 @@ $('#main').addEventListener('click', e => {
   if (d.preview) return startPreview(d.preview).catch(err => setSync(err.message, true));
   if (b.id === 'unlock') { if (!isAdmin()) return; editable().unlocked = true; render(); say('Turni sbloccati: nuova bozza aperta'); return toast('Turni sbloccati: puoi modificarli. Ripubblica il mese quando hai finito.'); }
   if (b.id === 'clearwk') return openClear();
+  if (b.id === 'mkcopy') { if (!isAdmin()) return; b.disabled = true; return createTestCopy(!!$('#cpsh')?.checked).catch(err => { b.disabled = false; setSync(err.message, true); toast('Copia non riuscita: ' + err.message, null, true); }); }
   if (d.ovd) return guard(() => {
     const [sid, date, on] = d.ovd.split('|'), s = c.stores.find(x => x.id === sid), want = on === '1';
     s.overlapDates = Object.assign({}, s.overlapDates);
