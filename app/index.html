@@ -275,6 +275,8 @@ button.danger{background:var(--red)!important;border-color:var(--red)!important;
 .meter small.cover{font-size:11px;font-weight:700;color:#5b4bd6;background:#eef0ff;border-radius:999px;padding:1px 7px;margin-left:4px;text-decoration:none;display:inline-block}
 .meter .oneoff{grid-column:2/-1;justify-self:start;margin-top:-4px}
 .oneoff{display:inline-block;padding:1px 8px;border-radius:999px;background:#ffe8cc;color:#9a4a00;font-weight:700;font-size:12px;white-space:nowrap}
+button.pill.probbtn{border:0;cursor:pointer;font:inherit;font-size:inherit;min-height:0;text-decoration:underline;text-underline-offset:3px}
+.issues.probs{max-height:62vh;overflow:auto;margin:8px 0}
 .issues .accept{margin:0 12px 12px 14px;padding:6px 12px;min-height:0;border-radius:999px;border:1.5px solid #e07a00;background:#fff7ec;color:#9a4a00;font-weight:700;font-size:14px;cursor:pointer}
 .meter .v{font-size:13px;white-space:nowrap;text-align:right;color:var(--mute)}
 .meter .v b{color:var(--ink);font-size:15px}
@@ -570,15 +572,14 @@ function pubPanel(m, scope) {
   const what = esc(name + (scope ? ' · ' + sname : ''));
   const done = !chk.todo.length, nb = chk.block.length;
   const wk = w => { const d = E.weekDates(w); return `${Number(d[0].slice(8))}/${Number(d[0].slice(5, 7))}–${Number(d[6].slice(8))}/${Number(d[6].slice(5, 7))}`; };
-  const list = nb ? `<ul class="issues pubissues">${chk.block.slice(0, 8).map(i => issueItem(i, i.week, (chk.weeks.find(x => x.w === i.week).p || { shifts: [] }).shifts)).join('')}${nb > 8 ? `<li class="note">… e altri ${nb - 8}</li>` : ''}</ul>` : '';
   const solo = !scope && nb && actives.length > 1 ? actives.filter(s => { const k = monthCheck(m, s.id); return !k.block.length && k.todo.length && k.weeks.some(x => x.p && x.p.shifts.some(y => y.storeId === s.id && y.date >= k.from && y.date <= k.to)); }) : [];
   const line = done ? `<span class="pill pub">${what}: pubblicato</span>`
-    : nb ? `<span class="pill bad">${what}: ${nb} ${nb === 1 ? 'problema bloccante' : 'problemi bloccanti'} nel mese</span>`
+    : nb ? `<button type="button" class="pill bad probbtn" data-probs="${m}|${esc(scope || '')}" aria-haspopup="dialog">${what}: ${nb} ${nb === 1 ? 'problema bloccante' : 'problemi bloccanti'} · vedi</button>`
     : `<span class="pill ok">${what}: pronto da pubblicare</span>${chk.warn.length ? ` <span class="note">${chk.warn.length} avvisi, non bloccanti</span>` : ''}`;
   return `<div class="pubpanel"><div class="row">${line}<button class="pri" data-pubmonth="${m}|${esc(scope || '')}"${nb || done ? ' disabled' : ''}>Pubblica ${what}</button></div>
     ${solo.length ? `<div class="row"><span class="note">Il mese ha problemi altrove, ma puoi già pubblicare:</span>${solo.map(s => `<button class="pri" data-pubmonth="${m}|${esc(s.id)}">Pubblica ${esc(name)} solo ${esc(s.name)}</button>`).join('')}</div>` : ''}
     ${!scope && nb && actives.length > 1 && !solo.length ? '<p class="note" style="margin:0">Per pubblicare un solo negozio, sceglilo nel menu dei negozi.</p>' : ''}
-    ${list}<p class="note" style="margin:0">Si pubblica un mese alla volta: contano solo i giorni di ${esc(name)}${scope ? ' e il negozio scelto' : ''}.</p></div>`;
+    <p class="note" style="margin:0">Si pubblica un mese alla volta: contano solo i giorni di ${esc(name)}${scope ? ' e il negozio scelto' : ''}.</p></div>`;
 }
 
 function viewPlan() {
@@ -681,7 +682,7 @@ function viewPlan() {
     <div class="row">
       <div class="week"><button id="prev" aria-label="Settimana precedente">‹</button><strong class="num">${dlabel(dates[0])} – ${dlabel(dates[6])}</strong><button id="next" aria-label="Settimana successiva">›</button></div>
       ${c.stores.length > 1 ? `<select id="fstore" aria-label="Negozio"><option value="">Tutti i negozi</option>${c.stores.filter(s => s.active !== false).map(s => `<option value="${esc(s.id)}"${st.store === s.id ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}
-      <span class="pill ${status[0]}" role="status">${status[1]}</span>
+      ${block.length || warn.length ? `<button type="button" class="pill ${status[0]} probbtn wkstatus" data-probs="week" aria-haspopup="dialog">${status[1]}${!block.length && warn.length ? ` · ${warn.length} ${warn.length === 1 ? 'avviso' : 'avvisi'}` : ''} · vedi</button>` : `<span class="pill ${status[0]} wkstatus" role="status">${status[1]}</span>`}
       <label class="switch"><input type="checkbox" id="dnd" role="switch"${dndOn() ? ' checked' : ''}><span class="knob" aria-hidden="true"></span>Trascina i turni</label>
     </div>
     ${lkDates.length ? `<div class="lockbar" role="status"><span><b>${allLocked ? 'Turni pubblicati: bloccati.' : `Giorni pubblicati bloccati: ${dlabel(lkDates[0])}${lkDates.length > 1 ? ' – ' + dlabel(lkDates[lkDates.length - 1]) : ''}.`}</b> ${allLocked ? '' : 'Gli altri giorni li puoi preparare e generare. '}${isAdmin() ? 'Per cambiare i giorni pubblicati sbloccali: i dipendenti continuano a vedere la versione pubblicata finché non ripubblichi.' : 'Solo un amministratore può sbloccarli per modificarli.'}</span>${isAdmin() ? '<button id="unlock" class="pri">Sblocca per modificare</button>' : ''}</div>` : ''}
@@ -908,6 +909,33 @@ function openShift(sh, isNew) {
   $('#dlg').showModal(); draw(); $('#fE').focus();
 }
 
+/** Finestra con i problemi della settimana («week») o del mese («aaaa-mm|negozio»): il calendario resta in primo piano. */
+$('#dlg').addEventListener('close', () => { $('#dlgF').onclick = null; });
+function openProblems(key) {
+  const c = co(), f = $('#dlgF');
+  let title, items;
+  if (key === 'week') {
+    const actives = c.stores.filter(s => s.active !== false), scope = actives.some(s => s.id === st.store) ? st.store : '', p = plan();
+    const is = E.validate(input(), p.shifts, { storeIds: scope ? [scope] : null }).filter(i => i.level !== 'info');
+    title = `Controlli · settimana ${dlabel(st.week)} – ${dlabel(E.addDays(st.week, 6))}`;
+    items = is.map(i => issueItem(i, st.week, p.shifts));
+  } else {
+    const [m, scope] = key.split('|'), chk = monthCheck(m, scope || '');
+    title = `Problemi di ${monthName(m)}${scope ? ' · ' + ((c.stores.find(s => s.id === scope) || {}).name || '') : ''}`;
+    items = chk.block.concat(chk.warn).map(i => issueItem(i, i.week, (chk.weeks.find(x => x.w === i.week).p || { shifts: [] }).shifts));
+  }
+  f.oninput = null;
+  f.innerHTML = `<h2 id="dlgT">${esc(title)}</h2>
+    <p class="note" style="margin:0">Tocca un problema per andare al giorno e al turno da sistemare.</p>
+    <ul class="issues probs">${items.join('') || '<li>Nessun problema.</li>'}</ul>
+    <div class="row" style="justify-content:flex-end"><button value="cancel" formnovalidate class="pri">Chiudi</button></div>`;
+  f.onclick = ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    if (b.dataset.go) { ev.preventDefault(); $('#dlg').close(); return goToIssue(b.dataset.go); }
+    if (b.dataset.accept) { ev.preventDefault(); const [w, eid, mins] = b.dataset.accept.split('|'); return openAccept(w, eid, Number(mins)); }
+  };
+  if (!$('#dlg').open) $('#dlg').showModal();
+}
 /** L'amministratore accetta per una sola settimana un monte ore diverso dal target (in più o in meno). */
 function openAccept(week, empId, minutes) {
   if (!isAdmin()) return;
@@ -928,7 +956,7 @@ function openAccept(week, empId, minutes) {
     $('#dlg').close(); render(); say('Monte ore accettato');
     toast(`${nm}: ${E.hours(minutes)} accettate per la settimana del ${dlabel(week)}.`);
   };
-  $('#dlg').showModal(); $('#oR').focus();
+  if (!$('#dlg').open) $('#dlg').showModal(); $('#oR').focus();
 }
 function openAuth(empId) {
   const c = co(), e = c.employees.find(x => x.id === empId), f = $('#dlgF');
@@ -1266,6 +1294,7 @@ $('#main').addEventListener('click', e => {
   if (b.id === 'prev' || b.id === 'next') { st.week = E.addDays(st.week, b.id === 'prev' ? -7 : 7); st.day = null; return render(); }
   if (d.day !== undefined) { st.day = Number(d.day); return render(); }
   if (d.hours) return openHours(d.hours);
+  if (d.probs) return openProblems(d.probs);
   if (d.accept) { const [w, eid, mins] = d.accept.split('|'); return openAccept(w, eid, Number(mins)); }
   if (d.edit) { const sh = plan().shifts.find(s => s.id === d.edit); if (sh && lockedAt(plan(), sh.storeId, sh.date)) return toast(lockMsg()); return openShift(sh, false); }
   if (d.pal) { st.brush = st.brush === d.pal ? null : d.pal; render(); const n = $(`[data-pal="${CSS.escape(d.pal)}"]`); if (n) n.focus(); return; }
