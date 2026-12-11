@@ -373,7 +373,7 @@ function persist() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     const c = co(); setSync('Salvataggio…');
-    D.save(c).then(() => setSync('Salvato')).catch(err => setSync('Non salvato: ' + err.message, true));
+    D.save(c).then(() => { setSync('Salvato'); if (st.accessDirty) { st.accessDirty = false; refreshAccess(); } }).catch(err => setSync('Non salvato: ' + err.message, true));
   }, 500);
 }
 const say = t => { $('#live').textContent = t; };
@@ -624,6 +624,28 @@ function viewPlan() {
 
 function inh(src) { return src === 'settimana' || src === 'eccezione' || src === 'negozio' || src === 'persona' || src === 'ricorrente' ? `<span class="ovr">sovrascritto: ${src}</span>` : `<span class="inh">ereditato: ${src}</span>`; }
 
+const ACCESS = { '': 'Nessun accesso', dipendente: 'Dipendente (vede i turni pubblicati)', pianificatore: 'Pianificatore', amministratore: 'Amministratore' };
+/** Stato dell'accesso di una persona: collegata a un account, in attesa di registrazione, o nessuno. */
+function accessStatus(e) {
+  if (!e.email || !e.accessRole) return 'Senza email e accesso non entra nell\'app.';
+  if (!cloud) return 'Nella versione reale entra quando si registra con questa email.';
+  if (!st.members) return '';
+  const m = st.members.find(x => x.employee_id === e.id);
+  return m ? `<b>Account collegato</b> (${esc(m.email)})` : 'In attesa: si collegherà da sola quando si registra con questa email e la conferma.';
+}
+function accessHtml(e, adm) {
+  if (cloud && !st.members) loadMembers();
+  const dis = adm ? '' : ' disabled';
+  return `<h3 style="margin-top:14px">Accesso all'app</h3>
+      <div class="row"><label>Email <input type="email" data-pmail="${esc(e.id)}" value="${esc(e.email || '')}" placeholder="email@esempio.it" autocomplete="off"${dis}></label>
+      <label>Accesso <select data-pacc="${esc(e.id)}"${dis}>${Object.entries(ACCESS).map(([k, v]) => `<option value="${k}"${(e.accessRole || '') === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label></div>
+      <p class="note" data-accst="${esc(e.id)}">${accessStatus(e)}</p>`;
+}
+async function refreshAccess() {
+  try { st.members = await D.members(st.cid); } catch (err) { return; }
+  const c = co(), el = $('#members'); if (el) el.innerHTML = membersHtml();
+  document.querySelectorAll('[data-accst]').forEach(n => { const e = c.employees.find(x => x.id === n.dataset.accst); if (e) n.innerHTML = accessStatus(e); });
+}
 function viewPeople() {
   const c = co(), inp = input(), sum = E.summary(inp, plan().shifts), adm = isAdmin();
   const durs = c.templates.filter(t => t.enabled && t.type !== 'custom').map(t => t.end - t.start);
@@ -647,6 +669,7 @@ function viewPeople() {
       <h3 style="margin-top:14px">Questa settimana (sovrascrive)</h3><div class="grid7">${days.map(d => `<label>${E.GIORNI[d].slice(0, 3)}<input type="text" data-avw="${e.id}|${d}" value="${esc(rangesTxt(wk[d]))}" placeholder="eredita"></label>`).join('')}</div>
       <h3 style="margin-top:14px">Fasce utilizzabili ${tplIds ? '<span class="ovr">sovrascritto</span>' : '<span class="inh">ereditato: tutte le fasce non personalizzate</span>'}</h3>
       <div class="row">${c.templates.filter(x => x.enabled).map(x => `<label><input type="checkbox" data-tpl="${e.id}|${x.id}"${(tplIds || c.templates.filter(y => y.type !== 'custom').map(y => y.id)).includes(x.id) ? ' checked' : ''}${adm ? '' : ' disabled'}>${esc(x.name)} ${E.fmtRange(x.start, x.end)}</label>`).join('')}</div>
+      ${accessHtml(e, adm)}
       <h3 style="margin-top:14px">Limiti contrattuali facoltativi</h3>
       <div class="row">${[['maxWeeklyMinutes', 'Ore settimanali max', 60], ['maxShifts', 'Turni max', 1], ['maxDays', 'Giorni max', 1], ['maxShiftMinutes', 'Durata turno max (ore)', 60]].map(([k, lab, f]) => { const l = e.limits[k] || { enabled: false, value: k === 'maxWeeklyMinutes' ? 2160 : k === 'maxShiftMinutes' ? 480 : 6 }; return `<label><input type="checkbox" data-lim="${e.id}|${k}"${l.enabled ? ' checked' : ''}${adm ? '' : ' disabled'}>${lab}</label><input type="number" min="0" style="width:6em" aria-label="${lab}" data-limv="${e.id}|${k}|${f}" value="${l.value / f}"${adm ? '' : ' disabled'}><span class="note">${l.enabled ? 'attivo, rigido' : 'disattivato'}</span>`; }).join('')}</div>
       <p class="note">I limiti non sono consulenza legale: verificare con il consulente del lavoro.</p></div>`;
@@ -678,17 +701,18 @@ function viewSettings() {
   <div class="panel"><h2>Target settimanali ammessi</h2><div class="row"><input type="text" id="targets" aria-label="Target in ore, separati da virgola" value="${c.settings.allowedTargets.map(v => v / 60).join(', ')}" ${adm ? '' : 'disabled'}><button id="tsave" ${adm ? '' : 'disabled'}>Salva target</button></div><p class="note">Un target è raggiungibile solo se componibile con le durate delle fasce abilitate.</p></div>
   <div class="panel"><h2>Orario di apertura predefinito</h2><div class="grid7">${days.map(d => `<label>${E.GIORNI[d].slice(0, 3)}<input type="text" data-dopen="${d}" value="${esc(rangesTxt(c.settings.opening[d]))}" ${adm ? '' : 'disabled'}></label>`).join('')}</div>
   <div class="row" style="margin-top:12px"><label>Persone per fascia <input type="number" min="1" id="spp" value="${c.settings.staffPerSlot}" style="width:5em" ${adm ? '' : 'disabled'}></label></div></div>
-  ${cloud ? `<div class="panel"><h2>Utenti</h2><div id="members">${membersHtml()}</div>${adm ? `<div class="row" style="margin-top:12px"><input type="email" id="me" aria-label="Email" placeholder="email@esempio.it" style="width:auto;flex:1 1 220px"><select id="mr" aria-label="Ruolo"><option value="dipendente">Dipendente</option><option value="pianificatore">Pianificatore</option><option value="amministratore">Amministratore</option></select><select id="mp" aria-label="Persona collegata"><option value="">Collega a…</option>${c.employees.filter(e => e.active !== false).map(e => `<option value="${esc(e.id)}">${esc(e.firstName + ' ' + e.lastName)}</option>`).join('')}</select><button id="madd">Aggiungi utente</button></div><p class="note">La persona deve prima creare il suo account su questa app con la stessa email. Un dipendente va collegato alla sua scheda in Persone: vedrà solo i turni pubblicati, i suoi evidenziati. Per provare cosa vede, usa «Vedi come…» in Persone.</p>` : ''}</div>` : ''}</div></section>`;
+  ${cloud ? `<div class="panel"><h2>Utenti</h2><div id="members">${membersHtml()}</div><p class="note">Per dare accesso a qualcuno apri la sua scheda in <b>Persone</b> e scrivi la sua email in «Accesso all'app». Quando si registra con quella email entra da solo, con il ruolo scelto. Chi si registra con un'email che non è in nessuna scheda non vede nulla.</p></div>` : ''}</div></section>`;
 }
 
 function membersHtml() {
   if (!st.members) { loadMembers(); return '<p class="note">Caricamento…</p>'; }
   const adm = isAdmin(), c = co(), rl = { amministratore: 'Amministratore', pianificatore: 'Pianificatore', dipendente: 'Dipendente' };
-  return `<div class="tblwrap"><table class="members"><thead><tr><th>Email</th><th>Ruolo</th><th></th></tr></thead><tbody>${st.members.map(m => `<tr${m.active ? '' : ' class="inactive"'}><td>${esc(m.email)}</td><td>${rl[m.role] || m.role}${m.employee_id ? ' · ' + esc(empLabel(c, m.employee_id)) : ''}${m.active ? '' : ' (disattivato)'}</td><td>${adm && m.email !== data.user.name ? `${m.role === 'dipendente' ? '' : `<button data-mrole="${esc(m.user_id)}|${m.role === 'amministratore' ? 'pianificatore' : 'amministratore'}">Rendi ${m.role === 'amministratore' ? 'pianificatore' : 'amministratore'}</button> `}<button data-mact="${esc(m.user_id)}|${m.active ? '0' : '1'}">${m.active ? 'Disattiva' : 'Riattiva'}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+  return `<div class="tblwrap"><table class="members"><thead><tr><th>Email</th><th>Ruolo</th><th></th></tr></thead><tbody>${st.members.map(m => `<tr${m.active ? '' : ' class="inactive"'}><td>${esc(m.email)}</td><td>${rl[m.role] || m.role}${m.employee_id ? ' · ' + esc(empLabel(c, m.employee_id)) : ''}${m.active ? '' : ' (disattivato)'}</td><td>${m.employee_id ? '<span class="note">dalla scheda in Persone</span>' : adm && m.email !== data.user.name ? `${m.role === 'dipendente' ? '' : `<button data-mrole="${esc(m.user_id)}|${m.role === 'amministratore' ? 'pianificatore' : 'amministratore'}">Rendi ${m.role === 'amministratore' ? 'pianificatore' : 'amministratore'}</button> `}<button data-mact="${esc(m.user_id)}|${m.active ? '0' : '1'}">${m.active ? 'Disattiva' : 'Riattiva'}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
 }
 async function loadMembers() {
   try { st.members = await D.members(st.cid); } catch (err) { st.members = []; setSync(err.message, true); }
   const el = $('#members'); if (el) el.innerHTML = membersHtml();
+  const c = co(); document.querySelectorAll('[data-accst]').forEach(n => { const e = c.employees.find(x => x.id === n.dataset.accst); if (e) n.innerHTML = accessStatus(e); });
 }
 
 function viewHistory() {
@@ -953,6 +977,13 @@ function showAuth(mode, msg) {
   </form></section>`;
   $('#ae')?.focus();
 }
+function showNoAccess(email) {
+  showApp(false); $('#who').hidden = false;
+  $('#main').innerHTML = `<section class="authpage"><div class="auth">${LOGO.replace('<svg', '<svg class="mark"')}<h1>Accesso non ancora attivo</h1>
+    <p>L'indirizzo <b>${esc(email)}</b> non è nella scheda di nessuna persona.</p>
+    <p class="note">Chiedi all'amministratore del negozio di scriverlo nella tua scheda, in Persone → «Accesso all'app». Poi tocca «Riprova».</p>
+    <button class="pri" id="retry">Riprova</button></div></section>`;
+}
 function showOnboarding(canCancel) {
   showApp(false); $('#who').hidden = false;
   $('#main').innerHTML = `<section class="authpage"><form class="auth" id="newCo" novalidate>${LOGO.replace('<svg', '<svg class="mark"')}<h1>Crea la tua azienda</h1>
@@ -976,9 +1007,10 @@ async function boot(prefer) {
     const u = await D.user();
     if (!u) return showAuth('login');
     data.user.name = u.email; $('#email').textContent = u.email;
+    try { await D.claimAccess(); } catch (e) { /* server non ancora aggiornato: si prosegue */ }
     data.list = await D.memberships();
     data.user.memberships = Object.fromEntries(data.list.map(m => [m.companyId, m.role]));
-    if (!data.list.length) return showOnboarding(false);
+    if (!data.list.length) return (await D.canCreateCompany().catch(() => true)) ? showOnboarding(false) : showNoAccess(u.email);
     let id = prefer;
     if (!id) try { id = localStorage.getItem('tc-company'); } catch (e) { /* non disponibile */ }
     if (!data.list.some(m => m.companyId === id)) id = data.list[0].companyId;
@@ -1061,8 +1093,6 @@ $('#main').addEventListener('click', e => {
     audit(`Persona aggiunta: ${first} ${$('#pl').value.trim()}`);
   });
   if (d.pact) return guard(() => { const em = c.employees.find(x => x.id === d.pact); em.active = em.active === false; audit(`${em.firstName} ${em.lastName}: ${em.active ? 'riattivata' : 'disattivata'}`); });
-  if (b.id === 'madd') { const email = $('#me').value.trim(); if ($('#mr').value === 'dipendente' && !$('#mp').value) return setSync('Scegli la persona da collegare al dipendente', true);
-    return D.addMember(c.id, email, $('#mr').value, $('#mr').value === 'dipendente' ? $('#mp').value : null).then(() => { st.members = null; render(); say('Utente aggiunto'); }).catch(err => setSync(err.message, true)); }
   if (d.mrole || d.mact) {
     const [uid, v] = (d.mrole || d.mact).split('|');
     return D.setMember(c.id, uid, d.mrole ? { role: v } : { active: v === '1' }).then(r => { if (!r.length) throw new Error('Modifica non consentita'); st.members = null; render(); }).catch(err => setSync(err.message, true));
@@ -1213,6 +1243,20 @@ $('#main').addEventListener('change', e => {
   if (d.avw) return guard(() => { const em = empOf(d.avw), day = d.avw.split('|')[1], r = parseRanges(t.value), w = em.weeks[st.week] = em.weeks[st.week] || {}; w.avail = w.avail || {}; if (r === null) delete w.avail[day]; else w.avail[day] = r; });
   if (d.ovl) return guard(() => { const s = c.stores.find(x => x.id === d.ovl.split('|')[0]); s.overlapDays[d.ovl.split('|')[1]] = t.checked; audit(`${s.name}: compresenza ${E.GIORNI[d.ovl.split('|')[1]]} ${t.checked ? 'attivata' : 'tolta'}`); });
   if (!isAdmin()) return;
+  if (d.pmail || d.pacc) return guard(() => {
+    const em = c.employees.find(x => x.id === (d.pmail || d.pacc));
+    if (d.pmail) {
+      const v = t.value.trim().toLowerCase();
+      if (v && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) throw new Error('Email non valida.');
+      if (v && c.employees.some(x => x.id !== em.id && (x.email || '').toLowerCase() === v)) throw new Error('Questa email è già nella scheda di un\'altra persona.');
+      if (cloud && em.email && em.email === data.user.name && v !== em.email) throw new Error('Non puoi cambiare l\'email della tua scheda: chiedi a un altro amministratore.');
+      em.email = v; audit(`${em.firstName} ${em.lastName}: email di accesso ${v || 'tolta'}`);
+    } else {
+      if (cloud && em.email && em.email === data.user.name && t.value !== 'amministratore') throw new Error('Non puoi toglierti il ruolo di amministratore: chiedi a un altro amministratore.');
+      em.accessRole = t.value; audit(`${em.firstName} ${em.lastName}: accesso ${ACCESS[t.value].toLowerCase()}`);
+    }
+    st.accessDirty = true;
+  });
   if (d.tpl) return guard(() => { const [id, tid] = d.tpl.split('|'), em = c.employees.find(x => x.id === id); const cur = em.profile.templateIds || c.templates.filter(y => y.type !== 'custom').map(y => y.id); em.profile.templateIds = t.checked ? [...new Set(cur.concat(tid))] : cur.filter(x => x !== tid); });
   if (d.lim) return guard(() => { const em = empOf(d.lim); const k = d.lim.split('|')[1]; em.limits[k] = Object.assign({ value: k === 'maxWeeklyMinutes' ? 2160 : k === 'maxShiftMinutes' ? 480 : 6 }, em.limits[k], { enabled: t.checked }); audit(`${em.firstName} ${em.lastName}: limite ${d.lim.split('|')[1]} ${t.checked ? 'attivato' : 'disattivato'}`); });
   if (d.limv) return guard(() => { const [, k, f] = d.limv.split('|'), em = empOf(d.limv); em.limits[k] = Object.assign({ enabled: false }, em.limits[k], { value: Math.round(Number(t.value) * Number(f)) }); });

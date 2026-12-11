@@ -30,7 +30,7 @@
   function toCompany(rows) {
     const c = rows.company;
     const emps = rows.employees.map(r => ({ id: r.id, code: r.code, firstName: r.first_name, lastName: r.last_name, baseStoreId: r.base_store_id,
-      role: r.role, active: r.active, profile: r.profile || {}, availability: r.availability || {}, weeks: r.weeks || {}, limits: r.limits || {} }));
+      role: r.role, active: r.active, email: r.email || '', accessRole: r.access_role || '', profile: r.profile || {}, availability: r.availability || {}, weeks: r.weeks || {}, limits: r.limits || {} }));
     const name = id => { const e = emps.find(x => x.id === id); return e ? e.firstName + ' ' + e.lastName : ''; };
     const byWeek = {};
     rows.schedules.forEach(s => { (byWeek[s.week_start] = byWeek[s.week_start] || []).push(s); });
@@ -95,7 +95,7 @@
   const storeRow = (cid, s) => ({ id: s.id, company_id: cid, code: s.code, name: s.name, address: s.address || '', active: s.active !== false,
     opening: s.opening || {}, exceptions: s.exceptions || {}, overlap_days: s.overlapDays || {}, template_ids: s.templateIds || null, staff_per_slot: s.staffPerSlot || null });
   const employeeRow = (cid, e) => ({ id: e.id, company_id: cid, code: e.code, first_name: e.firstName, last_name: e.lastName || '',
-    base_store_id: e.baseStoreId || null, role: e.role || '', active: e.active !== false, profile: e.profile || {}, availability: e.availability || {},
+    base_store_id: e.baseStoreId || null, role: e.role || '', active: e.active !== false, email: (e.email || '').trim().toLowerCase() || null, access_role: e.accessRole || null, profile: e.profile || {}, availability: e.availability || {},
     weeks: e.weeks || {}, limits: e.limits || {} });
   const templateRow = (cid, t) => ({ id: t.id, company_id: cid, store_id: t.storeId || null, name: t.name, start_min: t.start, end_min: t.end,
     type: t.type, enabled: t.enabled, enabled_by: t.enabledBy || null });

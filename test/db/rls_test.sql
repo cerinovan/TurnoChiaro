@@ -29,6 +29,9 @@ insert into auth.users values
   ('00000000-0000-0000-0000-00000000000b', 'bob@example.com'),
   ('00000000-0000-0000-0000-00000000000c', 'carol@example.com');
 
+-- Le prime aziende si creano con la registrazione aperta; poi si chiude.
+update platform_settings set open_signup = true;
+
 create temp table ids (k text primary key, v uuid);
 grant all on ids to authenticated, service_role, anon;
 
@@ -42,6 +45,7 @@ insert into ids select 'B', create_company('Levante', '{"opening":{}}', '[{"name
 insert into stores (company_id, code, name) select v, 'POR', 'Porto' from ids where k = 'B' returning id \gset storeb_
 insert into employees (company_id, code, first_name) select v, 'E1', 'Chiara' from ids where k = 'B' returning id \gset empb_
 reset role;
+update platform_settings set open_signup = false;
 
 -- Alice popola A.
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
@@ -69,23 +73,31 @@ select pg_temp.ok((select count(*) from company_members((select v from ids where
 update stores set name = 'Rubato' where code = 'CEN';
 select pg_temp.fails(format('insert into employees (company_id, code, first_name) values (%L, %L, %L)', (select v from ids where k = 'A'), 'X', 'Intruso'), 'inserire una persona in A');
 select pg_temp.fails(format('select save_draft(%L, gen_random_uuid(), %L, 9, null, %L)', (select v from ids where k = 'A'), '2026-12-21', '[]'), 'creare un piano in A');
-select pg_temp.fails(format('select add_member(%L, %L, %L)', (select v from ids where k = 'A'), 'carol@example.com', 'amministratore'), 'aggiungersi ad A');
+select pg_temp.fails(format('insert into memberships (company_id, user_id, role) values (%L, auth.uid(), %L)', (select v from ids where k = 'A'), 'amministratore'), 'aggiungersi ad A');
+update employees set email = 'carol@example.com', access_role = 'amministratore' where code = 'E1' and company_id = (select v from ids where k = 'A');
+select pg_temp.ok(claim_access() = 0 and (select count(*) from my_memberships()) = 1, 'Carol non si dà accesso ad A scrivendo la sua email su una persona di A');
 reset role;
 select pg_temp.ok((select name from stores where code = 'CEN') = 'Centro', 'l''aggiornamento di Carol non ha toccato A');
 
--- Alice aggiunge Bob come pianificatore.
+-- Alice dà accesso a Bob scrivendo la sua email nella sua scheda: l'account già registrato si collega da solo.
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
-select add_member((select v from ids where k = 'A'), 'Bob@Example.com', 'pianificatore');
+insert into employees (company_id, code, first_name, email, access_role) select v, 'E2', 'Bob', ' Bob@Example.com ', 'pianificatore' from ids where k = 'A';
+select pg_temp.ok((select email from employees where code = 'E2') = 'bob@example.com', 'email salvata in minuscolo e senza spazi');
 select pg_temp.ok((select count(*) from company_members((select v from ids where k = 'A'))) = 2, 'Bob compare tra i membri');
-select pg_temp.fails(format('select add_member(%L, %L, %L)', (select v from ids where k = 'A'), 'nessuno@example.com', 'pianificatore'), 'aggiungere un utente non registrato');
+insert into employees (company_id, code, first_name, email, access_role) select v, 'E3', 'Nadia', 'nadia@example.com', 'dipendente' from ids where k = 'A';
+select pg_temp.ok((select count(*) from company_members((select v from ids where k = 'A'))) = 2, 'una persona non ancora registrata non crea nessun accesso');
+select pg_temp.fails(format('insert into employees (company_id, code, first_name, email) values (%L, %L, %L, %L)', (select v from ids where k = 'A'), 'E4', 'Doppia', 'NADIA@example.com'), 'due persone con la stessa email');
+select pg_temp.fails(format('insert into employees (company_id, code, first_name, email) values (%L, %L, %L, %L)', (select v from ids where k = 'A'), 'E4', 'Errata', 'non-una-email'), 'email non valida');
 reset role;
 
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
 update stores set overlap_days = '{"1": true}';
 select pg_temp.ok((select overlap_days from stores) = '{"1": true}', 'il pianificatore gestisce le compresenze');
 select pg_temp.fails('update stores set name = ''Nuovo nome''', 'il pianificatore rinomina un negozio');
-update employees set weeks = '{"2026-12-14": {"target": 1440}}';
-select pg_temp.ok((select weeks from employees) ? '2026-12-14', 'il pianificatore cambia il target della settimana');
+update employees set weeks = '{"2026-12-14": {"target": 1440}}' where code = 'E1';
+select pg_temp.ok((select weeks from employees where code = 'E1') ? '2026-12-14', 'il pianificatore cambia il target della settimana');
+select pg_temp.fails('update employees set access_role = ''amministratore'' where code = ''E2''', 'il pianificatore si promuove amministratore');
+select pg_temp.fails('update employees set email = ''altro@example.com'' where code = ''E1''', 'il pianificatore cambia l''email di una persona');
 select pg_temp.fails('update employees set limits = ''{"maxShifts": {"enabled": true, "value": 1}}''', 'il pianificatore cambia i limiti');
 select pg_temp.fails(format('insert into shift_templates (company_id, name, start_min, end_min, type) values (%L, %L, 0, 60, %L)', (select v from ids where k = 'A'), 'Notte', 'custom'), 'il pianificatore crea una fascia');
 select pg_temp.fails(format('insert into authorizations (company_id, employee_id, week_start, exception_type, target_minutes, reason) values (%L, %L, %L, %L, 2340, %L)',
@@ -125,10 +137,9 @@ select pg_temp.ok((select count(*) from audit where action like '%pubblicata v2'
 -- Dipendente: Dave è collegato a Giulia. Legge solo i turni pubblicati tramite published_roster.
 insert into auth.users values ('00000000-0000-0000-0000-00000000000d', 'dave@example.com');
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
-select pg_temp.fails(format('select add_member(%L, %L, %L)', (select v from ids where k = 'A'), 'dave@example.com', 'dipendente'), 'dipendente senza persona collegata');
-select pg_temp.fails(format('select add_member(%L, %L, %L, %L)', (select v from ids where k = 'A'), 'dave@example.com', 'dipendente', :'empb_id'), 'dipendente collegato a una persona di un''altra azienda');
-select add_member((select v from ids where k = 'A'), 'dave@example.com', 'dipendente', :'emp_id');
-select pg_temp.fails(format('select add_member(%L, %L, %L, %L)', (select v from ids where k = 'A'), 'bob@example.com', 'dipendente', :'emp_id'), 'due account per la stessa persona');
+update employees set email = 'dave@example.com', access_role = 'dipendente' where id = :'emp_id';
+update employees set email = 'dave@example.com', access_role = 'dipendente' where id = :'empb_id';
+select pg_temp.ok((select email from employees where id = :'empb_id') is null, 'Alice non tocca una persona di un''altra azienda');
 select pg_temp.ok((select employee_id from company_members((select v from ids where k = 'A')) where email = 'dave@example.com') = :'emp_id', 'l''amministratore vede a chi è collegato il dipendente');
 reset role;
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
@@ -142,7 +153,8 @@ select pg_temp.ok(jsonb_array_length(:'r'::jsonb -> 'schedules') = 1 and (:'r'::
 select pg_temp.ok(not (:'r'::jsonb #> '{employees,0}') ? 'weeks' and not (:'r'::jsonb #> '{employees,0}') ? 'limits' and not (:'r'::jsonb #> '{employees,0}') ? 'availability', 'nessuna ora obiettivo, disponibilità o limite degli altri');
 select pg_temp.fails(format('select published_roster(%L)', (select v from ids where k = 'B')), 'il dipendente legge un''altra azienda');
 select pg_temp.fails(format('select save_draft(%L, gen_random_uuid(), %L, 9, null, %L)', (select v from ids where k = 'A'), '2026-12-28', '[]'), 'il dipendente crea una bozza');
-select pg_temp.fails(format('select add_member(%L, %L, %L)', (select v from ids where k = 'A'), 'carol@example.com', 'amministratore'), 'il dipendente aggiunge utenti');
+update employees set access_role = 'amministratore' where id = :'emp_id';
+select pg_temp.ok((select role from my_memberships()) = 'dipendente', 'il dipendente non si cambia il ruolo');
 select pg_temp.ok((select count(*) from company_members((select v from ids where k = 'A'))) = 0, 'il dipendente non vede gli utenti');
 update stores set name = 'X';
 update employees set first_name = 'X';
@@ -224,5 +236,41 @@ set role anon;
 select pg_temp.fails('select * from companies', 'accesso anonimo');
 select pg_temp.fails(format('select published_roster(%L)', (select v from ids where k = 'A')), 'accesso anonimo ai turni pubblicati');
 reset role;
+
+
+
+-- Account che non corrispondono a nessuna persona, account non confermati, cambi di email.
+insert into auth.users values ('00000000-0000-0000-0000-00000000000e', 'erin@example.com');
+insert into auth.users (id, email, email_confirmed_at) values ('00000000-0000-0000-0000-00000000000f', 'nadia@example.com', null);
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000e');
+select pg_temp.ok(claim_access() = 0 and (select count(*) from my_memberships()) = 0, 'un account senza persona non entra in nessuna azienda');
+select pg_temp.ok(not can_create_company(), 'con la registrazione chiusa non può creare un''azienda');
+select pg_temp.fails('select create_company(''Abusiva'', ''{}'', ''[]'')', 'creare un''azienda con la registrazione chiusa');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000f');
+select pg_temp.ok(claim_access() = 0 and (select count(*) from my_memberships()) = 0, 'un''email non confermata non si collega');
+reset role;
+update auth.users set email_confirmed_at = now() where id = '00000000-0000-0000-0000-00000000000f';
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000f');
+select pg_temp.ok(claim_access() = 1, 'claim_access collega una persona');
+select pg_temp.ok((select role from my_memberships()) = 'dipendente', 'confermata l''email, Nadia entra come dipendente collegata alla sua scheda');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select pg_temp.ok(can_create_company(), 'un amministratore può creare un''altra azienda');
+update employees set email = 'nadia.nuova@example.com' where code = 'E3';
+select pg_temp.ok((select count(*) from company_members((select v from ids where k = 'A')) where email = 'nadia@example.com') = 0, 'cambiata l''email, il vecchio account perde l''accesso');
+update employees set access_role = null where code = 'E2';
+select pg_temp.ok((select count(*) from company_members((select v from ids where k = 'A')) where email = 'bob@example.com') = 0, 'tolto l''accesso, Bob non è più membro');
+update employees set access_role = 'pianificatore' where code = 'E2';
+select pg_temp.ok((select role from company_members((select v from ids where k = 'A')) where email = 'bob@example.com') = 'pianificatore', 'ridato l''accesso, Bob rientra subito');
+insert into employees (company_id, code, first_name, email, access_role) select v, 'E9', 'Alice', 'alice@example.com', 'amministratore' from ids where k = 'A';
+select pg_temp.ok((select employee_id from memberships where user_id = auth.uid() and company_id = (select v from ids where k = 'A')) is not null, 'Alice collegata alla sua scheda');
+select pg_temp.fails('update employees set access_role = ''dipendente'' where code = ''E9''', 'togliersi il ruolo di amministratore');
+select pg_temp.fails('update employees set email = null where code = ''E9''', 'togliersi l''accesso da soli');
+reset role;
+select pg_temp.ok((hook_before_user_created('{"user":{"email":"Erin@example.com"}}') ? 'error'), 'la registrazione di un''email sconosciuta viene respinta');
+select pg_temp.ok(not (hook_before_user_created('{"user":{"email":"Bob@Example.com"}}') ? 'error'), 'la registrazione di un''email prevista passa');
+update platform_settings set open_signup = true;
+select pg_temp.ok(not (hook_before_user_created('{"user":{"email":"erin@example.com"}}') ? 'error'), 'con la registrazione aperta passa chiunque');
 
 \echo 'Tutti i test del database sono passati.'

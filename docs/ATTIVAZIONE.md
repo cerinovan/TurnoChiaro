@@ -54,9 +54,20 @@ Così i link nelle email di conferma e di recupero password riportano all'app.
 
 Su Android: Chrome → menu → **Installa app**. Dal computer funziona in qualsiasi browser.
 
-## Invitare altre persone
-La persona crea il suo account dall'app; poi un amministratore la aggiunge in **Impostazioni azienda → Utenti**
-indicando la sua email e il ruolo (pianificatore o amministratore).
+## Chi può entrare nell'app
+L'accesso si dà dalla scheda della persona: in **Persone → Accesso all'app** l'amministratore scrive l'email e il ruolo
+(dipendente, pianificatore o amministratore). Chi si registra con quella email, dopo averla confermata, viene collegato
+da solo a quella persona. Un account con un'email che non è in nessuna scheda non vede nulla e non può creare aziende.
+
+**Nuove aziende.** Un'azienda nuova la può creare solo chi è già amministratore di un'azienda. Per aprire la registrazione
+a chiunque (per esempio per far provare l'app a un altro negozio): Supabase → **Table Editor → platform_settings** →
+metti `open_signup` a `true`. Rimettilo a `false` per richiuderla.
+
+**Facoltativo: bloccare la registrazione stessa.** Senza questo passo chiunque può creare un account, anche se poi non vede
+nulla. Per rifiutare già la registrazione delle email che non sono in nessuna scheda: Supabase → **Authentication → Hooks**
+(se c'è, altrimenti **Auth Hooks**) → **Before User Created** → tipo **Postgres** → schema `public`, funzione
+`hook_before_user_created` → **Create/Save**. Chi prova a registrarsi con un'altra email vede il messaggio «Questo indirizzo
+non è tra le persone di nessuna azienda». Se la tua scheda di Supabase non offre questo hook, l'app funziona lo stesso.
 
 ## Costi e limiti del piano gratuito
 - Supabase gratuito: il progetto **va in pausa dopo una settimana senza utilizzo**; si riattiva dal pannello Supabase

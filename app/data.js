@@ -32,7 +32,9 @@
   const loadRoster = cid => client.rpc('published_roster', { p_company: cid }).then(must).then(A.toRoster);
   const createCompany = (name, settings, templates) => client.rpc('create_company', { p_name: name, p_settings: settings, p_templates: templates }).then(must);
   const members = cid => client.rpc('company_members', { p_company: cid }).then(must);
-  const addMember = (cid, email, role, employeeId) => client.rpc('add_member', { p_company: cid, p_email: email, p_role: role, p_employee: employeeId || null }).then(must);
+  /** Collega l'account alle persone che hanno la sua email (confermata). Restituisce quante. */
+  const claimAccess = () => client.rpc('claim_access').then(must);
+  const canCreateCompany = () => client.rpc('can_create_company').then(must);
   const setMember = (cid, uid, patch) => client.from('memberships').update(patch).eq('company_id', cid).eq('user_id', uid).select().then(must);
 
   function snapshot(c) {
@@ -121,5 +123,5 @@
   }
 
   root.TurnoData = { init, user, signIn, signUp, signOut, resetPassword, updatePassword, onAuth, memberships, createCompany,
-    members, addMember, setMember, loadCompany, loadRoster, save, publish };
+    members, claimAccess, canCreateCompany, setMember, loadCompany, loadRoster, save, publish };
 })(typeof self !== 'undefined' ? self : this);
