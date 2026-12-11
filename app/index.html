@@ -214,6 +214,14 @@ th{font-size:13px;font-weight:600;color:var(--mute)}
 .chip.extra{background:var(--amberbg);box-shadow:inset 0 0 0 2px #f0c43a}
 .chip.extra small{color:var(--amber)}
 .chip.bad{box-shadow:inset 0 0 0 2px var(--red)}
+.palette{position:sticky;top:var(--barh,64px);z-index:4;padding:10px 12px;margin-bottom:10px;box-shadow:0 6px 18px rgb(20 20 60/.06)}
+.palette.on{outline:2px solid var(--brand);outline-offset:-2px}
+.palrow{display:flex;flex-wrap:wrap;gap:8px}
+.chip.pal{width:auto;margin:0;padding-right:12px}.chip.pal small{display:block;font-size:11px;font-weight:600;opacity:.75}
+.chip.pal.away{opacity:.7}.chip.pal[aria-pressed="true"]{box-shadow:0 0 0 3px var(--brand);opacity:1}
+.palhint{margin:8px 2px 0;font-size:13px}
+@media (max-width:700px){.palette:not(.on) .palhint{display:none}.palette{padding:8px}.palrow{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}.palrow::-webkit-scrollbar{display:none}.chip.pal{flex:0 0 auto}}
+body.brushmode .boardwrap [data-new],body.brushmode .agenda [data-new]{outline:2px dashed var(--brand);outline-offset:-2px}
 .chip.dnd{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;cursor:grab}
 .chip.dragging{opacity:.3}
 .chip.dragghost{position:fixed;left:0;top:0;z-index:60;pointer-events:none;margin:0;box-shadow:0 14px 34px rgb(20 20 60/.28);cursor:grabbing}
@@ -264,6 +272,7 @@ button.danger{background:var(--red)!important;border-color:var(--red)!important;
 .track{height:10px;background:var(--soft);border-radius:6px;overflow:hidden;position:relative}
 .track i{position:absolute;inset:0 auto 0 0;background:var(--pd,var(--brand));border-radius:6px}
 .track i.over{inset:0 auto 0 auto;border-radius:0 6px 6px 0;background:repeating-linear-gradient(135deg,#e07a00 0 5px,#ffd08a 5px 10px)}
+.meter small.cover{font-size:11px;font-weight:700;color:#5b4bd6;background:#eef0ff;border-radius:999px;padding:1px 7px;margin-left:4px;text-decoration:none;display:inline-block}
 .meter .oneoff{grid-column:2/-1;justify-self:start;margin-top:-4px}
 .oneoff{display:inline-block;padding:1px 8px;border-radius:999px;background:#ffe8cc;color:#9a4a00;font-weight:700;font-size:12px;white-space:nowrap}
 .issues .accept{margin:0 12px 12px 14px;padding:6px 12px;min-height:0;border-radius:999px;border:1.5px solid #e07a00;background:#fff7ec;color:#9a4a00;font-weight:700;font-size:14px;cursor:pointer}
@@ -588,10 +597,14 @@ function viewPlan() {
   const status = p.status === 'pubblicato' ? ['pub', 'Pubblicato · v' + p.version + pubWhat]
     : block.length ? ['bad', 'Bozza v' + p.version + ' · ' + block.length + (block.length === 1 ? ' problema' : ' problemi') + ' in settimana']
     : ['ok', 'Bozza v' + p.version + ' · nessun problema'];
-  const reqTot = inp.stores.reduce((n, s) => n + Object.values(s.days).reduce((m, d) => m + d.reqs.reduce((k, r) => k + r.staff, 0), 0), 0);
+  // Con un negozio scelto, i numeri in alto e le ore riguardano solo quel negozio: le sue persone (negozio base)
+  // più chi ci è stato messo in copertura questa settimana.
+  const inScope = s => !scope || s.id === scope;
+  const team = scope ? sum.filter(x => { const e = inp.employees.find(y => y.id === x.empId); return (e && e.baseStoreId === scope) || p.shifts.some(z => z.empId === x.empId && z.storeId === scope); }) : sum;
+  const reqTot = inp.stores.filter(inScope).reduce((n, s) => n + Object.values(s.days).reduce((m, d) => m + d.reqs.reduce((k, r) => k + r.staff, 0), 0), 0);
   const covered = reqTot - issues.filter(i => i.code === 'copertura-mancante' || i.code === 'compresenza-scoperta').length;
-  const extras = p.shifts.filter(s => s.kind === 'extra').length;
-  const onTarget = sum.filter(s => s.diff === 0).length;
+  const extras = p.shifts.filter(s => s.kind === 'extra' && (!scope || s.storeId === scope)).length;
+  const onTarget = team.filter(s => s.diff === 0).length;
   const dates = inp.dates, tpl = inp.templates, td = today();
   if (st.day == null || st.day < 0 || st.day > 6) st.day = Math.max(0, dates.indexOf(td));
   const stores = inp.stores.filter(s => !st.store || s.id === st.store);
@@ -632,22 +645,37 @@ function viewPlan() {
   // Turni in negozi non attivi: contano nelle ore ma non hanno una riga nel tabellone.
   const ghost = p.shifts.filter(x => !inp.stores.some(s => s.id === x.storeId));
   const ghostHtml = ghost.length ? `<section class="card warnbox" aria-labelledby="tg"><h2 id="tg">Turni in negozi non attivi</h2><p class="note">Contano nelle ore della settimana ma il negozio non è attivo: spostali o rimuovili.</p>${ghost.map(x => `<div class="slotrow"><div class="slotname">${esc((c.stores.find(s => s.id === x.storeId) || {}).name || 'Negozio eliminato')}<small>${longDate(x.date)}</small></div><div class="cell">${chip(x)}</div></div>`).join('')}</section>` : '';
-  const meters = sum.map(s => {
+  const coverIds = new Set(scope ? team.filter(x => { const e = inp.employees.find(y => y.id === x.empId); return !e || e.baseStoreId !== scope; }).map(x => x.empId) : []);
+  const meters = team.map(s => {
     const [, dk] = pcol(s.empId), max = Math.max(s.target, s.assigned, s.base || 0, 1), w = Math.min(100, s.assigned / max * 100);
     const od = s.oneOff ? s.target - s.base : 0;
     const over = od > 0 ? `<i class="over" style="left:${s.base / max * 100}%;width:${Math.min(s.assigned, s.target) / max * 100 - s.base / max * 100}%"></i>` : '';
     const badge = s.oneOff ? `<span class="oneoff">${od > 0 ? '+' : '−'}${Math.abs(od) / 60} h una tantum · ${s.target / 60} invece di ${s.base / 60}</span>` : '';
     const txt = s.diff === 0 ? 'a target' : s.diff < 0 ? E.hours(-s.diff) + ' mancanti' : E.hours(s.diff) + ' in più';
     const elsewhere = st.store ? p.shifts.filter(x => x.empId === s.empId && x.storeId !== st.store).reduce((n, x) => n + x.end - x.start, 0) : 0;
-    return `<div class="meter" data-emp="${esc(s.empId)}">${avatar(s.empId, s.name)}<button class="name linkish" data-hours="${esc(s.empId)}" aria-label="${esc(s.name)}: vedi i turni contati">${esc(s.name)}</button><div class="track" role="img" aria-label="${E.hours(s.assigned)} su ${E.hours(s.target)}"><i style="width:${od > 0 ? Math.min(w, s.base / max * 100) : w}%;--pd:${dk}"></i>${over}</div><span class="v num${s.diff ? ' ko' : ''}"><b>${s.assigned / 60}/${s.target / 60} h</b> · ${txt}${s.extra ? ` · ${s.extra} extra` : ''}${elsewhere ? ` · ${E.hours(elsewhere)} in altri negozi` : ''}</span>${badge}</div>`;
+    return `<div class="meter" data-emp="${esc(s.empId)}">${avatar(s.empId, s.name)}<button class="name linkish" data-hours="${esc(s.empId)}" aria-label="${esc(s.name)}${coverIds.has(s.empId) ? ', in copertura' : ''}: vedi i turni contati">${esc(s.name)}${coverIds.has(s.empId) ? ' <small class="cover">in copertura</small>' : ''}</button><div class="track" role="img" aria-label="${E.hours(s.assigned)} su ${E.hours(s.target)}"><i style="width:${od > 0 ? Math.min(w, s.base / max * 100) : w}%;--pd:${dk}"></i>${over}</div><span class="v num${s.diff ? ' ko' : ''}"><b>${s.assigned / 60}/${s.target / 60} h</b> · ${txt}${s.extra ? ` · ${s.extra} extra` : ''}${elsewhere ? ` · ${E.hours(elsewhere)} in altri negozi` : ''}</span>${badge}</div>`;
   }).join('');
   const list = issues.map(i => issueItem(i, st.week, p.shifts)).join('') || '<li>Nessuna segnalazione.</li>';
+  // Legenda trascinabile: le persone (prima quelle del negozio scelto) da trascinare sulle caselle, oppure da toccare
+  // per «assegnare a ripetizione» toccando le caselle.
+  const canPal = c.status === 'attiva' && !allLocked && !staffMode();
+  if (st.brush && !inp.employees.some(e => e.id === st.brush)) st.brush = null;
+  const palPeople = inp.employees.slice().sort((a, b) => ((st.store && a.baseStoreId !== st.store) - (st.store && b.baseStoreId !== st.store)) || a.name.localeCompare(b.name));
+  const palChip = e => {
+    const [bg, dk] = pcol(e.id), sm = sum.find(x => x.empId === e.id) || { assigned: 0, target: 0 }, away = st.store && e.baseStoreId !== st.store;
+    return `<button type="button" class="chip pal${dndOn() ? ' dnd' : ''}${away ? ' away' : ''}" data-pal="${esc(e.id)}" aria-pressed="${st.brush === e.id}" style="--pc:${bg};--pd:${dk}" aria-label="${esc(e.name)}, ${sm.assigned / 60} ore su ${sm.target / 60}: ${st.brush === e.id ? 'smetti di assegnare' : 'assegna toccando le caselle'}"><span class="av">${esc(initials(e.name))}</span><span>${esc(e.name.split(' ')[0])}<small class="num">${sm.assigned / 60}/${sm.target / 60} h</small></span></button>`;
+  };
+  const bp = st.brush && inp.employees.find(e => e.id === st.brush);
+  const palette = canPal ? `<div class="card palette${bp ? ' on' : ''}" role="group" aria-label="Persone da assegnare">
+      <div class="palrow">${palPeople.map(palChip).join('')}</div>
+      <p class="note palhint" aria-live="polite">${bp ? `<b>${esc(bp.name)}:</b> tocca le caselle (Scoperto o +) per assegnare. Tocca di nuovo il nome per smettere.` : `${dndOn() ? 'Trascina un nome su una casella per assegnarlo, quante volte vuoi. ' : ''}Oppure tocca un nome e poi le caselle: lo assegni a ripetizione.`}</p>
+    </div>` : '';
   const title = block.length ? `${block.length} ${block.length === 1 ? 'problema da risolvere' : 'problemi da risolvere'}` : p.status === 'pubblicato' ? 'Turni pubblicati' : p.shifts.length ? 'Turni pronti da pubblicare' : 'Settimana da preparare';
   return `
   <section class="band hero" aria-labelledby="t1"><div class="page">
     <div><h1 id="t1">${title}</h1>
     <p>${esc(c.name)} · ${weekRange(dates[0], dates[6])}${p.algo ? ' · proposta generata e verificata dai controlli (non dichiarata ottima)' : p.shifts.length ? '' : ' · tocca «Genera proposta» per iniziare'}</p></div>
-    <div class="stat"><div><span class="num">${covered}/${reqTot}</span><span>turni coperti</span></div><div><span class="num">${onTarget}/${sum.length}</span><span>persone a target</span></div><div><span class="num">${extras}</span><span>extra</span></div></div>
+    <div class="stat"><div><span class="num">${covered}/${reqTot}</span><span>turni coperti</span></div><div><span class="num">${onTarget}/${team.length}</span><span>persone a target</span></div><div><span class="num">${extras}</span><span>extra</span></div></div>
   </div></section>
   <div class="band toolbar"><div class="page">
     <div class="row">
@@ -662,13 +690,14 @@ function viewPlan() {
   </div></div>
   ${c.status !== 'attiva' ? '<p class="band note">Azienda sospesa: sola lettura.</p>' : ''}
   <div class="band" style="padding-top:0"><div class="page">
+    ${palette}
     <div class="card boardwrap"><div class="scroll"><table class="board">
       <thead><tr><th scope="col">Turno</th>${dates.map(d => `<th class="day${d === td ? ' today' : ''}" scope="col">${dlabel(d)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div></div>
     ${agenda}
     <p class="note">Ogni persona ha il suo colore. Rosso tratteggiato: turno scoperto. Giallo: turno extra oltre la copertura. Tocca un nome per modificarlo, + per aggiungere.${dndOn() ? ' Per spostare un turno trascinalo su un\'altra casella (se è già coperta, le due persone si scambiano); sul telefono tieni premuto il nome per mezzo secondo, poi trascinalo (anche su un altro giorno in alto).' : ' Trascinamento spento: lo riattivi con l\'interruttore «Trascina i turni».'}</p>
   </div></div>
   <div class="band" style="padding-top:0"><div class="page cols">
-    ${ghostHtml}<section class="card" aria-labelledby="t2"><h2 id="t2">Ore della settimana</h2>${meters}</section>
+    ${ghostHtml}<section class="card" aria-labelledby="t2"><h2 id="t2">Ore della settimana${scope ? ' · ' + esc((c.stores.find(x => x.id === scope) || {}).name || '') : ''}</h2>${scope ? '<p class="note" style="margin-top:0">Le persone di questo negozio e chi ci è stato messo in copertura. Le ore contano tutta la settimana, in tutti i negozi.</p>' : ''}${meters || '<p class="note">Nessuna persona in questo negozio.</p>'}</section>
     <section class="card" aria-labelledby="t3"><h2 id="t3">Controlli${block.length || warn.length ? ` · ${block.length} da risolvere, ${warn.length} avvisi` : ''}</h2>${st.pubError ? `<ul class="issues"><li class="bloccante"><b>Pubblicazione respinta dal server</b>${esc(st.pubError.message)}${(st.pubError.issues || []).map(i => `<span class="act">${esc(i.msg)}</span>`).join('')}</li></ul>` : ''}<ul class="issues">${list}</ul></section>
   </div></div>`;
 }
@@ -1121,6 +1150,8 @@ function render() {
   document.querySelectorAll('#nav button').forEach(b => { b.hidden = !views.includes(b.dataset.v); if (b.dataset.v === st.view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   document.body.classList.toggle('staff', staff);
   $('#main').innerHTML = { mine: viewMine, month: viewMonth, plan: viewPlan, people: viewPeople, stores: viewStores, settings: viewSettings, history: viewHistory }[st.view]();
+  document.body.classList.toggle('brushmode', st.view === 'plan' && !!st.brush && !!$('.palette.on'));
+  const bar = $('.bar'); if (bar) document.documentElement.style.setProperty('--barh', bar.offsetHeight + 'px');
   persist();
 }
 
@@ -1237,6 +1268,8 @@ $('#main').addEventListener('click', e => {
   if (d.hours) return openHours(d.hours);
   if (d.accept) { const [w, eid, mins] = d.accept.split('|'); return openAccept(w, eid, Number(mins)); }
   if (d.edit) { const sh = plan().shifts.find(s => s.id === d.edit); if (sh && lockedAt(plan(), sh.storeId, sh.date)) return toast(lockMsg()); return openShift(sh, false); }
+  if (d.pal) { st.brush = st.brush === d.pal ? null : d.pal; render(); const n = $(`[data-pal="${CSS.escape(d.pal)}"]`); if (n) n.focus(); return; }
+  if (d.new && st.brush && st.view === 'plan') { const [storeId, date, templateId] = d.new.split('|'); return addFromPalette(st.brush, storeId, date, templateId); }
   if (d.new) { const [storeId, date, templateId, kind] = d.new.split('|'); if (lockedAt(plan(), storeId, date)) return toast(lockMsg()); const t = c.templates.find(x => x.id === templateId); return openShift({ id: newId(), empId: (c.employees.find(x => x.active !== false) || {}).id, storeId, date, templateId, start: t.start, end: t.end, kind: kind === 'required' && t.type === 'overlap' ? 'overlap' : kind, locked: true }, true); }
   if (d.auth) return openAuth(d.auth);
   if (!isAdmin()) return; // la UI nasconde o disabilita; il server verifica comunque
@@ -1274,7 +1307,7 @@ $('#main').addEventListener('click', e => {
 const DND_KEY = 'turnochiaro.trascina';
 const dndOn = () => { try { return localStorage.getItem(DND_KEY) !== 'no'; } catch { return true; } };
 const drag = { active: false, pending: null, timer: null, suppress: false, raf: 0 };
-const dragReady = chip => !!(chip && chip.dataset.edit && chip.classList.contains('dnd') && dndOn() && st.view === 'plan' && co() && co().status === 'attiva');
+const dragReady = chip => !!(chip && (chip.dataset.edit || chip.dataset.pal) && chip.classList.contains('dnd') && dndOn() && st.view === 'plan' && co() && co().status === 'attiva');
 function toast(msg, undo, bad) {
   const el = $('#toast'); clearTimeout(toast.t);
   el.className = 'toast' + (bad ? ' bad' : '');
@@ -1285,9 +1318,9 @@ function toast(msg, undo, bad) {
 }
 function dragStart(chip, x, y) {
   const r = chip.getBoundingClientRect(), g = chip.cloneNode(true);
-  g.classList.add('dragghost'); g.removeAttribute('data-edit'); g.setAttribute('aria-hidden', 'true'); g.tabIndex = -1;
+  g.classList.add('dragghost'); g.removeAttribute('data-edit'); g.removeAttribute('data-pal'); g.setAttribute('aria-hidden', 'true'); g.tabIndex = -1;
   g.style.width = r.width + 'px';
-  Object.assign(drag, { active: true, id: chip.dataset.edit, src: chip, ghost: g, dx: x - r.left, dy: y - r.top, target: null });
+  Object.assign(drag, { active: true, id: chip.dataset.edit, pal: chip.dataset.pal || null, src: chip, ghost: g, dx: x - r.left, dy: y - r.top, target: null });
   document.body.appendChild(g); chip.classList.add('dragging'); document.body.classList.add('dragmode');
   try { navigator.vibrate && navigator.vibrate(12); } catch { /* non supportato */ }
   dragMove(x, y);
@@ -1322,7 +1355,36 @@ function dragEnd(cancel) {
   drag.active = false; drag.suppress = true; setTimeout(() => { drag.suppress = false; }, 400);
   drag.ghost.remove(); drag.src.classList.remove('dragging'); document.body.classList.remove('dragmode');
   const t = drag.target; if (t) t.classList.remove('over');
-  if (!cancel && t) moveShift(drag.id, t); else if (cancel) say('Spostamento annullato');
+  if (!cancel && t && drag.pal) {
+    if (t.dataset.drop) { const [sid, d, tid] = t.dataset.drop.split('|'); addFromPalette(drag.pal, sid, d, tid); }
+    else { st.day = Number(t.dataset.day); render(); toast('Lascia il nome su una casella del giorno per assegnarlo.'); }
+  } else if (!cancel && t) moveShift(drag.id, t); else if (cancel) say('Spostamento annullato');
+}
+/** Aggiunge un turno per una persona presa dalla legenda (trascinata o «a ripetizione»), con gli stessi controlli della scheda. */
+function addFromPalette(empId, storeId, date, templateId) {
+  const c = co(), inp = input(), s = inp.stores.find(x => x.id === storeId), day = s && s.days[date], tp = c.templates.find(x => x.id === templateId);
+  const e = inp.employees.find(x => x.id === empId);
+  if (!s || !day || !tp || !e) return;
+  if (lockedAt(plan(), storeId, date)) return toast(`${longDate(date)} è già pubblicato: turno non aggiunto.`, null, true);
+  if (!day.ranges.length) return toast(`${s.name} è chiuso ${longDate(date)}.`, null, true);
+  if (!day.slots.includes(templateId)) return toast(`La fascia ${E.fmtRange(tp.start, tp.end)} è fuori dall'orario di ${s.name} ${longDate(date)}.`, null, true);
+  const mine = plan().shifts.filter(o => o.empId === empId && o.date === date);
+  const ov = mine.find(o => o.start < tp.end && o.end > tp.start);
+  if (ov) return toast(`${e.name} è già in turno ${longDate(date)} ${E.fmtRange(ov.start, ov.end)}: turno non aggiunto.`, null, true);
+  const man = e.manualTemplateIds || new Set();
+  if (inp.rules.oneShiftPerDay && !man.has(templateId) && mine.some(o => !man.has(o.templateId)))
+    return toast(`${e.name} ha già un turno ${longDate(date)}: nessuno fa due turni nello stesso giorno.${isAdmin() ? ' Per forzarlo usa + e la scheda del turno.' : ''}`, null, true);
+  const p = editable(), before = p.shifts.map(x => ({ ...x }));
+  const req = day.reqs.find(r => r.templateId === templateId);
+  const cov = p.shifts.filter(o => o.storeId === storeId && o.date === date && o.templateId === templateId && o.kind !== 'extra').length;
+  const kind = req && cov < req.staff ? (tp.type === 'overlap' ? 'overlap' : 'required') : 'extra';
+  const x = { id: newId(), empId, storeId, date, templateId, start: tp.start, end: tp.end, kind, locked: !!(e.baseStoreId && e.baseStoreId !== storeId) };
+  p.shifts.push(x);
+  audit(`Settimana ${st.week}: assegnato ${e.name} a ${s.name}, ${date} ${E.fmtRange(tp.start, tp.end)}${kind === 'extra' ? ' (extra)' : ''}`);
+  const bad = E.validate(input(), p.shifts).filter(i => i.level === 'bloccante' && (i.ref.shiftId === x.id || (i.ref.empId === empId && /limite|target-superato|indisponibile/.test(i.code))));
+  render();
+  toast(`${e.name} → ${s.name}, ${longDate(date)}, ${E.fmtRange(tp.start, tp.end)}${kind === 'extra' ? ' (extra)' : ''}` + (bad.length ? '. Attenzione: ' + bad[0].msg : ''),
+    () => { p.shifts = before; audit(`Settimana ${st.week}: annullata l'assegnazione di ${e.name}`); render(); say('Assegnazione annullata'); }, bad.length > 0);
 }
 function moveShift(id, t) {
   const c = co(), inp = input(), idx = plan().shifts.findIndex(s => s.id === id);
@@ -1394,7 +1456,7 @@ addEventListener('touchmove', e => {
 }, { passive: false });
 addEventListener('touchend', () => dragEnd(false));
 addEventListener('touchcancel', () => dragEnd(true));
-addEventListener('keydown', e => { if (e.key === 'Escape' && drag.active) dragEnd(true); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && drag.active) dragEnd(true); else if (e.key === 'Escape' && st.brush && !$('#dlg').open) { st.brush = null; render(); say('Assegnazione a ripetizione terminata'); } });
 addEventListener('click', e => { if (drag.suppress && e.target.closest && e.target.closest('#main')) { e.preventDefault(); e.stopPropagation(); } drag.suppress = false; }, true);
 $('#main').addEventListener('contextmenu', e => { if (dndOn() && e.target.closest('.chip')) e.preventDefault(); });
 
