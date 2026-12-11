@@ -98,11 +98,46 @@ test('limiti: disattivati non vincolano, attivati sono rigidi (AC-07)', () => {
   const c = A(); const e = c.employees.find(x => x.id === 'e-luc');
   let inp = E.resolveInput(c, WEEK);
   assert.deepEqual(blocking(E.validate(inp, E.generate(inp).shifts)), []);
-  e.limits.maxWeeklyMinutes = { enabled: true, value: 1800 };
+  e.limits.maxDays = { enabled: true, value: 4 };
   inp = E.resolveInput(c, WEEK);
   const g = E.generate(inp);
-  assert.ok(g.shifts.filter(s => s.empId === 'e-luc').reduce((n, s) => n + s.end - s.start, 0) <= 1800);
-  assert.ok(codes(E.validate(inp, g.shifts)).includes('target-mancante')); // target 36 > limite 30: diagnosticato
+  assert.ok(new Set(g.shifts.filter(s => s.empId === 'e-luc').map(s => s.date)).size <= 4);
+  assert.ok(codes(E.validate(inp, g.shifts)).includes('target-mancante')); // target 36 = 6 giorni > limite 4: diagnosticato
+});
+
+test('riposo minimo tra turni e giorni consecutivi: limiti dell\'azienda o della persona, anche a cavallo di due settimane', () => {
+  const c = A(); c.settings.oneShiftPerDay = true;
+  const inp0 = E.resolveInput(c, WEEK), d = inp0.dates;
+  const mat = c.templates.find(t => t.start === m('09:00') && t.end === m('15:00')), pom = c.templates.find(t => t.start === m('15:00') && t.end === m('21:00'));
+  const sh = (day, t, id) => ({ id: id || 'r' + day, empId: 'e-luc', storeId: 'st-sta', date: d[day], templateId: t.id, start: t.start, end: t.end, kind: 'extra' });
+  // serale e poi mattina presto del giorno dopo: con fasce 15–21 e 9–15 sono 12 ore di riposo; con un minimo di 13 ore è un errore
+  const plan = [sh(0, pom), sh(1, mat)];
+  const lim = () => E.validate(E.resolveInput(c, WEEK), plan).filter(i => i.code === 'limite');
+  assert.equal(lim().length, 0, 'limite spento: nessun vincolo');
+  c.settings.limits = { minRestMinutes: { enabled: true, value: 13 * 60 } };
+  assert.equal(lim().length, 1); assert.match(lim()[0].msg, /solo 12 ore di riposo dal turno prima, meno del minimo di 13 ore/);
+  c.settings.limits.minRestMinutes.value = 11 * 60; assert.equal(lim().length, 0, '12 ore ≥ 11 ore');
+  // il generatore non crea mai riposi più corti del minimo
+  c.settings.limits.minRestMinutes.value = 13 * 60;
+  const inp = E.resolveInput(c, WEEK), g = E.generate(inp);
+  assert.ok(!E.validate(inp, g.shifts).some(i => i.code === 'limite'), 'nessuna violazione nel piano generato');
+  // limite proprio della persona che prevale su quello aziendale spento
+  c.settings.limits = {}; c.employees.find(x => x.id === 'e-luc').limits.minRestMinutes = { enabled: true, value: 13 * 60 };
+  assert.equal(lim().length, 1);
+  // giorni consecutivi: 4 di fila con massimo 3
+  const c2 = A(); c2.settings.limits = { maxConsecutiveDays: { enabled: true, value: 3 } };
+  const four = [0, 1, 2, 3].map(i => sh(i, mat, 'q' + i)), runs = () => E.validate(E.resolveInput(c2, WEEK), four).filter(i => i.code === 'limite');
+  assert.equal(runs().length, 1); assert.match(runs()[0].msg, /4 giorni di fila, oltre il massimo di 3/);
+  // a cavallo: due giorni già lavorati a fine settimana precedente + 2 in questa = 4 di fila
+  const prevW = E.addDays(WEEK, -7), pd = E.weekDates(prevW);
+  c2.plans = { [prevW]: { status: 'bozza', version: 1, versions: [], shifts: [5, 6].map(i => ({ id: 'p' + i, empId: 'e-luc', storeId: 'st-sta', date: pd[i], templateId: mat.id, start: mat.start, end: mat.end, kind: 'extra' })) } };
+  assert.equal(E.resolveInput(c2, WEEK).employees.find(e => e.id === 'e-luc').tailDays, 2);
+  const two = [0, 1].map(i => sh(i, mat, 'z' + i));
+  assert.equal(E.validate(E.resolveInput(c2, WEEK), two).filter(i => i.code === 'limite').length, 1, 'con i 2 giorni della settimana prima fa 4 di fila');
+  // riposo minimo dalla settimana precedente: finiva alle 21 di domenica
+  const c3 = A(); c3.settings.limits = { minRestMinutes: { enabled: true, value: 13 * 60 } };
+  c3.plans = { [prevW]: { status: 'bozza', version: 1, versions: [], shifts: [{ id: 'pp', empId: 'e-luc', storeId: 'st-sta', date: pd[6], templateId: pom.id, start: pom.start, end: pom.end, kind: 'extra' }] } };
+  assert.equal(E.validate(E.resolveInput(c3, WEEK), [sh(0, mat, 'm0')]).filter(i => i.code === 'limite').length, 1, 'lunedì alle 9 dopo la domenica alle 21: solo 12 ore');
 });
 
 test('doppi turni: vietati per regola aziendale (predefinita), ammessi se la regola è spenta (AC-08)', () => {

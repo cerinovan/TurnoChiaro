@@ -8,8 +8,7 @@
   const R = (a, b) => [[m(a), m(b)]];
   const everyDay = r => ({ 0: r, 1: r, 2: r, 3: r, 4: r, 5: r, 6: r });
   const noLimits = () => ({
-    maxWeeklyMinutes: { enabled: false, value: 2160 }, maxShifts: { enabled: false, value: 6 },
-    maxDays: { enabled: false, value: 6 }, maxShiftMinutes: { enabled: false, value: 480 }
+    maxDays: { enabled: false, value: 6 }, minRestMinutes: { enabled: false, value: 660 }, maxConsecutiveDays: { enabled: false, value: 6 }
   });
   const emp = (id, firstName, lastName, baseStoreId, target, extra) => Object.assign({
     id, firstName, lastName, baseStoreId, role: 'Addetto vendite', active: true,

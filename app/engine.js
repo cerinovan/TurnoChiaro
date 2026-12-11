@@ -146,6 +146,12 @@
       const dayOnly = emp.profile && emp.profile.templateIds ? [] : [...dayTpl];
       const allowedTpl = new Set([...base, ...dayOnly, ...(exc ? exc.templateIds : [])].filter(id => tpl[id] && tpl[id].enabled));
       const avail = {}; dates.forEach(d => { avail[d] = employeeAvailability(emp, weekKey, d).ranges; });
+      // Settimana precedente (se c'è un piano, anche in bozza): giorni di fila già lavorati fino a domenica e fine dell'ultimo turno,
+      // per il riposo minimo e i giorni consecutivi a cavallo di due settimane.
+      const prevPlan = (company.plans || {})[addDays(weekKey, -7)], prevMine = prevPlan && prevPlan.shifts ? prevPlan.shifts.filter(x => x.empId === emp.id) : [];
+      const prevDays = new Set(prevMine.map(x => x.date)); let tailDays = 0;
+      for (let k = 1; k <= 7 && prevDays.has(addDays(weekKey, -k)); k++) tailDays++;
+      const prevLastEnd = prevMine.length ? Math.max(...prevMine.map(x => (Math.round((parseDate(x.date) - parseDate(weekKey)) / 86400000)) * 1440 + x.end)) : null;
       return {
         id: emp.id, name: (emp.firstName + ' ' + (emp.lastName || '')).trim(), baseStoreId: emp.baseStoreId,
         // Con un'eccezione della settimana le ore sono quelle accettate: se i turni cambiano, i controlli tornano.
@@ -154,7 +160,7 @@
         // Fasce concesse solo dall'eccezione (turno di durata diversa): le mette a mano l'amministratore, il generatore no.
         manualTemplateIds: new Set((exc ? exc.templateIds : []).filter(id => !base.includes(id) && !dayOnly.includes(id))),
         allowedStoreIds: emp.profile && emp.profile.storeIds && emp.profile.storeIds.length ? new Set(emp.profile.storeIds) : null,
-        avail, limits: emp.limits || {}
+        avail, limits: emp.limits || {}, tailDays, prevLastEnd
       };
     });
     // Alternanza mattina/pomeriggio: nessuno fa solo mattine o solo pomeriggi in una settimana (se può fare entrambi).
@@ -177,7 +183,10 @@
       });
       e.weekendLoad = load;
     });
-    return { companyId: company.id, weekKey, dates, templates: tpl, stores, employees, rules };
+    const dayIx = {}; dates.forEach((d, i) => { dayIx[d] = i; });
+    // Limiti validi per tutta l'azienda (facoltativi): riposo minimo tra due turni e giorni consecutivi massimi; ogni persona può avere i suoi.
+    const cl = (company.settings && company.settings.limits) || {};
+    return { companyId: company.id, weekKey, dates, dayIx, templates: tpl, stores, employees, rules, companyLimits: cl };
   }
 
   // ---------- Mattina / pomeriggio ----------
@@ -209,6 +218,30 @@
 
   // ---------- Controlli elementari ----------
   function limitOn(emp, k) { const l = emp.limits[k]; return l && l.enabled ? l.value : null; }
+  /** Limite della persona, o in mancanza quello dell'azienda (riposo minimo, giorni consecutivi). */
+  function limitFor(input, emp, k) {
+    const own = limitOn(emp, k); if (own != null) return own;
+    const c = input.companyLimits && input.companyLimits[k]; return c && c.enabled ? c.value : null;
+  }
+  const absStart = (input, s) => input.dayIx[s.date] * 1440 + s.start, absEnd = (input, s) => input.dayIx[s.date] * 1440 + s.end;
+  /** Il turno rispetta il riposo minimo rispetto agli altri turni (di giorni diversi) e alla fine della settimana precedente? */
+  function restTooShort(input, emp, slot, others, min) {
+    if (min == null || input.dayIx[slot.date] == null) return null;
+    const a0 = absStart(input, slot), a1 = absEnd(input, slot);
+    if (emp.prevLastEnd != null && a0 - emp.prevLastEnd < min && a0 >= emp.prevLastEnd) return a0 - emp.prevLastEnd;
+    for (const o of others) {
+      if (o.date === slot.date || input.dayIx[o.date] == null) continue;
+      const b0 = absStart(input, o), b1 = absEnd(input, o), gap = a0 >= b1 ? a0 - b1 : b0 >= a1 ? b0 - a1 : null;
+      if (gap != null && gap < min) return gap;
+    }
+    return null;
+  }
+  /** Giorni consecutivi lavorati più lunghi (con i giorni di fila già fatti a fine settimana precedente). */
+  function longestRun(input, emp, days) {
+    let run = emp.tailDays || 0, best = 0;
+    input.dates.forEach(d => { if (days.has(d)) { run++; best = Math.max(best, run); } else run = 0; });
+    return best;
+  }
   function reasonCannot(input, emp, slot, empShifts, assigned) {
     if (!emp.allowedTemplateIds.has(slot.templateId)) return 'fascia';
     if (emp.allowedStoreIds && !emp.allowedStoreIds.has(slot.storeId)) return 'negozio';
@@ -219,10 +252,10 @@
       empShifts.some(s => s.date === slot.date && !(manual && manual.has(s.templateId)))) return 'doppio-turno';
     const dur = slot.end - slot.start;
     if (assigned + dur > emp.target) return 'target';
-    const mw = limitOn(emp, 'maxWeeklyMinutes'); if (mw != null && assigned + dur > mw) return 'limite';
-    const ms = limitOn(emp, 'maxShifts'); if (ms != null && empShifts.length + 1 > ms) return 'limite';
     const md = limitOn(emp, 'maxDays'); if (md != null && !empShifts.some(s => s.date === slot.date) && new Set(empShifts.map(s => s.date)).size + 1 > md) return 'limite';
-    const mx = limitOn(emp, 'maxShiftMinutes'); if (mx != null && dur > mx) return 'limite';
+    if (restTooShort(input, emp, slot, empShifts, limitFor(input, emp, 'minRestMinutes')) != null) return 'riposo';
+    const mc = limitFor(input, emp, 'maxConsecutiveDays');
+    if (mc != null && longestRun(input, emp, new Set(empShifts.map(s => s.date).concat([slot.date]))) > mc) return 'consecutivi';
     return null;
   }
 
@@ -525,7 +558,7 @@
       if (e.allowedStoreIds && !e.allowedStoreIds.has(s.storeId)) add('bloccante', 'negozio-non-ammesso', `${e.name}, ${where}: negozio escluso dal profilo della persona.`, { shiftId: s.id, empId: e.id });
       if (!within(e.avail[s.date], s.start, s.end)) add('bloccante', 'indisponibile', `${e.name}, ${where}: la persona non è disponibile.`, { shiftId: s.id, empId: e.id }, 'Riassegnare o aggiornare la disponibilità.');
       if (s.kind === 'extra') add('avviso', 'extra', `${e.name}, ${where}: EXTRA · oltre copertura, aggiunto per raggiungere il target.`, { shiftId: s.id, empId: e.id });
-      const mx = limitOn(e, 'maxShiftMinutes'); if (mx != null && s.end - s.start > mx) add('bloccante', 'limite', `${e.name}, ${where}: durata oltre il limite contrattuale di ${hours(mx)}.`, { shiftId: s.id, empId: e.id });
+      // (la durata massima del turno non è più un limite: le durate sono quelle delle fasce)
     });
 
     // Persone
@@ -567,9 +600,15 @@
       } else if (tot > e.target) {
         add('bloccante', 'target-superato', `${e.name}: target ${hours(e.target)}${oneTxt}, assegnate ${hours(tot)}; ${hours(tot - e.target)} in eccesso.`, { empId: e.id }, 'Rimuovere o accorciare un turno.');
       }
-      const mw = limitOn(e, 'maxWeeklyMinutes'); if (mw != null && tot > mw) add('bloccante', 'limite', `${e.name}: ${hours(tot)} oltre il limite contrattuale di ${hours(mw)}.`, { empId: e.id });
-      const ms = limitOn(e, 'maxShifts'); if (ms != null && list.length > ms) add('bloccante', 'limite', `${e.name}: ${list.length} turni oltre il limite di ${ms}.`, { empId: e.id });
       const md = limitOn(e, 'maxDays'); const nd = new Set(list.map(s => s.date)).size; if (md != null && nd > md) add('bloccante', 'limite', `${e.name}: ${nd} giorni lavorati oltre il limite di ${md}.`, { empId: e.id });
+      // Riposo minimo tra due turni (anche rispetto alla settimana precedente) e giorni di fila.
+      const mr = limitFor(input, e, 'minRestMinutes');
+      if (mr != null) list.forEach(s => {
+        const gap = restTooShort(input, e, s, list.filter(o => o.date < s.date), mr);
+        if (gap != null) add('bloccante', 'limite', `${e.name}, ${dayLabel(s.date)} ${fmtRange(s.start, s.end)}: solo ${hours(gap)} di riposo dal turno prima, meno del minimo di ${hours(mr)}.`, { empId: e.id, shiftId: s.id }, 'Spostare uno dei due turni.');
+      });
+      const mc = limitFor(input, e, 'maxConsecutiveDays');
+      if (mc != null) { const run = longestRun(input, e, new Set(list.map(s => s.date))); if (run > mc) add('bloccante', 'limite', `${e.name}: ${run} giorni di fila, oltre il massimo di ${mc}.`, { empId: e.id }, 'Dare un giorno di riposo in mezzo.'); }
       if (input.rules && input.rules.unitedRests && list.length && !restsUnited(input, list)) {
         const rest = input.dates.filter(d => !list.some(s => s.date === d));
         add('avviso', 'riposi-separati', `${e.name}: riposa ${rest.length} giorni ma non di seguito (${rest.map(d => dayLabel(d).slice(0, 3)).join(', ')}; domenica e lunedì contano come di seguito).`, { empId: e.id }, 'Spostare un turno per unire i riposi, oppure lasciare così.');
@@ -596,7 +635,7 @@
       count[why] = (count[why] || 0) + 1;
     });
     if (count.libera) return { text: `copertura mancante; ${count.libera === 1 ? '1 persona compatibile ancora assegnabile' : count.libera + ' persone compatibili ancora assegnabili'}.`, action: 'Assegnare manualmente o rigenerare.' };
-    const lab = { indisponibile: 'indisponibili', sovrapposizione: 'già in turno', 'doppio-turno': 'già in turno quel giorno', target: 'già al target', fascia: 'fascia non ammessa', negozio: 'negozio non ammesso', limite: 'al limite contrattuale', 'altro-negozio': 'di altri negozi' };
+    const lab = { indisponibile: 'indisponibili', sovrapposizione: 'già in turno', 'doppio-turno': 'già in turno quel giorno', target: 'già al target', fascia: 'fascia non ammessa', negozio: 'negozio non ammesso', limite: 'al limite contrattuale', riposo: 'senza il riposo minimo', consecutivi: 'al massimo di giorni di fila', 'altro-negozio': 'di altri negozi' };
     if (count['altro-negozio']) {
       const parts = Object.entries(count).filter(([k]) => k !== 'altro-negozio').map(([k, n]) => `${n} ${lab[k]}`);
       return { text: `nessuna persona di questo negozio disponibile${parts.length ? ' (' + parts.join(', ') + ')' : ''}; ${count['altro-negozio'] === 1 ? '1 persona di un altro negozio potrebbe coprirlo' : count['altro-negozio'] + ' persone di altri negozi potrebbero coprirlo'}.`,

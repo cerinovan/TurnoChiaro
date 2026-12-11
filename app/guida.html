@@ -189,8 +189,14 @@ footer{text-align:center;color:var(--mute);font-size:14px;padding:0 16px 40px}
   <p>Nessuno fa due turni nello stesso giorno, nemmeno in due negozi diversi (per esempio 9–15 e 15–21). Quando aggiungi o modifichi un turno a mano, chi è già di turno quel giorno compare nell'elenco con la scritta «già di turno quel giorno»; se la scegli, un riquadro rosso avvisa e il turno non si salva. Trascinando, lo spostamento viene annullato. Solo un amministratore può forzarlo: spunta «voglio assegnarlo comunque» e premi <span class="ui">Assegna comunque</span>. Il doppio turno resta segnalato nei Controlli come avviso (non blocca la pubblicazione) e finisce nello Storico. Si può spegnere in <span class="ui">Impostazioni</span> → <em>Regole dei turni</em>.</p>
   <h3>Mattine e pomeriggi alternati</h3>
   <p>In una settimana nessuno fa solo mattine o solo pomeriggi: l'app dà a ognuno almeno un turno di ciascuno, e se correggendo a mano qualcuno resta con soli turni di una parte del giorno lo segnala nei Controlli come <strong>avviso</strong> (con il punto esclamativo giallo): non blocca la pubblicazione. Non vale per chi ha un solo turno o è disponibile solo la mattina (o solo il pomeriggio). In <span class="ui">Impostazioni</span> → <em>Regole dei turni</em> puoi renderla obbligatoria (allora blocca la pubblicazione), spegnerla o cambiare l'ora da cui inizia il pomeriggio (12:00).</p>
-  <h3>Limiti del contratto (facoltativi)</h3>
-  <p>In <em>Limiti contrattuali facoltativi</em> spunta un limite (ore massime, turni, giorni, durata di un turno) e scrivi il valore. Spuntato, l'app non lo supera mai; non spuntato, non conta.</p>
+  <h3>Limiti (facoltativi)</h3>
+  <p>Sono tutti spenti di base; spuntati, l'app non li supera mai e il mese non si pubblica se vengono violati. Sono tre:</p>
+  <ul>
+    <li><strong>Giorni max a settimana</strong>, solo per la singola persona (nella sua scheda).</li>
+    <li><strong>Riposo minimo tra due turni</strong> (per esempio 11 ore): il tempo tra la fine di un turno e l'inizio del successivo, anche tra domenica e lunedì della settimana dopo.</li>
+    <li><strong>Giorni di fila max</strong> (per esempio 6), contando anche gli ultimi giorni della settimana precedente.</li>
+  </ul>
+  <p>Gli ultimi due si possono attivare <strong>per tutti</strong> in <span class="ui">Impostazioni</span> → <em>Regole dei turni</em> → <em>Limiti per tutti</em>, oppure solo per una persona nella sua scheda (vale quello della persona). Non sono consulenza legale: verifica con il consulente del lavoro. Prima c'erano anche «ore settimanali max», «turni max» e «durata turno max»: erano già coperti da ore, un turno al giorno e fasce, e li ho tolti.</p>
 </section>
 
 <section class="card" id="turni">
