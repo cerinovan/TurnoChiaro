@@ -394,6 +394,7 @@ dialog label{display:grid;gap:4px;font-size:14px;font-weight:600}
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="engine.js"></script>
+<script src="pdf.js"></script>
 <script src="adapter.js"></script>
 <script src="data.js"></script>
 <script src="demo.js"></script>
@@ -878,6 +879,52 @@ function openWipe(all) {
   };
   $('#dlg').showModal(); $('#wW').focus();
 }
+// ---------- Stampa e PDF del mese ----------
+// Sul computer «Stampa» apre la stampa del browser. Su telefono e tablet window.print() non è affidabile
+// (su iPhone non funziona nell'app installata sulla schermata Home): si crea un PDF su un solo foglio A4 orizzontale
+// e lo si condivide (da lì: Stampa, Salva su File, WhatsApp, e-mail…). Il pulsante «PDF» fa lo stesso su qualunque dispositivo.
+const isTouchDevice = () => { try { return matchMedia('(pointer:coarse)').matches || /iPhone|iPad|iPod|Android/i.test(navigator.userAgent); } catch { return false; } };
+/** Legge il calendario del mese già disegnato e lo trasforma nei dati per il PDF. */
+function scrapeMonth() {
+  const root = $('.card.month'); if (!root) return null;
+  const t = el => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
+  const v = (el, name) => (el.style.getPropertyValue(name) || '').trim();
+  const nm = el => { const x = t(el); return el && getComputedStyle(el).textTransform === 'uppercase' ? x.toUpperCase() : x; };
+  const lbl = el => { const x = t(el); return getComputedStyle(el).textTransform === 'uppercase' ? x.toUpperCase() : x; };
+  return {
+    title: t(root.querySelector('.mhead h1')), sub: t(root.querySelector('.mhead .note')),
+    legend: [...root.querySelectorAll('.legend .lg')].map(e => ({ name: lbl(e).replace(/\s*[\d.,]+h\*?$/, ''), hours: t(e.querySelector('b')), pc: v(e, '--pc'), pd: v(e, '--pd'), dim: e.classList.contains('dim') })),
+    head: [...root.querySelectorAll('.mgrid thead th .lgday')].map(e => t(e)).slice(0, 7),
+    rows: [...root.querySelectorAll('.mgrid tbody tr')].map(tr => ({
+      wn: t(tr.querySelector('th.wn')).replace(t(tr.querySelector('th.wn small')), '').trim(), wnNote: t(tr.querySelector('th.wn small')),
+      cells: [...tr.querySelectorAll('td')].map(td => ({
+        day: t(td.querySelector('.dn')), out: td.classList.contains('out'), shut: td.classList.contains('shut'), closed: t(td.querySelector('.closed')),
+        why: [...td.querySelectorAll('.why')].map(t),
+        marks: [...td.querySelectorAll('.mk:not(.rest)')].map(k => ({ text: [t(k.querySelector('em')), t(k.querySelector('b')), nm(k.querySelector('.nm'))].filter(Boolean).join(' '), pc: v(k, '--pc'), pd: v(k, '--pd'), ex: k.classList.contains('ex'), dim: k.classList.contains('dim'), me: k.classList.contains('me') })),
+        rests: [...td.querySelectorAll('.mk.rest')].map(k => ({ text: 'R ' + nm(k.querySelector('.nm')), pd: v(k, '--pd'), dim: k.classList.contains('dim') }))
+      }))
+    })),
+    notes: [...root.querySelectorAll('.mfoot')].map(t)
+  };
+}
+/** PDF del mese: lo condivide (telefono) o lo scarica. */
+async function monthToPdf() {
+  const m = scrapeMonth(); if (!m || !window.TurnoPdf) return toast('PDF non disponibile.', null, true);
+  const bytes = TurnoPdf.monthPdf(m), name = 'turni-' + (st.month || 'mese') + '.pdf';
+  const file = new File([bytes], name, { type: 'application/pdf' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: m.title }); return; }
+    catch (err) { if (err && err.name === 'AbortError') return; /* altrimenti si scarica */ }
+  }
+  const url = URL.createObjectURL(file), a = document.createElement('a');
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  toast('PDF pronto: aprilo e stampalo o condividilo dal tuo telefono.');
+}
+function printMonth(forcePdf) {
+  if (forcePdf || isTouchDevice()) return monthToPdf().catch(err => toast('PDF non riuscito: ' + err.message, null, true));
+  fitPrint(); print();
+}
 // Area stampabile di un A4 orizzontale con margini di 8 mm, in pixel CSS (96 per pollice), con un piccolo margine.
 const PRINT_W = 1055, PRINT_H = 718;
 function fitPrint() {
@@ -1272,7 +1319,7 @@ function viewMonth() {
       ${staff ? '' : `<select id="hl" aria-label="Evidenzia una persona"><option value="">Evidenzia: nessuno</option>${people.map(e => `<option value="${esc(e.id)}"${st.hl === e.id ? ' selected' : ''}>${esc(empLabel(c, e.id))}</option>`).join('')}</select>`}
       <label class="switch"><input type="checkbox" id="rest" role="switch"${showRest ? ' checked' : ''}><span class="knob" aria-hidden="true"></span>Riposi</label>
     </div>
-    <div class="row"><button id="print"${staff ? ' class="pri"' : ''}>Stampa</button></div>
+    <div class="row"><button id="print"${staff ? ' class="pri"' : ''}>Stampa</button><button id="pdfm" title="Crea un PDF da condividere, stampare o salvare">PDF</button></div>
     ${staff ? '' : pubPanel(st.month, stores.some(s => s.id === st.store) ? st.store : '')}
   </div></div>
   <div class="band" style="padding-top:0"><div class="page">
@@ -1414,7 +1461,8 @@ $('#main').addEventListener('click', e => {
   if (!c) return;
   if (d.goto) { st.view = d.goto; return render(); }
   if (b.id === 'mprev' || b.id === 'mnext') { const [y, m] = st.month.split('-').map(Number), n = new Date(Date.UTC(y, m - 1 + (b.id === 'mprev' ? -1 : 1), 1)); st.month = n.toISOString().slice(0, 7); return render(); }
-  if (b.id === 'print') { fitPrint(); return print(); }
+  if (b.id === 'print') return printMonth(false);
+  if (b.id === 'pdfm') return printMonth(true);
   if (d.preview) return startPreview(d.preview).catch(err => setSync(err.message, true));
   if (b.id === 'unlock') { if (!isAdmin()) return; editable().unlocked = true; render(); say('Turni sbloccati: nuova bozza aperta'); return toast('Turni sbloccati: puoi modificarli. Ripubblica il mese quando hai finito.'); }
   if (b.id === 'clearwk') return openClear();
