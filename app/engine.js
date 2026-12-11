@@ -88,11 +88,11 @@
     const w = weekOf(emp, weekKey);
     if (w.target != null) return { value: w.target, source: 'settimana' };
     if (emp.profile && emp.profile.defaultTarget != null) return { value: emp.profile.defaultTarget, source: 'persona' };
-    return { value: company.settings.allowedTargets[0], source: 'azienda' };
+    const d = company.settings.defaultTarget;
+    return { value: Number.isFinite(d) && d > 0 ? d : company.settings.allowedTargets[0], source: 'azienda' };
   }
-  function allowedTargets(company, emp) {
-    return (emp.profile && emp.profile.allowedTargets) || company.settings.allowedTargets;
-  }
+  /** Target suggeriti dall'azienda (scorciatoie): non sono un limite, ogni persona può avere qualsiasi numero di ore. */
+  function allowedTargets(company) { return company.settings.allowedTargets; }
   /** Tipo di autorizzazione con cui l'amministratore accetta, per una sola settimana, un monte ore diverso. */
   const ONE_OFF = 'monte ore una tantum';
   function authorizationsFor(company, empId, weekKey) {
@@ -154,7 +154,6 @@
         id: emp.id, name: (emp.firstName + ' ' + (emp.lastName || '')).trim(), baseStoreId: emp.baseStoreId,
         // Con un monte ore accettato una tantum il target della settimana diventa quello: se i turni cambiano, i controlli tornano.
         target: one ? one.targetMinutes : t.value, targetSource: one ? 'una tantum' : t.source, baseTarget: t.value, oneOff: one,
-        targetAllowed: !!one || allowedTargets(company, emp).includes(t.value) || !!(auth && auth.targetMinutes === t.value),
         authorization: auth, allowedTemplateIds: allowedTpl,
         // Fasce concesse solo dall'eccezione (es. il parziale delle 39 ore): le mette a mano l'amministratore, il generatore no.
         manualTemplateIds: new Set((auth ? auth.templateIds || [] : []).filter(id => !base.includes(id) && !dayOnly.includes(id))),
@@ -552,11 +551,14 @@
       }
       const tot = list.reduce((n, s) => n + s.end - s.start, 0);
       const durs = [...e.allowedTemplateIds].map(id => input.templates[id].duration);
-      if (!e.targetAllowed) add('bloccante', 'target-non-ammesso', `${e.name}: target di ${hours(e.target)} non ammesso senza autorizzazione.`, { empId: e.id }, 'Scegliere un target ammesso o registrare un\'eccezione.');
       const oneTxt = e.oneOff ? ' (accettate una tantum)' : '';
-      if (!e.oneOff && !compose(e.target, durs)) {
-        add('bloccante', 'target-non-componibile', `${e.name}: il target di ${hours(e.target)} non è raggiungibile con turni da ${[...new Set(durs)].map(hours).join(', ') || 'nessuna durata'}; autorizzare un turno parziale.`, { empId: e.id }, 'Autorizzare un turno parziale o personalizzato, oppure scegliere un target componibile.');
-      } else if (tot < e.target) {
+      // Il target è libero (qualsiasi numero di ore). Se con le durate delle fasce non si raggiunge esattamente, è solo un avviso.
+      const composable = e.oneOff || compose(e.target, durs);
+      if (!composable) {
+        add('avviso', 'target-non-componibile', `${e.name}: il target di ${hours(e.target)} non è raggiungibile con turni da ${[...new Set(durs)].map(hours).join(', ') || 'nessuna durata'} (assegnate ${hours(tot)}).`, { empId: e.id },
+          'Aggiungi a mano un turno di durata diversa, oppure accetta le ore effettive con «Accetta … ore», o cambia il target.');
+      }
+      if (composable && tot < e.target) {
         const manualMissing = e.manualTemplateIds && e.manualTemplateIds.size && !list.some(s => e.manualTemplateIds.has(s.templateId));
         if (manualMissing) add('bloccante', 'target-mancante', `${e.name}: target ${hours(e.target)} (eccezione autorizzata), assegnate ${hours(tot)}; mancano ${hours(e.target - tot)}: il turno autorizzato va aggiunto a mano.`, { empId: e.id },
           `Aggiungere a mano il turno ${[...e.manualTemplateIds].map(id => input.templates[id] ? fmtRange(input.templates[id].start, input.templates[id].end) : '').join(', ')} in un giorno a scelta, anche accanto a un altro turno.`);
@@ -624,7 +626,7 @@
 
   /** Problemi «bloccanti» che sono solo lacune (turni scoperti, ore da completare): si possono pubblicare come orario
    *  provvisorio. Gli altri (sovrapposizioni, indisponibilità, limiti, negozio chiuso…) sono errori veri. */
-  const GAP_CODES = new Set(['copertura-mancante', 'compresenza-scoperta', 'doppia-copertura', 'target-mancante', 'target-superato', 'target-non-componibile', 'target-non-ammesso', 'alternanza']);
+  const GAP_CODES = new Set(['copertura-mancante', 'compresenza-scoperta', 'doppia-copertura', 'target-mancante', 'target-superato', 'target-non-componibile', 'alternanza']);
   const isGap = i => GAP_CODES.has(i.code);
   /** Le caselle ancora da assegnare, da mostrare alle colleghe in un orario provvisorio. */
   function openSlots(input, issues) {

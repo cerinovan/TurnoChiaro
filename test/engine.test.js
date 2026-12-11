@@ -135,7 +135,8 @@ test('39 ore: impossibili con soli turni da 6, possibili con turno parziale auto
   e.weeks[WEEK] = { target: 2340 };
   let inp = E.resolveInput(c, WEEK);
   let v = E.validate(inp, E.generate(inp).shifts);
-  assert.ok(codes(v).includes('target-non-ammesso'));
+  assert.ok(!codes(v).includes('target-non-ammesso'), 'il target è libero: nessun «non ammesso»');
+  assert.equal(v.find(i => i.code === 'target-non-componibile').level, 'avviso', 'non componibile: solo un avviso');
   const msg = v.find(i => i.code === 'target-non-componibile').msg;
   assert.match(msg, /39 ore non è raggiungibile con turni da 6 ore/);
   c.authorizations.push({ empId: 'e-mar', weekKey: WEEK, status: 'approvata', targetMinutes: 2340, templateIds: ['a-par'], reason: 'Inventario di fine anno', by: 'Sara Conti' });
@@ -394,4 +395,22 @@ test('weekend a rotazione: i weekend lavorati si distribuiscono tra le persone d
   const inp = E.resolveInput(c, E.addDays(WEEK, 14)), load = id => inp.employees.find(e => e.id === id).weekendLoad;
   assert.ok(Object.values(inp.employees).every(e => typeof e.weekendLoad === 'number'));
   assert.ok(load('e-ann') === 0, 'chi non lavora nel weekend ha carico zero');
+});
+
+test('target libero: qualsiasi numero di ore, default aziendale esplicito, nessun blocco per target fuori catalogo', () => {
+  const c = A(), giu = c.employees.find(e => e.id === 'e-giu');
+  giu.weeks[WEEK] = { target: 29 * 60 };                       // 29 ore: non è nel catalogo 24/30/36 e non è multiplo di 6
+  let inp = E.resolveInput(c, WEEK), e = inp.employees.find(x => x.id === 'e-giu');
+  assert.equal(e.target, 1740); assert.equal(e.targetSource, 'settimana');
+  const g = E.generate(inp), v = E.validate(inp, g.shifts);
+  assert.ok(!v.some(i => i.level === 'bloccante' && /^target/.test(i.code) && i.code !== 'target-superato'), 'nessun blocco sui target');
+  assert.ok(v.some(i => i.code === 'target-non-componibile' && i.level === 'avviso'));
+  assert.ok(!v.some(i => i.code === 'target-superato'), 'il generatore non supera mai il target');
+  // default aziendale esplicito; senza, il primo suggerimento
+  delete giu.weeks[WEEK]; giu.profile.defaultTarget = null;
+  assert.equal(E.employeeTarget(c, giu, WEEK).value, c.settings.allowedTargets[0]);
+  c.settings.defaultTarget = 1980;
+  assert.deepEqual(E.employeeTarget(c, giu, WEEK), { value: 1980, source: 'azienda' });
+  giu.profile.defaultTarget = 1500;
+  assert.deepEqual(E.employeeTarget(c, giu, WEEK), { value: 1500, source: 'persona' });
 });
