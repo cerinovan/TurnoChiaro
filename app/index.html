@@ -663,8 +663,9 @@ function viewPeople() {
     const days = [0, 1, 2, 3, 4, 5, 6];
     const wk = (e.weeks[st.week] || {}).avail || {};
     if (e.active === false) return `<div class="panel inactive"><div class="phead"><h2>${avatar(e.id, e.firstName + ' ' + e.lastName)}${esc(e.firstName + ' ' + e.lastName)}</h2><span class="note">Non attiva</span>${adm ? `<button data-pact="${esc(e.id)}">Riattiva</button>` : ''}</div></div>`;
-    return `<div class="panel"><div class="phead"><h2>${avatar(e.id, e.firstName + ' ' + e.lastName)}${esc(e.firstName + ' ' + e.lastName)}</h2><span class="note">Base: ${esc((c.stores.find(x => x.id === e.baseStoreId) || {}).name || 'nessuno')} (informativo) · ${E.hours(s.assigned)} / ${E.hours(t.value)}</span><span class="row"><button data-preview="${esc(e.id)}" title="Anteprima dell'app vista da questa persona">Vedi come ${esc(e.firstName)}</button>${adm ? `<button data-pact="${esc(e.id)}">Disattiva</button>` : ''}</span></div>
+    return `<div class="panel"><div class="phead"><h2>${avatar(e.id, e.firstName + ' ' + e.lastName)}${esc(e.firstName + ' ' + e.lastName)}</h2><span class="note">${E.hours(s.assigned)} / ${E.hours(t.value)}</span><span class="row"><button data-preview="${esc(e.id)}" title="Anteprima dell'app vista da questa persona">Vedi come ${esc(e.firstName)}</button>${adm ? `<button data-pact="${esc(e.id)}">Disattiva</button>` : ''}</span></div>
       <div class="row" style="margin-top:10px">
+        <label>Negozio base <select data-pbase="${esc(e.id)}"${adm ? '' : ' disabled'}><option value="">Nessuno</option>${c.stores.filter(x => x.active !== false || x.id === e.baseStoreId).map(x => `<option value="${esc(x.id)}"${x.id === e.baseStoreId ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
         <label>Target settimana <select data-target="${e.id}">${opts}</select></label>${inh(t.source)}
         ${!E.compose(2340, durs) ? `<button data-auth="${e.id}"${adm ? '' : ' disabled title="Solo amministratore"'}>${auth ? 'Eccezione registrata' : 'Richiedi 39 ore…'}</button>` : ''}
       </div>
@@ -1266,6 +1267,7 @@ $('#main').addEventListener('change', e => {
   if (d.avw) return guard(() => { const em = empOf(d.avw), day = d.avw.split('|')[1], r = parseRanges(t.value), w = em.weeks[st.week] = em.weeks[st.week] || {}; w.avail = w.avail || {}; if (r === null) delete w.avail[day]; else w.avail[day] = r; });
   if (d.ovl) return guard(() => { const s = c.stores.find(x => x.id === d.ovl.split('|')[0]); s.overlapDays[d.ovl.split('|')[1]] = t.checked; audit(`${s.name}: compresenza ${E.GIORNI[d.ovl.split('|')[1]]} ${t.checked ? 'attivata' : 'tolta'}`); });
   if (!isAdmin()) return;
+  if (d.pbase !== undefined) return guard(() => { const em = c.employees.find(x => x.id === d.pbase); em.baseStoreId = t.value || null; audit(`${em.firstName} ${em.lastName}: negozio base ${(c.stores.find(x => x.id === t.value) || {}).name || 'nessuno'}`); say('Negozio base aggiornato'); });
   if (d.pmail || d.pacc) return guard(() => {
     const em = c.employees.find(x => x.id === (d.pmail || d.pacc));
     if (d.pmail) {
