@@ -1,7 +1,7 @@
 /* Service worker: l'app si apre anche senza rete (i dati richiedono comunque la connessione).
  * Strategia "prima la rete": gli aggiornamenti arrivano subito, la copia locale serve solo offline. */
 const CACHE = 'turnochiaro-__VERSION__';
-const SHELL = ['./', 'index.html', 'guida.html', 'engine.js', 'adapter.js', 'data.js', 'demo.js', 'import-dicembre.js', 'config.js', 'manifest.webmanifest',
+const SHELL = ['./', 'index.html', 'guida.html', 'engine.js', 'adapter.js', 'data.js', 'demo.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/apple-touch-icon.png',
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });

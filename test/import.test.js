@@ -1,5 +1,5 @@
 const test = require('node:test'), assert = require('node:assert');
-const E = require('../app/engine.js'), D = require('../app/demo.js'), I = require('../app/import-dicembre.js');
+const E = require('../app/engine.js'), D = require('../app/demo.js'), I = require('./fixtures/dicembre-2026.js');
 
 function company() {
   const c = D.build().companies ? D.build().companies[0] : D.build()[0];

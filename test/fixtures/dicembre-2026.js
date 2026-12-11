@@ -1,8 +1,8 @@
-/* Calendario di dicembre 2026 trascritto dal foglio cartaceo, e la funzione che lo carica in un'azienda.
+/* Calendario di dicembre 2026 trascritto dal foglio cartaceo (già caricato una volta nell'app, ora usato solo dai test).
  * La funzione lavora sui dati dell'app (come le modifiche fatte a mano): il salvataggio e i controlli del server
  * restano quelli di sempre. Si può rifare più volte: riusa persone, fasce e negozi già creati con lo stesso nome. */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./engine.js'));
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('../../app/engine.js'));
   else root.TurnoImport = factory(root.TurnoEngine);
 })(typeof self !== 'undefined' ? self : this, function (E) {
   'use strict';

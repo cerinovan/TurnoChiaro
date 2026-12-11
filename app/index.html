@@ -288,8 +288,6 @@ th{font-size:13px;font-weight:600;color:var(--mute)}
 .auth .row button{flex:1 1 auto}
 dialog{border:0;border-radius:18px;padding:0;width:min(520px,94vw);background:var(--bg);color:var(--ink);box-shadow:0 20px 60px rgb(23 23 31/.25)}
 .pubpanel{display:grid;gap:8px}.pubissues{margin:0}.pubissues li{font-size:14px}button.link{background:none;border:0;padding:0;min-height:0;color:var(--brand);text-decoration:underline;font-weight:600;cursor:pointer}
-.implist{margin:0;padding-left:20px;display:grid;gap:6px;font-size:14px}
-.implist label{display:flex;gap:8px;align-items:flex-start;font-weight:400}.implist input[type=checkbox]{flex:none;margin-top:2px}
 dialog{max-height:92vh;overflow:auto}
 dialog::backdrop{background:rgb(23 23 31/.45)}
 dialog form{padding:22px;display:grid;gap:12px}
@@ -345,7 +343,6 @@ dialog label{display:grid;gap:4px;font-size:14px;font-weight:600}
 <script src="adapter.js"></script>
 <script src="data.js"></script>
 <script src="demo.js"></script>
-<script src="import-dicembre.js"></script>
 <script>
 {
 const LOGO = `<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#4338ca"/><rect x="13" y="17" width="38" height="32" rx="6" fill="#fff"/><rect x="13" y="17" width="38" height="8" rx="4" fill="#c7c2ff"/><rect x="18" y="30" width="8" height="6" rx="2" fill="#4338ca"/><rect x="28" y="30" width="8" height="6" rx="2" fill="#f0c43a"/><rect x="38" y="30" width="8" height="6" rx="2" fill="#4338ca"/><rect x="18" y="39" width="8" height="6" rx="2" fill="#4338ca"/><rect x="28" y="39" width="8" height="6" rx="2" fill="#c7c2ff"/></svg>`;
@@ -634,7 +631,6 @@ function viewSettings() {
   const used = id => Object.values(c.plans).some(p => p.versions.length && p.shifts.some(s => s.templateId === id));
   return `<section class="band"><div class="page"><div class="intro"><h1>Impostazioni</h1><p class="note">${esc(c.legalName)} · fuso ${esc(c.timezone)} · ${adm ? 'Sei amministratore di questa azienda.' : 'Sei pianificatore: le impostazioni sono in sola lettura' + (cloud ? ', e il server lo verifica.' : '.')}</p></div>
   ${cfg.length ? `<ul class="issues">${cfg.map(i => `<li class="${i.level}"><b>${i.level}</b> ${esc(i.msg)}</li>`).join('')}</ul>` : ''}
-  ${adm && window.TurnoImport ? `<div class="panel"><h2>Calendario di dicembre 2026</h2><p class="note">Carica i turni del foglio cartaceo (30 novembre – 31 dicembre) e sostituisce le prove di quelle settimane. Prima di confermare vedi cosa cambia.</p><button id="impd" class="pri">Importa dicembre…</button></div>` : ''}
   <div class="panel"><h2>Catalogo fasce</h2><div class="scroll"><table><thead><tr><th>Nome</th><th>Orario</th><th>Durata</th><th>Tipo</th><th>Stato</th><th></th></tr></thead><tbody>
   ${c.templates.map(t => `<tr><td>${esc(t.name)}</td><td class="num">${E.fmtRange(t.start, t.end)}</td><td>${E.hours(t.end - t.start)}</td><td>${{ standard: 'Standard', overlap: 'Compresenza', custom: 'Personalizzata' }[t.type]}</td><td>${t.enabled ? 'Abilitata' : 'Disattivata'}${t.enabledBy ? `<span class="inh">da ${esc(t.enabledBy)}, ${esc(t.enabledAt)}</span>` : ''}</td><td><button data-toggle="${t.id}"${adm ? '' : ' disabled'}>${t.enabled ? 'Disattiva' : 'Riattiva'}</button>${used(t.id) ? '' : ` <button data-del="${t.id}"${adm ? '' : ' disabled'}>Elimina</button>`}</td></tr>`).join('')}
   </tbody></table></div>
@@ -728,48 +724,6 @@ function openAuth(empId) {
     $('#dlg').close(); render();
   };
   $('#dlg').showModal(); $('#aR').focus();
-}
-
-// ---------- Importazione del calendario di dicembre ----------
-function openImport() {
-  const c = co(), I = window.TurnoImport, pv = I.preview(c), f = $('#dlgF');
-  f.oninput = null;
-  const fmtW = w => weekRange(w, E.weekDates(w)[6]);
-  const others = c.employees.filter(e => e.active !== false && !I.PEOPLE.some(n => n.toLowerCase() === String(e.firstName).trim().toLowerCase()));
-  const draw = () => {
-    const sid = $('#iS') ? $('#iS').value : (pv.stores[0] || {}).id;
-    const ostores = pv.stores.filter(s => s.id !== sid);
-    return `<h2 id="dlgT">Importa dicembre 2026</h2>
-    <p class="note" style="margin:0">${pv.shifts} turni dal 30 novembre al 31 dicembre, come sul foglio. Restano da pianificare solo sabato 2 e domenica 3 gennaio.</p>
-    <label>Negozio dei turni<select id="iS">${pv.stores.map(s => `<option value="${esc(s.id)}"${s.id === sid ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
-    <h3>Persone</h3><ul class="implist">${pv.people.map(p => `<li>${esc(p.name)} — ${p.found ? 'già registrata' : p.name === 'Melissa' ? 'verrà creata, non attiva (un solo turno, il 30/11)' : 'verrà creata'}</li>`).join('')}</ul>
-    <h3>Cosa cambia</h3><ul class="implist">
-      <li><label><input type="checkbox" id="iF" checked> Orario 09:00–21:00 tutti i giorni nel negozio scelto</label></li>
-      <li>Orari speciali: 24/12 09:00–20:00, 25/12 chiuso, 31/12 09:00–18:00, 1/1 chiuso</li>
-      <li>Compresenza 13–19 solo nei giorni in cui c'è sul foglio</li>
-      <li>Nuove fasce 9–14, 14–20 (24/12) e 12–18 (31/12); negozio «Adigeo» per il turno di Anna del 30/11</li>
-      <li>Ore della settimana di ognuna = ore del foglio (dove non sono 24, 30 o 36 viene registrata un'eccezione motivata)</li>
-      ${ostores.map(s => `<li><label><input type="checkbox" data-rs="${esc(s.id)}" checked> Disattiva il negozio di prova «${esc(s.name)}»</label></li>`).join('')}
-      ${others.map(e => `<li><label><input type="checkbox" data-rp="${esc(e.id)}" checked> Disattiva la persona di prova «${esc((e.firstName + ' ' + (e.lastName || '')).trim())}»</label></li>`).join('')}
-    </ul>
-    <h3>Turni sostituiti</h3><ul class="implist">${pv.weeks.map(w => `<li>${esc(fmtW(w.week))}: ${w.shifts ? `${w.shifts} turni di prova${w.status === 'pubblicato' ? ' (pubblicati: restano nello storico, si apre una nuova bozza)' : ''}` : 'vuota'}</li>`).join('')}</ul>
-    <p class="note">Disattivare non cancella: negozi e persone si riattivano dalle loro schede. I turni importati restano in bozza: pubblica ogni settimana da Pianificazione quando l'hai controllata.</p>
-    <div class="row" style="justify-content:flex-end"><button value="cancel" formnovalidate>Annulla</button><button type="button" id="iOk" class="pri"${pv.stores.length ? '' : ' disabled'}>Importa</button></div>`;
-  };
-  f.innerHTML = draw();
-  f.onchange = e => { if (e.target.id === 'iS') { const keep = [...f.querySelectorAll('input[type=checkbox]')].map(x => [x.id || x.dataset.rs || x.dataset.rp, x.checked]); f.innerHTML = draw(); keep.forEach(([k, v]) => { const x = f.querySelector(`#${CSS.escape(k)}, [data-rs="${CSS.escape(k)}"], [data-rp="${CSS.escape(k)}"]`); if (x) x.checked = v; }); bind(); } };
-  const bind = () => { $('#iOk').onclick = () => {
-    try {
-      const r = I.apply(c, { storeId: $('#iS').value, by: data.user.name, now: now(), fullDay: $('#iF').checked,
-        retireStores: [...f.querySelectorAll('[data-rs]:checked')].map(x => x.dataset.rs), retirePeople: [...f.querySelectorAll('[data-rp]:checked')].map(x => x.dataset.rp) });
-      audit(`Importato il calendario di dicembre 2026 in ${r.storeName}: ${r.summary.reduce((n, x) => n + x.after, 0)} turni${r.created.length ? '; persone create: ' + r.created.join(', ') : ''}${r.log.length ? '; ' + r.log.join('; ') : ''}`);
-      $('#dlg').close(); f.onchange = null;
-      st.view = 'plan'; st.week = '2026-12-14'; render(); persist();
-      toast('Dicembre importato: ' + r.summary.reduce((n, x) => n + x.after, 0) + ' turni in ' + r.storeName + '. Controlla e pubblica settimana per settimana.');
-    } catch (err) { say(err.message); alert(err.message); }
-  }; };
-  bind();
-  $('#dlg').showModal();
 }
 
 // ---------- Vista dipendente, anteprima e calendario mensile ----------
@@ -1077,7 +1031,6 @@ $('#main').addEventListener('click', e => {
   if (d.toggle) return guard(() => { const t = c.templates.find(x => x.id === d.toggle); t.enabled = !t.enabled; t.enabledBy = data.user.name; t.enabledAt = now(); audit(`Fascia ${t.name} ${t.enabled ? 'riattivata' : 'disattivata'}`); });
   if (d.del) return guard(() => { c.templates = c.templates.filter(x => x.id !== d.del); audit('Fascia eliminata'); });
   if (b.id === 'tadd') return guard(() => { const s = E.toMin($('#ts').value), en = E.toMin($('#te').value); if (en <= s) throw new Error('La fine deve seguire l\'inizio.'); const name = $('#tn').value.trim() || E.fmtRange(s, en); c.templates.push({ id: newId(), name, start: s, end: en, type: $('#tt').value, enabled: true, enabledBy: data.user.name, enabledAt: now() }); audit(`Fascia aggiunta: ${name} ${E.fmtRange(s, en)}`); });
-  if (b.id === 'impd') return openImport();
   if (b.id === 'tsave') return guard(() => { const v = $('#targets').value.split(',').map(x => Math.round(Number(x.trim().replace(',', '.')) * 60)).filter(x => x > 0); if (!v.length) throw new Error('Indica almeno un target.'); c.settings.allowedTargets = v; audit('Target ammessi: ' + v.map(x => x / 60).join(', ') + ' ore'); });
   if (d.addex) return guard(() => { const s = c.stores.find(x => x.id === d.addex), date = $('#exd-' + s.id).value.trim(); if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Data nel formato AAAA-MM-GG.'); const r = parseRanges($('#exr-' + s.id).value) || []; s.exceptions[date] = { ranges: r, reason: $('#exm-' + s.id).value.trim() || 'Eccezione' }; audit(`${s.name}: eccezione ${date} ${rangesTxt(r)}`); });
   if (d.rmex) return guard(() => { const [sid, date] = d.rmex.split('|'); delete c.stores.find(x => x.id === sid).exceptions[date]; audit('Eccezione rimossa ' + date); });
