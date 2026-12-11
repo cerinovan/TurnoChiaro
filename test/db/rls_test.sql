@@ -348,6 +348,26 @@ select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
 select pg_temp.fails('update employees set color = ''#112233'' where code = ''E1''', 'il pianificatore cambia il colore');
 reset role;
 
+-- Eccezioni revocabili: solo un amministratore, solo da approvata a revocata, nient'altro cambia.
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+insert into authorizations (company_id, employee_id, week_start, exception_type, target_minutes, template_ids, reason)
+  select v, :'emp_id', '2027-03-01', 'eccezione', 2040, '[]', 'prova revoca' from ids where k = 'A';
+select pg_temp.fails('update authorizations set reason = ''altro'' where reason = ''prova revoca''', 'cambiare il motivo di un''eccezione');
+select pg_temp.fails('update authorizations set target_minutes = 3000 where reason = ''prova revoca''', 'cambiare le ore di un''eccezione');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+update authorizations set status = 'revocata' where reason = 'prova revoca';
+select pg_temp.ok((select count(*) from authorizations where reason = 'prova revoca' and status = 'approvata') = 1, 'il pianificatore non revoca');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+update authorizations set status = 'revocata' where reason = 'prova revoca';
+select pg_temp.ok((select status from authorizations where reason = 'prova revoca') = 'revocata', 'l''amministratore revoca l''eccezione');
+select pg_temp.fails('update authorizations set status = ''approvata'' where reason = ''prova revoca''', 'riapprovare una revocata');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.ok((select count(*) from authorizations where reason = 'prova revoca') = 0, 'un''altra azienda non la vede');
+reset role;
+
 -- Scartare tutte le bozze: pianificatore e amministratore; le versioni pubblicate restano; un dipendente o un'altra azienda no.
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
 select pg_temp.fails(format('select discard_drafts(%L)', (select v from ids where k = 'A')), 'scartare le bozze di un''altra azienda');

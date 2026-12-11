@@ -93,20 +93,16 @@
   }
   /** Target suggeriti dall'azienda (scorciatoie): non sono un limite, ogni persona può avere qualsiasi numero di ore. */
   function allowedTargets(company) { return company.settings.allowedTargets; }
-  /** Tipo di autorizzazione con cui l'amministratore accetta, per una sola settimana, un monte ore diverso. */
-  const ONE_OFF = 'monte ore una tantum';
   function authorizationsFor(company, empId, weekKey) {
     return (company.authorizations || []).filter(a => a.empId === empId && a.weekKey === weekKey && a.status === 'approvata');
   }
-  /** L'eccezione di settimana (es. 39 ore con turno parziale): la più recente che non sia un monte ore una tantum. */
-  function authorizationFor(company, empId, weekKey) {
-    const l = authorizationsFor(company, empId, weekKey).filter(a => a.exceptionType !== ONE_OFF);
-    return l.length ? l[l.length - 1] : null;
-  }
-  /** Monte ore accettato una tantum: vale l'ultimo registrato. */
-  function oneOffFor(company, empId, weekKey) {
-    const l = authorizationsFor(company, empId, weekKey).filter(a => a.exceptionType === ONE_OFF);
-    return l.length ? l[l.length - 1] : null;
+  /** Eccezione della settimana: l'amministratore accetta, per una persona e una settimana, ore diverse dal solito
+   *  (qualsiasi numero), con in più, se serve, un turno di durata diversa (fasce personalizzate, messe a mano).
+   *  Vale l'ultima registrata e approvata (non revocata); le fasce di eventuali eccezioni precedenti ancora attive si sommano. */
+  function exceptionFor(company, empId, weekKey) {
+    const l = authorizationsFor(company, empId, weekKey);
+    if (!l.length) return null;
+    return Object.assign({}, l[l.length - 1], { templateIds: [...new Set(l.flatMap(a => a.templateIds || []))] });
   }
   function employeeAvailability(emp, weekKey, date) {
     const d = dow(date), w = weekOf(emp, weekKey);
@@ -145,18 +141,18 @@
     });
     const employees = company.employees.filter(e => e.active !== false).map(emp => {
       const t = employeeTarget(company, emp, weekKey);
-      const auth = authorizationFor(company, emp.id, weekKey), one = oneOffFor(company, emp.id, weekKey);
+      const exc = exceptionFor(company, emp.id, weekKey);
       const base = (emp.profile && emp.profile.templateIds) || company.templates.filter(x => x.type !== 'custom').map(x => x.id);
       const dayOnly = emp.profile && emp.profile.templateIds ? [] : [...dayTpl];
-      const allowedTpl = new Set([...base, ...dayOnly, ...(auth ? auth.templateIds || [] : [])].filter(id => tpl[id] && tpl[id].enabled));
+      const allowedTpl = new Set([...base, ...dayOnly, ...(exc ? exc.templateIds : [])].filter(id => tpl[id] && tpl[id].enabled));
       const avail = {}; dates.forEach(d => { avail[d] = employeeAvailability(emp, weekKey, d).ranges; });
       return {
         id: emp.id, name: (emp.firstName + ' ' + (emp.lastName || '')).trim(), baseStoreId: emp.baseStoreId,
-        // Con un monte ore accettato una tantum il target della settimana diventa quello: se i turni cambiano, i controlli tornano.
-        target: one ? one.targetMinutes : t.value, targetSource: one ? 'una tantum' : t.source, baseTarget: t.value, oneOff: one,
-        authorization: auth, allowedTemplateIds: allowedTpl,
-        // Fasce concesse solo dall'eccezione (es. il parziale delle 39 ore): le mette a mano l'amministratore, il generatore no.
-        manualTemplateIds: new Set((auth ? auth.templateIds || [] : []).filter(id => !base.includes(id) && !dayOnly.includes(id))),
+        // Con un'eccezione della settimana le ore sono quelle accettate: se i turni cambiano, i controlli tornano.
+        target: exc ? exc.targetMinutes : t.value, targetSource: exc ? 'eccezione' : t.source, baseTarget: t.value, exception: exc,
+        allowedTemplateIds: allowedTpl,
+        // Fasce concesse solo dall'eccezione (turno di durata diversa): le mette a mano l'amministratore, il generatore no.
+        manualTemplateIds: new Set((exc ? exc.templateIds : []).filter(id => !base.includes(id) && !dayOnly.includes(id))),
         allowedStoreIds: emp.profile && emp.profile.storeIds && emp.profile.storeIds.length ? new Set(emp.profile.storeIds) : null,
         avail, limits: emp.limits || {}
       };
@@ -551,9 +547,9 @@
       }
       const tot = list.reduce((n, s) => n + s.end - s.start, 0);
       const durs = [...e.allowedTemplateIds].map(id => input.templates[id].duration);
-      const oneTxt = e.oneOff ? ' (accettate una tantum)' : '';
+      const oneTxt = e.exception ? ' (eccezione della settimana)' : '';
       // Il target è libero (qualsiasi numero di ore). Se con le durate delle fasce non si raggiunge esattamente, è solo un avviso.
-      const composable = e.oneOff || compose(e.target, durs);
+      const composable = e.exception || compose(e.target, durs);
       if (!composable) {
         add('avviso', 'target-non-componibile', `${e.name}: il target di ${hours(e.target)} non è raggiungibile con turni da ${[...new Set(durs)].map(hours).join(', ') || 'nessuna durata'} (assegnate ${hours(tot)}).`, { empId: e.id },
           'Aggiungi a mano un turno di durata diversa, oppure accetta le ore effettive con «Accetta … ore», o cambia il target.');
@@ -563,8 +559,8 @@
         if (manualMissing) add('bloccante', 'target-mancante', `${e.name}: target ${hours(e.target)} (eccezione autorizzata), assegnate ${hours(tot)}; mancano ${hours(e.target - tot)}: il turno autorizzato va aggiunto a mano.`, { empId: e.id },
           `Aggiungere a mano il turno ${[...e.manualTemplateIds].map(id => input.templates[id] ? fmtRange(input.templates[id].start, input.templates[id].end) : '').join(', ')} in un giorno a scelta, anche accanto a un altro turno.`);
         else {
-          // Senza turni extra automatici le ore mancanti sono un avviso (salvo un monte ore accettato una tantum).
-          const soft = input.rules && !input.rules.extras && !e.oneOff;
+          // Senza turni extra automatici le ore mancanti sono un avviso (salvo un'eccezione della settimana).
+          const soft = input.rules && !input.rules.extras && !e.exception;
           add(soft ? 'avviso' : 'bloccante', 'target-mancante', `${e.name}: target ${hours(e.target)}${oneTxt}, assegnate ${hours(tot)}; mancano ${hours(e.target - tot)}${explainDeficit(input, e, list)}`, { empId: e.id },
             soft ? 'Se servono, aggiungi a mano un turno extra (anche trascinando il nome dalla legenda); oppure cambia il target della settimana.' : 'Aggiungere un turno, ampliare la disponibilità o cambiare il target della settimana.');
         }
@@ -581,8 +577,10 @@
       const gap = alternationGap(input, e, list);
       if (gap) add(input.rules.alternation, 'alternanza', `${e.name}: in settimana fa solo turni di ${PARTS[gap]} (${list.length}); mattine e pomeriggi vanno alternati.`, { empId: e.id },
         `Scambiare un turno di ${PARTS[gap]} con uno di ${PARTS[gap === 'M' ? 'P' : 'M']} di un collega (trascinandolo) o rigenerare la proposta.`);
-      if (e.oneOff) add('info', 'una-tantum', `${e.name}: ${hours(e.oneOff.targetMinutes)} invece di ${hours(e.baseTarget)} questa settimana, accettate una tantum da ${e.oneOff.by || 'un amministratore'}${e.oneOff.at ? ' il ' + e.oneOff.at : ''} — «${e.oneOff.reason}».`, { empId: e.id });
-      if (e.authorization) add('info', 'eccezione', `${e.name}: eccezione autorizzata da ${e.authorization.by} — «${e.authorization.reason}».`, { empId: e.id });
+      if (e.exception) {
+        const x = e.exception, tp = [...(x.templateIds || [])].filter(id => input.templates[id]).map(id => fmtRange(input.templates[id].start, input.templates[id].end));
+        add('info', 'eccezione', `${e.name}: ${hours(x.targetMinutes)} invece di ${hours(e.baseTarget)} questa settimana (eccezione accettata da ${x.by || 'un amministratore'}${x.at ? ' il ' + x.at : ''} — «${x.reason}»)${tp.length ? '; turno di durata diversa: ' + tp.join(', ') : ''}.`, { empId: e.id });
+      }
     });
     const rank = { bloccante: 0, avviso: 1, info: 2 };
     return issues.sort((a, b) => rank[a.level] - rank[b.level]);
@@ -620,7 +618,7 @@
   function summary(input, shifts) {
     return input.employees.map(e => {
       const tot = shifts.filter(s => s.empId === e.id).reduce((n, s) => n + s.end - s.start, 0);
-      return { empId: e.id, name: e.name, target: e.target, base: e.baseTarget != null ? e.baseTarget : e.target, oneOff: !!e.oneOff, assigned: tot, diff: tot - e.target, extra: shifts.filter(s => s.empId === e.id && s.kind === 'extra').length };
+      return { empId: e.id, name: e.name, target: e.target, base: e.baseTarget != null ? e.baseTarget : e.target, exception: !!e.exception, assigned: tot, diff: tot - e.target, extra: shifts.filter(s => s.empId === e.id && s.kind === 'extra').length };
     });
   }
 
@@ -650,6 +648,6 @@
   }
 
   return { GIORNI, toMin, fmt, fmtRange, hours, addDays, dow, weekStartOf, weekDates, overlaps, within, compose,
-    resolveOpening, resolveInput, employeeTarget, employeeAvailability, allowedTargets, authorizationFor, oneOffFor, ONE_OFF, overlapRequired, isGap, openSlots, GAP_CODES, restsUnited,
+    resolveOpening, resolveInput, employeeTarget, employeeAvailability, allowedTargets, exceptionFor, overlapRequired, isGap, openSlots, GAP_CODES, restsUnited,
     reasonCannot, generate, validate, summary, validateConfig };
 });

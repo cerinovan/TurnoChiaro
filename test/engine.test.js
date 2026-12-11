@@ -300,21 +300,21 @@ test('settimana a cavallo: i giorni già pubblicati restano, gli altri si genera
   assert.ok(!E.validate(inp, g.shifts).some(i => i.code === 'sovrapposizione' || i.code === 'doppio-turno'));
 });
 
-test('monte ore una tantum: accettato dall\'amministratore per una settimana, i controlli tornano se le ore cambiano', () => {
+test('eccezione con sole ore: accettata dall\'amministratore per una settimana, i controlli tornano se le ore cambiano', () => {
   const c = A(), w = WEEK, inp = () => E.resolveInput(c, w);
   const mat = c.templates.find(t => t.start === m('09:00') && t.end === m('15:00')), pom = c.templates.find(t => t.start === m('15:00') && t.end === m('21:00'));
   const d = E.weekDates(w), sh = (i, t) => ({ id: 's' + i, empId: 'e-giu', storeId: 'st-cen', date: d[i], templateId: t.id, start: t.start, end: t.end, kind: 'required' });
   const six = [0, 1, 2, 3, 4, 5].map(i => sh(i, i % 2 ? pom : mat)); // 36 ore, target di Giulia 30
   const giu = v => E.validate(inp(), v).filter(i => i.ref.empId === 'e-giu');
   assert.ok(giu(six).some(i => i.code === 'target-superato' && i.level === 'bloccante'));
-  c.authorizations.push({ id: 'o1', empId: 'e-giu', weekKey: w, status: 'approvata', exceptionType: E.ONE_OFF, targetMinutes: 2160, templateIds: [], reason: 'inventario', by: 'Admin', at: '' });
+  c.authorizations.push({ id: 'o1', empId: 'e-giu', weekKey: w, status: 'approvata', exceptionType: 'eccezione', targetMinutes: 2160, templateIds: [], reason: 'inventario', by: 'Admin', at: '' });
   const v = giu(six);
   assert.ok(!v.some(i => /^target/.test(i.code) && i.level === 'bloccante'), 'accettate: nessun blocco sulle ore');
-  assert.ok(v.some(i => i.code === 'una-tantum' && /36 ore invece di 30 ore/.test(i.msg)));
+  assert.ok(v.some(i => i.code === 'eccezione' && /36 ore invece di 30 ore/.test(i.msg)));
   const s = E.summary(inp(), six).find(x => x.empId === 'e-giu');
-  assert.equal(s.oneOff, true); assert.equal(s.base, 1800); assert.equal(s.diff, 0);
+  assert.equal(s.exception, true); assert.equal(s.base, 1800); assert.equal(s.diff, 0);
   // Le ore cambiano: il blocco torna.
-  assert.ok(giu(six.slice(0, 5)).some(i => i.code === 'target-mancante' && /accettate una tantum/.test(i.msg)));
+  assert.ok(giu(six.slice(0, 5)).some(i => i.code === 'target-mancante' && /eccezione della settimana/.test(i.msg)));
   // Solo quella settimana.
   assert.equal(E.resolveInput(c, E.addDays(w, 7)).employees.find(e => e.id === 'e-giu').target, 1800);
 });
@@ -413,4 +413,23 @@ test('target libero: qualsiasi numero di ore, default aziendale esplicito, nessu
   assert.deepEqual(E.employeeTarget(c, giu, WEEK), { value: 1980, source: 'azienda' });
   giu.profile.defaultTarget = 1500;
   assert.deepEqual(E.employeeTarget(c, giu, WEEK), { value: 1500, source: 'persona' });
+});
+
+test('eccezione della settimana unica: ore a piacere, turno di durata diverso facoltativo, revocabile', () => {
+  const c = A(), w = WEEK, mar = () => E.resolveInput(c, w).employees.find(e => e.id === 'e-mar');
+  assert.equal(mar().exception, null);
+  // senza turno di durata diversa: 34 ore accettate
+  c.authorizations.push({ id: 'x1', empId: 'e-mar', weekKey: w, status: 'approvata', exceptionType: 'eccezione', targetMinutes: 2040, templateIds: [], reason: 'sostituzione', by: 'Admin', at: '' });
+  assert.equal(mar().target, 2040); assert.equal(mar().targetSource, 'eccezione'); assert.equal(mar().manualTemplateIds.size, 0);
+  // con il turno parziale: le ore sono quelle dell'eccezione e il turno è solo manuale
+  c.authorizations.push({ id: 'x2', empId: 'e-mar', weekKey: w, status: 'approvata', exceptionType: 'eccezione', targetMinutes: 2340, templateIds: ['a-par'], reason: 'inventario', by: 'Admin', at: '' });
+  assert.equal(mar().target, 2340); assert.ok(mar().manualTemplateIds.has('a-par'));
+  const inp = E.resolveInput(c, w), v = E.validate(inp, E.generate(inp).shifts);
+  assert.ok(v.some(i => i.code === 'target-mancante' && /va aggiunto a mano/.test(i.msg)), 'il turno corto va messo a mano');
+  assert.ok(v.some(i => i.code === 'eccezione' && /turno di durata diversa/.test(i.msg)));
+  // revoca: tornano le ore abituali e il turno non è più utilizzabile; altre settimane mai toccate
+  c.authorizations.forEach(a => { a.status = 'revocata'; });
+  assert.equal(mar().exception, null); assert.equal(mar().target, E.employeeTarget(c, c.employees.find(e => e.id === 'e-mar'), w).value);
+  assert.ok(!mar().allowedTemplateIds.has('a-par'));
+  assert.equal(E.exceptionFor(c, 'e-mar', E.addDays(w, 7)), null);
 });

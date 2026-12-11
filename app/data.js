@@ -45,11 +45,11 @@
   const setMember = (cid, uid, patch) => client.from('memberships').update(patch).eq('company_id', cid).eq('user_id', uid).select().then(must);
 
   function snapshot(c) {
-    const s = { company: json(A.companyRow(c)), stores: {}, employees: {}, templates: {}, auths: new Set(), plans: {} };
+    const s = { company: json(A.companyRow(c)), stores: {}, employees: {}, templates: {}, auths: new Map(), plans: {} };
     c.stores.forEach(x => { s.stores[x.id] = json(A.storeRow(c.id, x)); });
     c.employees.forEach(x => { s.employees[x.id] = json(A.employeeRow(c.id, x)); });
     c.templates.forEach(x => { s.templates[x.id] = json(A.templateRow(c.id, x)); });
-    c.authorizations.forEach(x => s.auths.add(x.id));
+    c.authorizations.forEach(x => s.auths.set(x.id, x.status));
     Object.entries(c.plans).forEach(([w, p]) => { s.plans[w] = planKey(p); });
     return s;
   }
@@ -91,9 +91,13 @@
     await writeRows('stores', null, s.stores, c.stores.map(x => A.storeRow(c.id, x)));
     await writeRows('employees', null, s.employees, c.employees.map(x => A.employeeRow(c.id, x)));
     for (const a of c.authorizations) {
-      if (s.auths.has(a.id)) continue;
-      must(await client.from('authorizations').insert(A.authorizationRow(c.id, a)));
-      s.auths.add(a.id);
+      if (!s.auths.has(a.id)) { must(await client.from('authorizations').insert(A.authorizationRow(c.id, a))); s.auths.set(a.id, a.status); continue; }
+      // Revoca (solo amministratore, lo verifica il database): da «approvata» a «revocata».
+      if (a.status !== s.auths.get(a.id)) {
+        const done = must(await client.from('authorizations').update({ status: a.status }).eq('id', a.id).select('id'));
+        if (!done.length) throw new Error('Solo un amministratore può revocare un\'eccezione');
+        s.auths.set(a.id, a.status);
+      }
     }
     for (const [week, p] of Object.entries(c.plans)) {
       if (p.status !== 'bozza' || (!p.scheduleId && !p.shifts.length)) continue;

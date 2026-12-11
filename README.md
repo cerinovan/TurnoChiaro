@@ -43,7 +43,7 @@ L'interfaccia nasconde le azioni non permesse, ma le regole valgono nel database
 - **Pubblicazione**: solo tramite il servizio `publish`, che ricarica i dati, li valida con lo stesso motore e
   pubblica solo se non ci sono conflitti rigidi. Le versioni pubblicate e i loro turni sono immutabili; una nuova
   pubblicazione segna la precedente come «sostituita» e salva una copia della configurazione usata.
-- **Eccezioni (es. 39 ore)**: solo amministratore, motivazione obbligatoria, autore registrato dal server.
+- **Eccezione della settimana** (ore diverse dal solito, con eventuale turno di durata diversa): solo amministratore, motivazione obbligatoria, autore registrato dal server, revocabile.
 - **Registro attività** con utente e data impostati dal server.
 
 ## Algoritmo

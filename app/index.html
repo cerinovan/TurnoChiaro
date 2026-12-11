@@ -741,9 +741,9 @@ function viewPlan() {
   const coverIds = new Set(scope ? team.filter(x => { const e = inp.employees.find(y => y.id === x.empId); return !e || e.baseStoreId !== scope; }).map(x => x.empId) : []);
   const meters = team.map(s => {
     const [, dk] = pcol(s.empId), max = Math.max(s.target, s.assigned, s.base || 0, 1), w = Math.min(100, s.assigned / max * 100);
-    const od = s.oneOff ? s.target - s.base : 0;
+    const od = s.exception ? s.target - s.base : 0;
     const over = od > 0 ? `<i class="over" style="left:${s.base / max * 100}%;width:${Math.min(s.assigned, s.target) / max * 100 - s.base / max * 100}%"></i>` : '';
-    const badge = s.oneOff ? `<span class="oneoff">${od > 0 ? '+' : '−'}${Math.abs(od) / 60} h una tantum · ${s.target / 60} invece di ${s.base / 60}</span>` : '';
+    const badge = s.exception ? `<span class="oneoff">eccezione ${od > 0 ? '+' : '−'}${Math.abs(od) / 60} h · ${s.target / 60} invece di ${s.base / 60}</span>` : '';
     const txt = s.diff === 0 ? 'a target' : s.diff < 0 ? E.hours(-s.diff) + ' mancanti' : E.hours(s.diff) + ' in più';
     const elsewhere = st.store ? p.shifts.filter(x => x.empId === s.empId && x.storeId !== st.store).reduce((n, x) => n + x.end - x.start, 0) : 0;
     return `<div class="meter" data-emp="${esc(s.empId)}">${avatar(s.empId, s.name)}<button class="name linkish" data-hours="${esc(s.empId)}" aria-label="${esc(s.name)}${coverIds.has(s.empId) ? ', in copertura' : ''}: vedi i turni contati">${esc(s.name)}${coverIds.has(s.empId) ? ' <small class="cover">in copertura</small>' : ''}</button><div class="track" role="img" aria-label="${E.hours(s.assigned)} su ${E.hours(s.target)}"><i style="width:${od > 0 ? Math.min(w, s.base / max * 100) : w}%;--pd:${dk}"></i>${over}</div><span class="v num${s.diff ? ' ko' : ''}"><b>${s.assigned / 60}/${s.target / 60} h</b> · ${txt}${s.extra ? ` · ${s.extra} extra` : ''}${elsewhere ? ` · ${E.hours(elsewhere)} in altri negozi` : ''}</span>${badge}</div>`;
@@ -881,12 +881,11 @@ function setColor(empId, hex) {
 }
 function viewPeople() {
   const c = co(), inp = input(), sum = E.summary(inp, plan().shifts), adm = isAdmin();
-  const durs = c.templates.filter(t => t.enabled && t.type !== 'custom').map(t => t.end - t.start);
   const add = adm ? `<div class="panel"><h2>Nuova persona</h2><div class="row"><input type="text" id="pf" aria-label="Nome" placeholder="Nome"><input type="text" id="pl" aria-label="Cognome" placeholder="Cognome">
     <select id="pb" aria-label="Negozio base"><option value="">Negozio base…</option>${c.stores.filter(s => s.active !== false).map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select>
     <label class="inl">Ore a settimana <input type="number" id="pt" inputmode="decimal" min="1" max="60" step="0.5" value="${E.employeeTarget(c, { profile: {} }, st.week).value / 60}" style="width:5.5em" aria-label="Ore a settimana, abituali"></label><button id="padd" class="pri">Aggiungi</button></div></div>` : '';
   return `<section class="band"><div class="page"><div class="intro"><h1>Persone</h1><p class="note">Target, disponibilità e limiti per la settimana ${dlabel(st.week)}. I valori vuoti ereditano dal livello superiore. Disponibilità: «09:00–15:00», più intervalli separati da virgola, «no» per non disponibile.</p></div>${add}` + c.employees.map(e => {
-    const t = E.employeeTarget(c, e, st.week), auth = E.authorizationFor(c, e.id, st.week), s = sum.find(x => x.empId === e.id) || { assigned: 0 };
+    const t = E.employeeTarget(c, e, st.week), exc = E.exceptionFor(c, e.id, st.week), s = sum.find(x => x.empId === e.id) || { assigned: 0 };
     const usual = E.employeeTarget(c, { profile: e.profile }, st.week);
     const quick = E.allowedTargets(c).map(v => `<button type="button" class="chipbtn${v === t.value ? ' on' : ''}" data-tq="${esc(e.id)}|${v}">${v / 60}</button>`).join('');
     const tplIds = (e.profile.templateIds) || null;
@@ -902,7 +901,7 @@ function viewPeople() {
         <div class="colrow" role="group" aria-label="Colore di ${esc(e.firstName)}"><span class="note">Colore</span>${COLOR_CHOICES.map(([n, h]) => `<button type="button" class="sw${(e.color || '').toLowerCase() === h ? ' on' : ''}" style="--sw:${h}" data-pcol="${esc(e.id)}|${h}" aria-label="${n}" aria-pressed="${(e.color || '').toLowerCase() === h}"${adm ? '' : ' disabled'}></button>`).join('')}
           <button type="button" class="linklike pickmore" data-pcpick="${esc(e.id)}"${adm ? '' : ' disabled'}>Altro colore…</button>
           ${e.color ? `<button type="button" class="linklike" data-pcol="${esc(e.id)}|"${adm ? '' : ' disabled'}>Predefinito</button>` : ''}</div>
-        ${!E.compose(2340, durs) ? `<button data-auth="${e.id}"${adm ? '' : ' disabled title="Solo amministratore"'}>${auth ? 'Eccezione registrata' : 'Richiedi 39 ore…'}</button>` : ''}
+        ${adm || exc ? `<button type="button" data-exc="${esc(e.id)}"${adm ? '' : ' disabled title="Solo amministratore"'}>${exc ? 'Eccezione: ' + E.hours(exc.targetMinutes) + ' — modifica…' : 'Eccezione della settimana…'}</button>` : ''}
       </div>
       <h3 style="margin-top:14px">Disponibilità ricorrente</h3><div class="grid7">${days.map(d => `<label>${E.GIORNI[d].slice(0, 3)}<input type="text" data-avr="${e.id}|${d}" value="${esc(rangesTxt(e.availability[d]))}" placeholder="tutto il giorno"></label>`).join('')}</div>
       <h3 style="margin-top:14px">Questa settimana (sovrascrive)</h3><div class="grid7">${days.map(d => `<label>${E.GIORNI[d].slice(0, 3)}<input type="text" data-avw="${e.id}|${d}" value="${esc(rangesTxt(wk[d]))}" placeholder="eredita"></label>`).join('')}</div>
@@ -1119,7 +1118,7 @@ function viewHistory() {
   const vers = Object.entries(c.plans).flatMap(([w, p]) => p.versions.map(v => ({ w, ...v })));
   return `<section class="band"><div class="page"><div class="intro"><h1>Storico</h1></div><div class="cols"><div class="panel"><h2>Versioni pubblicate</h2>${vers.length ? `<table><thead><tr><th>Settimana</th><th>Versione</th><th>Stato</th><th>Pubblicata</th></tr></thead><tbody>${vers.map(v => `<tr><td>${v.w}</td><td>v${v.n} · ${v.shifts} turni${v.stores ? ' · solo ' + esc(v.stores.map(id => (c.stores.find(s => s.id === id) || {}).name || '?').join(', ')) : ''}</td><td>${v.state}${v.provisional ? ' · provvisoria' : ''}${v.forced ? `<span class="inh">forzata: ${esc(v.forced)}</span>` : ''}</td><td>${esc(v.at)}<span class="inh">${esc(v.by)}</span></td></tr>`).join('')}</tbody></table>` : '<p class="note">Nessuna versione pubblicata.</p>'}</div>
   <div class="panel"><h2>Registro attività</h2><ul class="issues">${c.audit.map(a => `<li><b>${esc(a.at)}</b> ${esc(a.action)}<span class="act">${esc(a.by)} · azienda ${esc(c.code)}</span></li>`).join('') || '<li>Vuoto.</li>'}</ul>
-  <h2 style="margin-top:18px">Eccezioni autorizzate</h2><ul class="issues">${c.authorizations.map(a => `<li${a.exceptionType === E.ONE_OFF ? ' class="avviso"' : ''}><b>${esc(a.weekKey)}${a.exceptionType === E.ONE_OFF ? ' · monte ore una tantum' : ''}</b> ${esc(a.empName)}: ${E.hours(a.targetMinutes)} — «${esc(a.reason)}»<span class="act">${esc(a.by)}, ${esc(a.at)}${a.templateIds.length ? '; fasce: ' + esc(a.templateIds.map(id => (c.templates.find(t => t.id === id) || {}).name).join(', ')) : ''}</span></li>`).join('') || '<li>Nessuna.</li>'}</ul></div></div></div></section>`;
+  <h2 style="margin-top:18px">Eccezioni della settimana</h2><ul class="issues">${c.authorizations.map(a => `<li${a.status === 'approvata' ? ' class="avviso"' : ' class="info"'}><b>${esc(a.weekKey)}${a.status === 'revocata' ? ' · revocata' : ''}</b> ${esc(a.empName)}: ${E.hours(a.targetMinutes)} — «${esc(a.reason)}»<span class="act">${esc(a.by)}, ${esc(a.at)}${a.templateIds.length ? '; fasce: ' + esc(a.templateIds.map(id => (c.templates.find(t => t.id === id) || {}).name).join(', ')) : ''}</span>${a.status === 'approvata' && isAdmin() ? `<button type="button" class="accept" data-revoke="${esc(a.id)}">Revoca</button>` : ''}</li>`).join('') || '<li>Nessuna.</li>'}</ul></div></div></div></section>`;
 }
 
 // ---------- Modale turno ----------
@@ -1247,7 +1246,7 @@ function openPublishAnyway(m, scope) {
   $('#dlg').showModal();
 }
 /** Finestra con i problemi della settimana («week») o del mese («aaaa-mm|negozio»): il calendario resta in primo piano. */
-$('#dlg').addEventListener('close', () => { $('#dlgF').onclick = null; });
+$('#dlg').addEventListener('close', () => { $('#dlgF').onclick = null; $('#dlgF').onchange = null; });
 function openProblems(key) {
   const c = co(), f = $('#dlgF');
   let title, items;
@@ -1269,54 +1268,51 @@ function openProblems(key) {
   f.onclick = ev => {
     const b = ev.target.closest('button'); if (!b) return;
     if (b.dataset.go) { ev.preventDefault(); $('#dlg').close(); return goToIssue(b.dataset.go); }
-    if (b.dataset.accept) { ev.preventDefault(); const [w, eid, mins] = b.dataset.accept.split('|'); return openAccept(w, eid, Number(mins)); }
+    if (b.dataset.accept) { ev.preventDefault(); const [w, eid, mins] = b.dataset.accept.split('|'); return openException(eid, w, Number(mins)); }
   };
   if (!$('#dlg').open) $('#dlg').showModal();
 }
 /** L'amministratore accetta per una sola settimana un monte ore diverso dal target (in più o in meno). */
-function openAccept(week, empId, minutes) {
+/** Eccezione della settimana (solo amministratore): ore a piacere per una persona in una settimana, con in più, se serve,
+ *  un turno di durata diversa (messo a mano). Unisce le vecchie «39 ore» e «monte ore una tantum». Si può revocare. */
+function revokeException(id) {
+  const c = co(), a = c.authorizations.find(x => x.id === id); if (!a || a.status !== 'approvata' || !isAdmin()) return;
+  a.status = 'revocata';
+  audit(`Eccezione revocata: ${a.empName}, settimana ${a.weekKey} (${E.hours(a.targetMinutes)})`);
+}
+function openException(empId, week, minutes) {
   if (!isAdmin()) return;
   const c = co(), e = c.employees.find(x => x.id === empId), f = $('#dlgF'); if (!e) return;
-  const base = E.employeeTarget(c, e, week).value, diff = minutes - base, nm = (e.firstName + ' ' + (e.lastName || '')).trim();
-  f.oninput = null;
-  f.innerHTML = `<h2 id="dlgT">Monte ore una tantum — ${esc(nm)}</h2>
-    <p style="margin:0">Settimana ${dlabel(week)} – ${dlabel(E.addDays(week, 6))}: <strong>${E.hours(minutes)}</strong> invece di ${E.hours(base)} (<strong>${diff > 0 ? '+' : '−'}${E.hours(Math.abs(diff))}</strong>).</p>
-    <p class="note" style="margin:0">Vale solo per questa settimana e solo con queste ore: se poi i turni cambiano, i controlli tornano a segnalarlo. Resta evidenziato nelle ore della settimana, nei controlli, nello Storico e nel calendario stampato.</p>
-    <label>Motivazione (obbligatoria)<input type="text" id="oR" required placeholder="${diff > 0 ? 'Es. inventario, sostituzione di una collega' : 'Es. ferie, permesso'}"></label>
-    <ul class="warn" id="oW"></ul>
-    <div class="row" style="justify-content:flex-end"><button value="cancel" formnovalidate>Annulla</button><button type="button" id="oOk" class="pri">Accetta ${E.hours(minutes)}</button></div>`;
-  $('#oOk').onclick = () => {
-    const reason = $('#oR').value.trim();
-    if (!reason) { $('#oW').innerHTML = '<li>Inserisci una motivazione.</li>'; return; }
-    c.authorizations.push({ id: newId(), empId, empName: nm, weekKey: week, status: 'approvata', exceptionType: E.ONE_OFF, targetMinutes: minutes, templateIds: [], reason, by: data.user.name, at: now() });
-    audit(`Monte ore una tantum per ${nm}, settimana ${week}: ${E.hours(minutes)} invece di ${E.hours(base)} — ${reason}`);
-    $('#dlg').close(); render(); say('Monte ore accettato');
-    toast(`${nm}: ${E.hours(minutes)} accettate per la settimana del ${dlabel(week)}.`);
-  };
-  if (!$('#dlg').open) $('#dlg').showModal(); $('#oR').focus();
-}
-function openAuth(empId) {
-  const c = co(), e = c.employees.find(x => x.id === empId), f = $('#dlgF');
-  f.oninput = null;
+  const base = E.employeeTarget(c, { profile: e.profile, weeks: {} }, week).value, nm = (e.firstName + ' ' + (e.lastName || '')).trim();
+  const cur = E.exceptionFor(c, empId, week), hrs = minutes != null ? minutes : cur ? cur.targetMinutes : base;
   const custom = c.templates.filter(t => t.enabled && t.type === 'custom');
-  f.innerHTML = `<h2 id="dlgT">Eccezione 39 ore — ${esc(e.firstName + ' ' + e.lastName)}</h2>
-    <p class="note" style="margin:0">Con soli turni da 6 ore, 39 ore esatte non sono ottenibili. Registra un turno parziale o personalizzato, valido solo per la settimana ${st.week} e solo per questa persona. Il generatore non lo mette da solo: dopo l'autorizzazione aggiungilo tu nel giorno che preferisci, anche accanto a un altro turno.</p>
-    <label>Fascia autorizzata<select id="aT">${custom.map(t => `<option value="${t.id}">${esc(t.name)} ${E.fmtRange(t.start, t.end)}</option>`).join('')}</select></label>
-    ${custom.length ? '' : '<p class="warn">Nessuna fascia personalizzata abilitata: aggiungila nelle impostazioni azienda.</p>'}
-    <label>Motivazione (obbligatoria)<input type="text" id="aR" required placeholder="Es. inventario di fine anno"></label>
-    <ul class="warn" id="aW"></ul>
-    <div class="row" style="justify-content:flex-end"><button value="cancel" formnovalidate>Annulla</button><button type="button" id="aOk" class="pri"${custom.length ? '' : ' disabled'}>Autorizza</button></div>`;
-  $('#aOk').onclick = () => {
-    const reason = $('#aR').value.trim(), t = c.templates.find(x => x.id === $('#aT').value);
-    const durs = c.templates.filter(x => x.enabled && x.type !== 'custom').map(x => x.end - x.start).concat([t.end - t.start]);
-    if (!reason) { $('#aW').innerHTML = '<li>Inserisci una motivazione.</li>'; return; }
-    if (!E.compose(2340, durs)) { $('#aW').innerHTML = `<li>Anche con ${esc(t.name)} 39 ore non sono componibili.</li>`; return; }
-    c.authorizations.push({ id: newId(), empId, empName: e.firstName + ' ' + e.lastName, weekKey: st.week, status: 'approvata', exceptionType: 'turno parziale', targetMinutes: 2340, templateIds: [t.id], reason, by: data.user.name, at: now() });
-    e.weeks[st.week] = Object.assign(e.weeks[st.week] || {}, { target: 2340 });
-    audit(`Eccezione 39 ore per ${e.firstName} ${e.lastName}, settimana ${st.week}: ${reason}`);
-    $('#dlg').close(); render();
+  const curTpl = cur ? cur.templateIds : [];
+  f.oninput = null;
+  f.innerHTML = `<h2 id="dlgT">Eccezione della settimana — ${esc(nm)}</h2>
+    <p style="margin:0">Settimana ${dlabel(week)} – ${dlabel(E.addDays(week, 6))}. Ore abituali: <strong>${E.hours(base)}</strong>.</p>
+    ${cur ? `<div class="provbar"><b>Eccezione attiva: ${E.hours(cur.targetMinutes)}${curTpl.length ? ' con turno di durata diversa' : ''}</b>«${esc(cur.reason)}» — ${esc(cur.by || '')} ${esc(cur.at || '')}<br><button type="button" id="xRev" class="danger">Revoca l'eccezione</button></div>` : ''}
+    <label>Ore in questa settimana <input type="number" inputmode="decimal" id="xH" min="1" max="60" step="0.5" value="${hrs / 60}" style="width:7em"></label>
+    ${custom.length ? `<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="xT"${curTpl.length ? ' checked' : ''}> Serve un turno di durata diversa (lo aggiungi tu a mano)</label>
+      <label id="xSw"${curTpl.length ? '' : ' hidden'}>Fascia <select id="xS">${custom.map(t => `<option value="${t.id}"${curTpl.includes(t.id) ? ' selected' : ''}>${esc(t.name)} ${E.fmtRange(t.start, t.end)}</option>`).join('')}</select></label>` : '<p class="note" style="margin:0">Per un turno di durata diversa serve prima una fascia personalizzata in Impostazioni.</p>'}
+    <p class="note" style="margin:0">Vale solo per questa settimana e solo con queste ore: se poi i turni cambiano, i controlli tornano a segnalarlo. Resta evidenziata nelle ore della settimana, nei controlli, nello Storico e nel calendario stampato.</p>
+    <label>Motivazione (obbligatoria)<input type="text" id="xR" required placeholder="Es. inventario, sostituzione di una collega, ferie"></label>
+    <ul class="warn" id="xW"></ul>
+    <div class="row" style="justify-content:flex-end"><button value="cancel" formnovalidate>Annulla</button><button type="button" id="xOk" class="pri">${cur ? 'Sostituisci con queste ore' : 'Accetta queste ore'}</button></div>`;
+  f.onchange = ev => { if (ev.target.id === 'xT') $('#xSw').hidden = !ev.target.checked; };
+  if ($('#xRev')) $('#xRev').onclick = () => { revokeException(cur.id); $('#dlg').close(); render(); toast(`Eccezione revocata: ${nm} torna a ${E.hours(base)}.`); };
+  $('#xOk').onclick = () => {
+    let mins; try { mins = hoursToMin($('#xH').value); } catch (err) { $('#xW').innerHTML = `<li>${esc(err.message)}</li>`; return; }
+    const reason = $('#xR').value.trim();
+    if (!reason) { $('#xW').innerHTML = '<li>Inserisci una motivazione.</li>'; return; }
+    const tpl = custom.length && $('#xT').checked ? [$('#xS').value] : [];
+    // L'eccezione nuova sostituisce quella attiva: così ne vale una sola.
+    c.authorizations.filter(a => a.empId === empId && a.weekKey === week && a.status === 'approvata').forEach(a => { a.status = 'revocata'; });
+    c.authorizations.push({ id: newId(), empId, empName: nm, weekKey: week, status: 'approvata', exceptionType: 'eccezione', targetMinutes: mins, templateIds: tpl, reason, by: data.user.name, at: now() });
+    audit(`Eccezione della settimana per ${nm}, ${week}: ${E.hours(mins)} invece di ${E.hours(base)}${tpl.length ? ' con turno di durata diversa' : ''} — ${reason}`);
+    $('#dlg').close(); render(); say('Eccezione registrata');
+    toast(`${nm}: ${E.hours(mins)} per la settimana del ${dlabel(week)}.${tpl.length ? ' Aggiungi a mano il turno di durata diversa.' : ''}`);
   };
-  $('#dlg').showModal(); $('#aR').focus();
+  if (!$('#dlg').open) $('#dlg').showModal(); $('#xH').focus();
 }
 
 // ---------- Vista dipendente, anteprima e calendario mensile ----------
@@ -1477,10 +1473,10 @@ function viewMonth() {
   const title = new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString('it-IT', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   // Settimane del mese con monte ore accettato una tantum: asterisco accanto alle ore e nota in fondo.
   const monthWeeksList = [...new Set(rowsDates.flat().map(d => E.weekStartOf(d, 0)))];
-  const oneOffs = staff ? [] : people.flatMap(e => monthWeeksList.map(w => ({ e, w, a: E.oneOffFor(c, e.id, w) })).filter(x => x.a));
+  const oneOffs = staff ? [] : people.flatMap(e => monthWeeksList.map(w => ({ e, w, a: E.exceptionFor(c, e.id, w) })).filter(x => x.a));
   const starred = new Set(oneOffs.map(x => x.e.id));
   const legend = people.map(e => { const [bg, dk] = pcol(e.id); return `<span class="lg${hl && e.id !== hl ? ' dim' : ''}" style="--pc:${bg};--pd:${dk}"><i></i>${esc(names[e.id])} <b class="num">${(hours[e.id] || 0) / 60}h${starred.has(e.id) ? '*' : ''}</b></span>`; }).join('');
-  const oneOffNote = oneOffs.length ? `<p class="note mfoot">* Monte ore accettato una tantum: ${oneOffs.map(x => `${esc(names[x.e.id])}, settimana del ${dlabel(x.w)}: ${E.hours(x.a.targetMinutes)} invece di ${E.hours(E.employeeTarget(c, x.e, x.w).value)} («${esc(x.a.reason)}»)`).join('; ')}.</p>` : '';
+  const oneOffNote = oneOffs.length ? `<p class="note mfoot">* Eccezione della settimana: ${oneOffs.map(x => `${esc(names[x.e.id])}, settimana del ${dlabel(x.w)}: ${E.hours(x.a.targetMinutes)} invece di ${E.hours(E.employeeTarget(c, x.e, x.w).value)} («${esc(x.a.reason)}»)`).join('; ')}.</p>` : '';
   return `
   <div class="band toolbar noprint"><div class="page">
     <div class="row">
@@ -1663,12 +1659,13 @@ $('#main').addEventListener('click', e => {
   if (d.day !== undefined) { st.day = Number(d.day); return render(); }
   if (d.hours) return openHours(d.hours);
   if (d.probs) return openProblems(d.probs);
-  if (d.accept) { const [w, eid, mins] = d.accept.split('|'); return openAccept(w, eid, Number(mins)); }
+  if (d.accept) { const [w, eid, mins] = d.accept.split('|'); return openException(eid, w, Number(mins)); }
   if (d.edit) { const sh = plan().shifts.find(s => s.id === d.edit); if (sh && lockedAt(plan(), sh.storeId, sh.date)) return toast(lockMsg()); return openShift(sh, false); }
   if (d.pal) { st.brush = st.brush === d.pal ? null : d.pal; render(); const n = $(`[data-pal="${CSS.escape(d.pal)}"]`); if (n) n.focus(); return; }
   if (d.new && st.brush && st.view === 'plan') { const [storeId, date, templateId] = d.new.split('|'); return addFromPalette(st.brush, storeId, date, templateId); }
   if (d.new) { const [storeId, date, templateId, kind] = d.new.split('|'); if (lockedAt(plan(), storeId, date)) return toast(lockMsg()); const t = c.templates.find(x => x.id === templateId); return openShift({ id: newId(), empId: (c.employees.find(x => x.active !== false) || {}).id, storeId, date, templateId, start: t.start, end: t.end, kind: kind === 'required' && t.type === 'overlap' ? 'overlap' : kind, locked: true }, true); }
-  if (d.auth) return openAuth(d.auth);
+  if (d.exc) return openException(d.exc, st.week);
+  if (d.revoke) { if (isAdmin()) { revokeException(d.revoke); render(); toast('Eccezione revocata.'); } return; }
   if (!isAdmin()) return; // la UI nasconde o disabilita; il server verifica comunque
   if (b.id === 'sadd') return guard(() => {
     const name = $('#sn').value.trim(); if (!name) throw new Error('Inserisci il nome del negozio.');
