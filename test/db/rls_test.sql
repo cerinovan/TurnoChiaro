@@ -328,6 +328,10 @@ reset role;
 select pg_temp.ok((select count(*) from schedules where company_id = (select v from ids where k = 'A') and status = 'bozza') > 0, 'ci sono bozze da scartare') ;
 select count(*) as pub_before from schedules where company_id = (select v from ids where k = 'A') and status <> 'bozza' \gset
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select save_draft((select v from ids where k = 'A'), '10000000-0000-0000-0000-0000000000b1', '2026-11-30', 1, null, '[]');
+select discard_drafts((select v from ids where k = 'A'), '2027-01-01');
+select pg_temp.ok((select count(*) from schedules where company_id = (select v from ids where k = 'A') and status = 'bozza' and week_start < '2027-01-01') > 0
+  and (select count(*) from schedules where company_id = (select v from ids where k = 'A') and status = 'bozza' and week_start >= '2027-01-01') = 0, 'solo da una data in poi: le bozze precedenti restano');
 select discard_drafts((select v from ids where k = 'A'));
 reset role;
 select pg_temp.ok((select count(*) from schedules where company_id = (select v from ids where k = 'A') and status = 'bozza') = 0, 'il pianificatore scarta tutte le bozze');

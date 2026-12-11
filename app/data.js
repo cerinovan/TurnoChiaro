@@ -40,7 +40,7 @@
   /** Solo amministratore (il server lo verifica): svuota tutto il calendario, anche nell'azienda vera. */
   const clearCalendar = cid => client.rpc('clear_calendar', { p_company: cid }).then(must);
   /** Scarta tutte le bozze (pianificatore e amministratore): le versioni pubblicate restano. */
-  const discardDrafts = cid => client.rpc('discard_drafts', { p_company: cid }).then(must);
+  const discardDrafts = (cid, from) => client.rpc('discard_drafts', { p_company: cid, p_from: from || null }).then(must);
   const deleteTestCompany = cid => client.rpc('delete_test_company', { p_company: cid }).then(must);
   const setMember = (cid, uid, patch) => client.from('memberships').update(patch).eq('company_id', cid).eq('user_id', uid).select().then(must);
 

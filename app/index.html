@@ -901,7 +901,7 @@ function viewSettings() {
   <p class="note">Una fascia usata in piani pubblicati non si elimina: si disattiva.</p></div>
   ${adm && c.settings.isTest ? `<div class="panel danger-zone"><h2>Azienda di prova: pulizia</h2><p class="note" style="margin-top:0">Questi pulsanti esistono solo nelle aziende di prova. Nell'azienda vera non compaiono e il server li rifiuta.</p>
     <div class="row"><button id="dropdrafts" class="danger">Scarta tutte le bozze</button><button id="wipecal" class="danger">Svuota tutto il calendario</button><button id="delco" class="danger">Elimina questa azienda di prova</button></div></div>` : ''}
-  ${!c.settings.isTest && (role() === 'amministratore' || role() === 'pianificatore') && !st.preview ? `<div class="panel"><h2>Bozze</h2><p class="note" style="margin-top:0">Toglie le bozze di tutte le settimane: dove c'era una versione pubblicata si torna a quella. Lo stesso pulsante è anche in Turni.</p>
+  ${!c.settings.isTest && (role() === 'amministratore' || role() === 'pianificatore') && !st.preview ? `<div class="panel"><h2>Bozze</h2><p class="note" style="margin-top:0">Toglie le bozze (di base dalla settimana in corso in poi, oppure tutte): dove c'era una versione pubblicata si torna a quella. Lo stesso pulsante è anche in Turni.</p>
     <div class="row"><button id="dropdrafts" class="danger">Scarta tutte le bozze</button></div></div>` : ''}
   ${adm && !c.settings.isTest ? `<div class="panel danger-zone"><h2>Svuota tutto il calendario</h2><p class="note" style="margin-top:0">Toglie tutti i turni di tutte le settimane, anche quelli già pubblicati (i dipendenti non li vedranno più), e le ore accettate una tantum. Negozi, persone e impostazioni restano. Solo per gli amministratori; per confermare si scrive il nome dell'azienda. Per provare, meglio una copia di prova qui sotto.</p>
     <div class="row"><button id="wipecal" class="danger">Svuota tutto il calendario</button></div></div>` : ''}
@@ -1558,19 +1558,33 @@ function removeShifts(ids, why) {
 }
 /** «Scarta tutte le bozze»: in ogni settimana si torna all'ultima versione pubblicata (o a nessun turno). */
 function openDiscard() {
-  const c = co(), f = $('#dlgF');
+  const c = co(), f = $('#dlgF'), from = E.weekStartOf(today(), 0);
   const hasPub = p => (p.versions || []).some(v => v.state === 'pubblicato');
-  const drafts = Object.entries(c.plans).filter(([, p]) => p.status === 'bozza' && (p.shifts.length || p.scheduleId || hasPub(p))).sort(([a], [b]) => a.localeCompare(b));
-  f.oninput = null;
-  f.innerHTML = `<h2 id="dlgT">Scarta tutte le bozze</h2>
-    <p style="margin:0">Tolgo le bozze di <b>${drafts.length}</b> ${drafts.length === 1 ? 'settimana' : 'settimane'}, in tutti i negozi. Le versioni pubblicate restano: dove c'erano, la settimana torna a quella; altrove resta vuota.</p>
-    <ul class="hourlist">${drafts.map(([w, p]) => `<li><span>${dlabel(w)} – ${dlabel(E.addDays(w, 6))}</span><b>${p.shifts.length} turni · ${hasPub(p) ? 'torna alla pubblicata' : 'resta vuota'}</b></li>`).join('')}</ul>
+  const all = Object.entries(c.plans).filter(([, p]) => p.status === 'bozza' && (p.shifts.length || p.scheduleId || hasPub(p))).sort(([a], [b]) => a.localeCompare(b));
+  const pick = () => (f.querySelector('input[name=ddw]:checked') || {}).value === 'all' ? all : all.filter(([w]) => w >= from);
+  const draw = () => {
+    const drafts = pick();
+    $('#ddN').innerHTML = `Tolgo le bozze di <b>${drafts.length}</b> ${drafts.length === 1 ? 'settimana' : 'settimane'}, in tutti i negozi. Le versioni pubblicate restano: dove c'erano, la settimana torna a quella; altrove resta vuota.`;
+    $('#ddL').innerHTML = drafts.map(([w, p]) => `<li><span>${dlabel(w)} – ${dlabel(E.addDays(w, 6))}</span><b>${p.shifts.length} turni · ${hasPub(p) ? 'torna alla pubblicata' : 'resta vuota'}</b></li>`).join('') || '<li>Nessuna bozza.</li>';
+    $('#ddOk').disabled = !drafts.length;
+  };
+  const past = all.filter(([w]) => w < from).length;
+  f.oninput = draw;
+  f.innerHTML = `<h2 id="dlgT">Scarta le bozze</h2>
+    <fieldset class="clr"><legend class="note">Quali settimane</legend>
+      <label><input type="radio" name="ddw" value="next" checked> Da questa settimana in poi (dal ${dlabel(from)})</label>
+      <label><input type="radio" name="ddw" value="all"> Tutte, anche quelle passate${past ? ` (${past} in più)` : ''}</label>
+    </fieldset>
+    <p style="margin:0" id="ddN"></p>
+    <ul class="hourlist" id="ddL"></ul>
     <p class="note" style="margin:0">Non si può annullare.</p>
-    <div class="row" style="justify-content:flex-end"><button value="cancel" formnovalidate>Annulla</button><button type="button" id="ddOk" class="pri danger"${drafts.length ? '' : ' disabled'}>Scarta bozze</button></div>`;
+    <div class="row" style="justify-content:flex-end"><button value="cancel" formnovalidate>Annulla</button><button type="button" id="ddOk" class="pri danger">Scarta bozze</button></div>`;
+  draw();
   $('#ddOk').onclick = async () => {
+    const drafts = pick(), allWeeks = (f.querySelector('input[name=ddw]:checked') || {}).value === 'all';
     $('#ddOk').disabled = true;
     try {
-      if (cloud) { await D.save(c); await D.discardDrafts(c.id); $('#dlg').close(); await openCompany(c.id); }
+      if (cloud) { await D.save(c); await D.discardDrafts(c.id, allWeeks ? null : from); $('#dlg').close(); await openCompany(c.id); }
       else {
         drafts.forEach(([w, p]) => {
           if (!hasPub(p)) { delete c.plans[w]; return; }
@@ -1578,7 +1592,7 @@ function openDiscard() {
           p.shifts = Object.values(p.pubShiftsByKey || {}).flat().map(x => ({ ...x, id: newId() }));
           p.status = 'pubblicato'; p.version = p.pubVersion || p.version; p.unlocked = false;
         });
-        audit(`Scartate tutte le bozze (${drafts.length})`); $('#dlg').close(); render();
+        audit(`Scartate le bozze${allWeeks ? '' : ' dalla settimana del ' + dlabel(from)} (${drafts.length})`); $('#dlg').close(); render();
       }
       toast(`Bozze scartate: ${drafts.length} ${drafts.length === 1 ? 'settimana' : 'settimane'}.`);
     } catch (err) { $('#ddOk').disabled = false; toast('Non riuscito: ' + err.message, null, true); }
