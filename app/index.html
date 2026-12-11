@@ -273,6 +273,7 @@ button.danger{background:var(--red)!important;border-color:var(--red)!important;
 .issues li.avviso{background:var(--amberbg)}.issues li.avviso::before{background:#e0a800}
 .issues b{font-size:12px;text-transform:uppercase;letter-spacing:.04em;display:block;color:var(--mute)}
 .issues li.bloccante b{color:var(--red)}.issues li.avviso b{color:var(--amber)}
+.issues li.avviso b::before{content:"!";display:inline-grid;place-items:center;width:18px;height:18px;margin-right:6px;border-radius:50%;background:#e0a800;color:#fff;font-size:13px;font-weight:800;vertical-align:-3px;letter-spacing:0}
 .issues .act{display:block;font-size:14px;color:var(--mute);margin-top:2px}
 .issues li:has(> .go){padding:0}
 .issues .go{display:block;width:100%;text-align:left;background:none;border:0;padding:10px 12px 10px 14px;font:inherit;color:inherit;cursor:pointer;border-radius:10px;min-height:0}
@@ -738,7 +739,7 @@ function viewSettings() {
   <p class="note">Una fascia usata in piani pubblicati non si elimina: si disattiva.</p></div>
   <div class="panel"><h2>Regole dei turni</h2><div class="row"><label><input type="checkbox" id="ospd"${c.settings.oneShiftPerDay === false ? '' : ' checked'}${adm ? '' : ' disabled'}>Un solo turno al giorno per persona (niente doppi turni, anche in negozi diversi)</label>
     <label><input type="checkbox" id="gbase"${c.settings.generatorBaseStoreOnly === false ? '' : ' checked'}${adm ? '' : ' disabled'}>Il generatore mette ognuno solo nel suo negozio base (in un altro negozio lo metti tu, a mano)</label></div>
-    <h3 style="margin-top:14px">Mattine e pomeriggi</h3><div class="row"><label>Alternanza <select id="altl"${adm ? '' : ' disabled'}>${[['bloccante', 'Obbligatoria (blocca la pubblicazione)'], ['avviso', 'Solo avviso'], ['off', 'Disattivata']].map(([k, v]) => `<option value="${k}"${((c.settings.alternation || {}).level || 'bloccante') === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
+    <h3 style="margin-top:14px">Mattine e pomeriggi</h3><div class="row"><label>Alternanza <select id="altl"${adm ? '' : ' disabled'}>${[['avviso', 'Avviso (predefinito, non blocca)'], ['bloccante', 'Obbligatoria (blocca la pubblicazione)'], ['off', 'Disattivata']].map(([k, v]) => `<option value="${k}"${((c.settings.alternation || {}).level || 'avviso') === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
     <label>Il pomeriggio inizia dalle <input type="time" id="alts" value="${E.fmt((c.settings.alternation || {}).split ?? 720)}"${adm ? '' : ' disabled'}></label></div>
     <p class="note">In una settimana nessuno fa solo mattine o solo pomeriggi: almeno un turno di ciascuno. Non vale per chi ha un solo turno o è disponibile solo in una parte del giorno. Un turno è «pomeriggio» se inizia dall'orario indicato in poi.</p></div>
   <div class="panel"><h2>Target settimanali ammessi</h2><div class="row"><input type="text" id="targets" aria-label="Target in ore, separati da virgola" value="${c.settings.allowedTargets.map(v => v / 60).join(', ')}" ${adm ? '' : 'disabled'}><button id="tsave" ${adm ? '' : 'disabled'}>Salva target</button></div><p class="note">Un target è raggiungibile solo se componibile con le durate delle fasce abilitate.</p></div>

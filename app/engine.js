@@ -150,7 +150,7 @@
     });
     // Alternanza mattina/pomeriggio: nessuno fa solo mattine o solo pomeriggi in una settimana (se può fare entrambi).
     const alt = (company.settings && company.settings.alternation) || {};
-    const rules = { alternation: ['bloccante', 'avviso', 'off'].includes(alt.level) ? alt.level : 'bloccante', split: Number.isFinite(alt.split) ? alt.split : 720,
+    const rules = { alternation: ['bloccante', 'avviso', 'off'].includes(alt.level) ? alt.level : 'avviso', split: Number.isFinite(alt.split) ? alt.split : 720,
       // Un solo turno al giorno per persona (predefinito sì): niente doppi turni, nemmeno in negozi diversi.
       oneShiftPerDay: !company.settings || company.settings.oneShiftPerDay !== false,
       // Il generatore mette ognuno solo nel suo negozio base (predefinito sì); altrove lo assegna solo chi pianifica, a mano.

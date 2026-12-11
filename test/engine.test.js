@@ -236,7 +236,7 @@ test('alternanza mattina/pomeriggio: segnalata, rispettata dal generatore, confi
   const allMorning = E.weekDates(WEEK).slice(0, 4).map(d => sh(d, mat));
   const alt = v => E.validate(inp(), v).filter(i => i.code === 'alternanza');
   assert.equal(alt(allMorning).length, 1);
-  assert.equal(alt(allMorning)[0].level, 'bloccante');
+  assert.equal(alt(allMorning)[0].level, 'avviso', 'predefinito: avviso, non blocca');
   assert.match(alt(allMorning)[0].msg, /solo turni di mattina/);
   assert.equal(alt(allMorning.slice(0, 3).concat(sh(E.weekDates(WEEK)[3], pom))).length, 0, 'una mattina e un pomeriggio bastano');
   assert.equal(alt(allMorning.slice(0, 1)).length, 0, 'un solo turno non conta');
@@ -245,7 +245,7 @@ test('alternanza mattina/pomeriggio: segnalata, rispettata dal generatore, confi
   marco.availability = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(d => [d, [[m('09:00'), m('15:00')]]]));
   assert.equal(alt(allMorning).length, 0);
   marco.availability = saved;
-  c.settings.alternation = { level: 'avviso' }; assert.equal(alt(allMorning)[0].level, 'avviso');
+  c.settings.alternation = { level: 'bloccante' }; assert.equal(alt(allMorning)[0].level, 'bloccante');
   c.settings.alternation = { level: 'off' }; assert.equal(alt(allMorning).length, 0);
   c.settings.alternation = { level: 'bloccante', split: m('16:00') };
   assert.equal(alt(allMorning).length, 0, 'con la soglia alle 16:00 tutte le fasce sono mattina: nessun pomeriggio da alternare');
