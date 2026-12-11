@@ -77,7 +77,7 @@
       authorizations: [], plans: {}, audit: []
     };
     return {
-      user: { name: 'Sara Conti', memberships: { 'az-a': 'amministratore', 'az-b': 'pianificatore' } },
+      user: { name: 'Sofia Gallo', memberships: { 'az-a': 'amministratore', 'az-b': 'pianificatore' }, links: { 'az-a': 'e-sof' } },
       companies: [a, b]
     };
   }

@@ -157,6 +157,8 @@ padding:max(10px,env(safe-area-inset-top,0px)) max(4vw,16px) 10px;display:flex;f
 nav.tabs{display:flex;gap:4px;background:var(--soft);padding:4px;border-radius:12px}
 nav.tabs button{background:none;border:0;border-radius:9px;padding:8px 11px;min-height:40px;color:var(--mute);font-weight:600;display:flex;align-items:center;gap:8px}
 nav.tabs button svg{width:20px;height:20px}
+nav.tabs .ls{display:none}
+@media(max-width:700px){nav.tabs .ls{display:inline}}
 nav.tabs button[aria-current=page]{background:#fff;color:var(--ink);box-shadow:var(--shadow)}
 /* controlli */
 button,select,input{font:inherit;font-size:16px;color:inherit}
@@ -313,6 +315,7 @@ dialog label{display:grid;gap:4px;font-size:14px;font-weight:600}
   nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;border-radius:0;background:rgb(255 255 255/.96);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom,0px));justify-content:space-around;gap:0}
   nav.tabs button{flex:1;flex-direction:column;gap:2px;font-size:10.5px;padding:6px 1px;min-height:52px;min-width:0}
   nav.tabs button span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  nav.tabs .lf{display:none}
   nav.tabs button svg{width:24px;height:24px}
   .toast{bottom:calc(86px + env(safe-area-inset-bottom,0px))}
   .preview{font-size:12.5px;padding:6px 10px;gap:6px}.preview span{flex-basis:100%}.preview button{min-height:32px;padding:4px 10px}
@@ -334,7 +337,7 @@ dialog label{display:grid;gap:4px;font-size:14px;font-weight:600}
   <a class="logo" href="./" aria-label="Turnochiaro, inizio"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#4338ca"/><rect x="13" y="17" width="38" height="32" rx="6" fill="#fff"/><rect x="13" y="17" width="38" height="8" rx="4" fill="#c7c2ff"/><rect x="18" y="30" width="8" height="6" rx="2" fill="#4338ca"/><rect x="28" y="30" width="8" height="6" rx="2" fill="#f0c43a"/><rect x="38" y="30" width="8" height="6" rx="2" fill="#4338ca"/><rect x="18" y="39" width="8" height="6" rx="2" fill="#4338ca"/><rect x="28" y="39" width="8" height="6" rx="2" fill="#c7c2ff"/></svg><span>Turnochiaro</span></a>
   <div class="cosel" id="cobar"><label for="company" class="note" hidden>Azienda</label><select id="company" aria-label="Azienda"></select><span id="role" class="pill role"></span></div>
   <span class="grow"></span>
-  <nav id="nav" class="tabs" aria-label="Sezioni"><button data-v="mine" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.2-6 8-6s7 2 8 6"/></svg><span>I miei turni</span></button><button data-v="plan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Turni</span></button><button data-v="month"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M7.5 14h2M11 14h2M14.5 14h2M7.5 17.5h2M11 17.5h2"/></svg><span>Mese</span></button><button data-v="people"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18.5 14.8c1.6.8 2.6 2.5 3 5.2"/></svg><span>Persone</span></button><button data-v="stores"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 9l1.5-5h13L20 9M4 9v11h16V9M4 9c0 1.7 1.3 3 3 3s3-1.3 3-3c0 1.7 1.3 3 2 3s2-1.3 2-3c0 1.7 1.3 3 3 3s3-1.3 3-3M10 20v-5h4v5"/></svg><span>Negozi</span></button><button data-v="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2.2"/><circle cx="10" cy="17" r="2.2"/></svg><span>Impostazioni</span></button><button data-v="history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6L3.5 8.5M3.5 4v4.5H8M12 7.5V12l3 2"/></svg><span>Storico</span></button></nav>
+  <nav id="nav" class="tabs" aria-label="Sezioni"><button data-v="mine" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.2-6 8-6s7 2 8 6"/></svg><span><span class="lf">I miei turni</span><span class="ls">I miei</span></span></button><button data-v="plan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Turni</span></button><button data-v="month"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M7.5 14h2M11 14h2M14.5 14h2M7.5 17.5h2M11 17.5h2"/></svg><span>Mese</span></button><button data-v="people"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18.5 14.8c1.6.8 2.6 2.5 3 5.2"/></svg><span>Persone</span></button><button data-v="stores"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 9l1.5-5h13L20 9M4 9v11h16V9M4 9c0 1.7 1.3 3 3 3s3-1.3 3-3c0 1.7 1.3 3 2 3s2-1.3 2-3c0 1.7 1.3 3 3 3s3-1.3 3-3M10 20v-5h4v5"/></svg><span>Negozi</span></button><button data-v="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2.2"/><circle cx="10" cy="17" r="2.2"/></svg><span><span class="lf">Impostazioni</span><span class="ls">Opzioni</span></span></button><button data-v="history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6L3.5 8.5M3.5 4v4.5H8M12 7.5V12l3 2"/></svg><span>Storico</span></button></nav>
   <div class="who" id="who" hidden><span class="sync" id="sync" role="status"></span><span class="note email" id="email"></span><a class="help" href="guida.html" aria-label="Guida" title="Guida">?</a><button id="logout" class="ghost">Esci</button></div>
   <span class="demo" id="mode"></span>
   <div class="preview" id="pv" hidden></div>
@@ -793,9 +796,27 @@ function openAuth(empId) {
 // Un dipendente vede solo i turni pubblicati (dal server: published_roster). L'amministratore può vedere l'app
 // esattamente come la vede una persona («anteprima»): stessi dati, nessuna modifica possibile.
 const staffMode = () => role() === 'dipendente' || !!st.preview;
-const src = () => st.preview ? st.preview.data : co();
-const meId = () => st.preview ? st.preview.empId : role() === 'dipendente' ? co().me : null;
-const STAFF_VIEWS = ['mine', 'month'], TEAM_VIEWS = ['plan', 'month', 'people', 'stores', 'settings', 'history'];
+/** Persona collegata all'account di un pianificatore o amministratore (per «I miei turni»). */
+function myEmp() {
+  if (st.preview) return null;
+  if (!cloud) return (data.user.links || {})[st.cid] || null;
+  const m = data.list.find(x => x.companyId === st.cid);
+  return m && m.role !== 'dipendente' ? m.employeeId || null : null;
+}
+// In «I miei turni» anche pianificatori e amministratori vedono solo i turni pubblicati, come un dipendente.
+const src = () => st.preview ? st.preview.data : st.view === 'mine' && st.self ? st.self : co();
+const meId = () => st.preview ? st.preview.empId : role() === 'dipendente' ? co().me : myEmp();
+const STAFF_VIEWS = ['mine', 'month'], TEAM_BASE = ['plan', 'month', 'people', 'stores', 'settings', 'history'];
+const teamViews = () => myEmp() ? ['mine', ...TEAM_BASE] : TEAM_BASE;
+async function loadSelf() {
+  if (st.selfLoading) return;
+  st.selfLoading = true;
+  try {
+    if (cloud) { await D.save(co()).catch(() => {}); st.self = await D.loadRoster(st.cid); } else st.self = demoRoster(co());
+  } catch (err) { setSync(err.message, true); st.self = null; st.view = 'plan'; }
+  st.selfLoading = false;
+  if (st.view === 'mine') render();
+}
 function demoRoster(c) {
   const plans = {};
   Object.entries(c.plans).forEach(([w, p]) => {
@@ -836,6 +857,8 @@ function weekCache(c) {
 }
 
 function viewMine() {
+  if (!staffMode() && !st.self && !cloud) st.self = demoRoster(co());
+  if (!staffMode() && !st.self) { setTimeout(loadSelf); return '<section class="band"><div class="page"><p class="note" role="status">Caricamento dei tuoi turni pubblicati…</p></div></section>'; }
   const c = src(), me = meId(), e = c.employees.find(x => x.id === me);
   if (!e) return `<section class="band"><div class="page"><div class="empty card"><h1>Account non collegato</h1><p>Il tuo account non è collegato a nessuna persona dell'azienda. Chiedi all'amministratore di collegarlo.</p></div></div></section>`;
   const dates = E.weekDates(st.week), p = c.plans[st.week], td = today();
@@ -866,7 +889,7 @@ function viewMine() {
   </div></div>
   <div class="band" style="padding-top:0"><div class="page">
     ${p ? `<ul class="mylist card">${rows}</ul>` : `<div class="empty card"><h2>Turni non ancora pubblicati</h2><p>Quando i turni di questa settimana saranno pubblicati li troverai qui.</p></div>`}
-    <p class="note">Vedi solo i turni pubblicati. Per un cambio parla con chi prepara i turni.</p>
+    <p class="note">${staffMode() ? 'Vedi solo i turni pubblicati. Per un cambio parla con chi prepara i turni.' : 'Qui ci sono solo i tuoi turni pubblicati, come li vedono i dipendenti. Le bozze sono in Turni.'}</p>
   </div></div>`;
 }
 
@@ -951,7 +974,7 @@ function render() {
   const sel = $('#company');
   const list = cloud ? data.list.map(m => ({ id: m.companyId, name: m.name })) : data.companies;
   sel.innerHTML = list.map(c => `<option value="${esc(c.id)}"${c.id === st.cid ? ' selected' : ''}>${esc(c.name)}</option>`).join('') + (cloud ? '<option value="__new">+ Nuova azienda…</option>' : '');
-  const staff = staffMode(), views = staff ? STAFF_VIEWS : TEAM_VIEWS;
+  const staff = staffMode(), views = staff ? STAFF_VIEWS : teamViews();
   if (!views.includes(st.view)) st.view = views[0];
   $('#role').textContent = st.preview ? 'Anteprima dipendente' : { amministratore: 'Amministratore', pianificatore: 'Pianificatore', dipendente: 'Dipendente' }[role()] || '';
   sel.disabled = !!st.preview;
@@ -998,7 +1021,7 @@ async function openCompany(id) {
   const dip = data.user.memberships[id] === 'dipendente';
   const c = dip ? await D.loadRoster(id) : await D.loadCompany(id);
   if (dip) st.view = 'mine';
-  data.companies = [c]; st.cid = id; st.preview = null; st.members = null; st.pubError = null;
+  data.companies = [c]; st.cid = id; st.preview = null; st.members = null; st.pubError = null; st.self = null;
   try { localStorage.setItem('tc-company', id); } catch (e) { /* non disponibile */ }
   render(); setSync('Aggiornato');
 }
@@ -1026,7 +1049,7 @@ function guard(fn) { try { fn(); render(); } catch (err) { say(err.message); con
 $('#company').onchange = e => {
   const v = e.target.value; st.store = ''; st.preview = null;
   if (cloud) { if (v === '__new') return showOnboarding(true); return D.save(co()).catch(() => {}).then(() => openCompany(v)).then(() => say('Azienda attiva: ' + co().name)); }
-  st.cid = v; say('Azienda attiva: ' + co().name); render();
+  st.cid = v; st.self = null; say('Azienda attiva: ' + co().name); render();
 };
 $('#pv').onclick = e => { if (e.target.closest('#pvExit')) stopPreview(); };
 $('#logout').onclick = () => D.signOut().then(() => { try { localStorage.removeItem('tc-company'); } catch (e) { /* */ } location.reload(); });
@@ -1053,7 +1076,7 @@ $('#main').addEventListener('submit', async e => {
     btn.disabled = false;
   }
 });
-$('#nav').onclick = e => { const v = e.target.closest('button')?.dataset.v; if (v) { st.view = v; render(); $('#main h1')?.setAttribute('tabindex', '-1'); $('#main h1')?.focus(); } };
+$('#nav').onclick = e => { const v = e.target.closest('button')?.dataset.v; if (v) { if (v === 'mine') st.self = null; st.view = v; render(); $('#main h1')?.setAttribute('tabindex', '-1'); $('#main h1')?.focus(); } };
 $('#main').addEventListener('click', e => {
   const md = e.target.closest('[data-mday]');
   if (md && !e.target.closest('button')) { st.mday = md.dataset.mday; render(); return $('#mdet')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
