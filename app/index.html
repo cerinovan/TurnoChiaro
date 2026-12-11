@@ -255,6 +255,9 @@ th{font-size:13px;font-weight:600;color:var(--mute)}
 .meter{display:grid;grid-template-columns:auto minmax(0,9em) minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
 .meter:last-of-type{border-bottom:0}
 .meter .name{font-weight:600;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.meter button.name{background:none;border:0;padding:0;min-height:0;text-align:left;color:var(--ink);text-decoration:underline;text-decoration-color:#c7c2ff;text-underline-offset:3px;cursor:pointer}
+.hourlist{list-style:none;margin:6px 0;padding:0}.hourlist li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.hourlist li.ko small{color:var(--red)}.warnbox{border-color:#f3b8bc}
 .track{height:10px;background:var(--soft);border-radius:6px;overflow:hidden;position:relative}
 .track i{position:absolute;inset:0 auto 0 0;background:var(--pd,var(--brand));border-radius:6px}
 .meter .v{font-size:13px;white-space:nowrap;text-align:right;color:var(--mute)}
@@ -607,15 +610,19 @@ function viewPlan() {
   const dnd = dndOn() && c.status === 'attiva' && !allLocked;
   const dropAttr = (s, d, id) => dnd && !isLk(s.id, d) && s.days[d].slots.includes(id) ? ` data-drop="${esc(s.id)}|${d}|${esc(id)}"` : '';
   const rows = stores.map(s => `<tr class="store"><th colspan="8" scope="rowgroup">${esc(s.name)}</th></tr>` + slotIds(s).map(id =>
-    `<tr><th class="slot" scope="row">${slotLabel(tpl[id])}</th>` + dates.map(d => s.days[d].ranges.length ? `<td><div class="cell" data-cell="${s.id}|${d}|${id}"${dropAttr(s, d, id)}>${cellHtml(s, d, id)}</div></td>` : `<td class="closed">Chiuso</td>`).join('') + '</tr>').join('')).join('');
+    `<tr><th class="slot" scope="row">${slotLabel(tpl[id])}</th>` + dates.map(d => s.days[d].ranges.length ? `<td><div class="cell" data-cell="${s.id}|${d}|${id}"${dropAttr(s, d, id)}>${cellHtml(s, d, id)}</div></td>` : `<td class="closed">Chiuso${p.shifts.filter(x => x.storeId === s.id && x.date === d && x.templateId === id).map(chip).join('')}</td>`).join('') + '</tr>').join('')).join('');
   const holeDay = d => issues.some(i => (i.code === 'copertura-mancante' || i.code === 'compresenza-scoperta') && i.ref.date === d);
   const dsel = dates[st.day];
   const agenda = `<div class="agenda"><div class="days" role="group" aria-label="Giorno">${dates.map((d, i) => `<button data-day="${i}" aria-pressed="${i === st.day}"><small>${E.GIORNI[E.dow(d)].slice(0, 3)}</small><b>${Number(d.slice(8))}</b>${holeDay(d) ? '<i title="Turni scoperti"></i>' : ''}</button>`).join('')}</div>
-    ${stores.map(s => { const day = s.days[dsel]; return `<div class="card"><h3>${esc(s.name)}${day.source === 'eccezione' ? ` <span class="ovr">${esc(day.reason || 'orario speciale')}</span>` : ''}</h3>${day.ranges.length ? slotIds(s).filter(id => day.slots.includes(id) || p.shifts.some(x => x.storeId === s.id && x.date === dsel && x.templateId === id)).map(id => `<div class="slotrow"><div class="slotname">${slotLabel(tpl[id])}</div><div class="cell" data-cell="${s.id}|${dsel}|${id}"${dropAttr(s, dsel, id)}>${cellHtml(s, dsel, id)}</div></div>`).join('') : '<div class="slotrow"><div class="slotname">Chiuso</div><div class="note">Il negozio è chiuso in questo giorno.</div></div>'}</div>`; }).join('')}</div>`;
+    ${stores.map(s => { const day = s.days[dsel]; return `<div class="card"><h3>${esc(s.name)}${day.source === 'eccezione' ? ` <span class="ovr">${esc(day.reason || 'orario speciale')}</span>` : ''}</h3>${day.ranges.length ? slotIds(s).filter(id => day.slots.includes(id) || p.shifts.some(x => x.storeId === s.id && x.date === dsel && x.templateId === id)).map(id => `<div class="slotrow"><div class="slotname">${slotLabel(tpl[id])}</div><div class="cell" data-cell="${s.id}|${dsel}|${id}"${dropAttr(s, dsel, id)}>${cellHtml(s, dsel, id)}</div></div>`).join('') : '<div class="slotrow"><div class="slotname">Chiuso</div><div class="note">Il negozio è chiuso in questo giorno.' + p.shifts.filter(x => x.storeId === s.id && x.date === dsel).map(chip).join('') + '</div></div>'}</div>`; }).join('')}</div>`;
+  // Turni in negozi non attivi: contano nelle ore ma non hanno una riga nel tabellone.
+  const ghost = p.shifts.filter(x => !inp.stores.some(s => s.id === x.storeId));
+  const ghostHtml = ghost.length ? `<section class="card warnbox" aria-labelledby="tg"><h2 id="tg">Turni in negozi non attivi</h2><p class="note">Contano nelle ore della settimana ma il negozio non è attivo: spostali o rimuovili.</p>${ghost.map(x => `<div class="slotrow"><div class="slotname">${esc((c.stores.find(s => s.id === x.storeId) || {}).name || 'Negozio eliminato')}<small>${longDate(x.date)}</small></div><div class="cell">${chip(x)}</div></div>`).join('')}</section>` : '';
   const meters = sum.map(s => {
     const [, dk] = pcol(s.empId), max = Math.max(s.target, s.assigned, 1), w = Math.min(100, s.assigned / max * 100);
     const txt = s.diff === 0 ? 'a target' : s.diff < 0 ? E.hours(-s.diff) + ' mancanti' : E.hours(s.diff) + ' in più';
-    return `<div class="meter" data-emp="${esc(s.empId)}">${avatar(s.empId, s.name)}<span class="name">${esc(s.name)}</span><div class="track" role="img" aria-label="${E.hours(s.assigned)} su ${E.hours(s.target)}"><i style="width:${w}%;--pd:${dk}"></i></div><span class="v num${s.diff ? ' ko' : ''}"><b>${s.assigned / 60}/${s.target / 60} h</b> · ${txt}${s.extra ? ` · ${s.extra} extra` : ''}</span></div>`;
+    const elsewhere = st.store ? p.shifts.filter(x => x.empId === s.empId && x.storeId !== st.store).reduce((n, x) => n + x.end - x.start, 0) : 0;
+    return `<div class="meter" data-emp="${esc(s.empId)}">${avatar(s.empId, s.name)}<button class="name linkish" data-hours="${esc(s.empId)}" aria-label="${esc(s.name)}: vedi i turni contati">${esc(s.name)}</button><div class="track" role="img" aria-label="${E.hours(s.assigned)} su ${E.hours(s.target)}"><i style="width:${w}%;--pd:${dk}"></i></div><span class="v num${s.diff ? ' ko' : ''}"><b>${s.assigned / 60}/${s.target / 60} h</b> · ${txt}${s.extra ? ` · ${s.extra} extra` : ''}${elsewhere ? ` · ${E.hours(elsewhere)} in altri negozi` : ''}</span></div>`;
   }).join('');
   const list = issues.map(i => issueItem(i, st.week, p.shifts)).join('') || '<li>Nessuna segnalazione.</li>';
   const title = block.length ? `${block.length} ${block.length === 1 ? 'problema da risolvere' : 'problemi da risolvere'}` : p.status === 'pubblicato' ? 'Turni pubblicati' : p.shifts.length ? 'Turni pronti da pubblicare' : 'Settimana da preparare';
@@ -644,7 +651,7 @@ function viewPlan() {
     <p class="note">Ogni persona ha il suo colore. Rosso tratteggiato: turno scoperto. Giallo: turno extra oltre la copertura. Tocca un nome per modificarlo, + per aggiungere.${dndOn() ? ' Per spostare un turno trascinalo su un\'altra casella (se è già coperta, le due persone si scambiano); sul telefono tieni premuto il nome per mezzo secondo, poi trascinalo (anche su un altro giorno in alto).' : ' Trascinamento spento: lo riattivi con l\'interruttore «Trascina i turni».'}</p>
   </div></div>
   <div class="band" style="padding-top:0"><div class="page cols">
-    <section class="card" aria-labelledby="t2"><h2 id="t2">Ore della settimana</h2>${meters}</section>
+    ${ghostHtml}<section class="card" aria-labelledby="t2"><h2 id="t2">Ore della settimana</h2>${meters}</section>
     <section class="card" aria-labelledby="t3"><h2 id="t3">Controlli${block.length || warn.length ? ` · ${block.length} da risolvere, ${warn.length} avvisi` : ''}</h2>${st.pubError ? `<ul class="issues"><li class="bloccante"><b>Pubblicazione respinta dal server</b>${esc(st.pubError.message)}${(st.pubError.issues || []).map(i => `<span class="act">${esc(i.msg)}</span>`).join('')}</li></ul>` : ''}<ul class="issues">${list}</ul></section>
   </div></div>`;
 }
@@ -757,6 +764,24 @@ function viewHistory() {
 }
 
 // ---------- Modale turno ----------
+/** Elenco dei turni che contano nelle ore della settimana di una persona, con dove si trovano. */
+function openHours(empId) {
+  const c = co(), p = plan(), inp = input(), e = c.employees.find(x => x.id === empId); if (!e) return;
+  const mine = p.shifts.filter(x => x.empId === empId).sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start);
+  const tot = mine.reduce((n, x) => n + x.end - x.start, 0), target = (inp.employees.find(x => x.id === empId) || {}).target || 0;
+  const why = x => {
+    const s = inp.stores.find(y => y.id === x.storeId);
+    if (!s) return 'negozio non attivo: non compare nel tabellone';
+    if (!s.days[x.date].ranges.length) return 'negozio chiuso quel giorno';
+    if (st.store && st.store !== x.storeId) return 'altro negozio: scegli «Tutti i negozi» per vederlo';
+    return '';
+  };
+  $('#dlgF').innerHTML = `<h2 id="dlgT">Turni di ${esc(e.firstName + ' ' + (e.lastName || ''))}</h2>
+    <p class="note" style="margin:0">Settimana ${dlabel(inp.dates[0])} – ${dlabel(inp.dates[6])}: <strong>${E.hours(tot)}</strong> su ${E.hours(target)}.</p>
+    <ul class="hourlist">${mine.map(x => { const w = why(x), t = c.templates.find(y => y.id === x.templateId); return `<li${w ? ' class="ko"' : ''}><span>${esc(longDate(x.date))} · ${esc((c.stores.find(y => y.id === x.storeId) || {}).name || '?')} · ${E.fmtRange(x.start, x.end)}${t && t.type === 'custom' ? ' · ' + esc(t.name) : ''}${x.kind === 'extra' ? ' · extra' : ''}${lockedAt(p, x.storeId, x.date) ? ' · pubblicato' : ''}${w ? `<br><small>${w}</small>` : ''}</span><b>${E.hours(x.end - x.start)}</b></li>`; }).join('') || '<li>Nessun turno in questa settimana.</li>'}</ul>
+    <div class="row" style="justify-content:flex-end"><button value="cancel" formnovalidate class="pri">Chiudi</button></div>`;
+  $('#dlg').showModal();
+}
 function openShift(sh, isNew) {
   const c = co(), inp = input(), f = $('#dlgF');
   const tplFor = sid => c.templates.filter(t => t.enabled && (!t.storeId || t.storeId === sid));
@@ -1131,6 +1156,7 @@ $('#main').addEventListener('click', e => {
   if (d.go) return goToIssue(d.go);
   if (b.id === 'prev' || b.id === 'next') { st.week = E.addDays(st.week, b.id === 'prev' ? -7 : 7); st.day = null; return render(); }
   if (d.day !== undefined) { st.day = Number(d.day); return render(); }
+  if (d.hours) return openHours(d.hours);
   if (d.edit) { const sh = plan().shifts.find(s => s.id === d.edit); if (sh && lockedAt(plan(), sh.storeId, sh.date)) return toast(lockMsg()); return openShift(sh, false); }
   if (d.new) { const [storeId, date, templateId, kind] = d.new.split('|'); if (lockedAt(plan(), storeId, date)) return toast(lockMsg()); const t = c.templates.find(x => x.id === templateId); return openShift({ id: newId(), empId: (c.employees.find(x => x.active !== false) || {}).id, storeId, date, templateId, start: t.start, end: t.end, kind: kind === 'required' && t.type === 'overlap' ? 'overlap' : kind, locked: true }, true); }
   if (d.auth) return openAuth(d.auth);
