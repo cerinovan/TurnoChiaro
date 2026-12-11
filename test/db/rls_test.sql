@@ -321,4 +321,18 @@ select pg_temp.ok((select count(*) from companies where id = (select v from ids 
 reset role;
 select pg_temp.ok((select count(*) from employees where company_id = (select v from ids where k = 'T')) = 0 and (select count(*) from audit where company_id = (select v from ids where k = 'T')) = 0, 'nessun dato dell''azienda di prova rimasto');
 
+-- Svuotare il calendario dell'azienda vera: solo un amministratore.
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select pg_temp.fails(format('select clear_calendar(%L)', (select v from ids where k = 'A')), 'un pianificatore svuota il calendario');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.fails(format('select clear_calendar(%L)', (select v from ids where k = 'A')), 'svuotare il calendario di un''altra azienda');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select clear_calendar((select v from ids where k = 'A'));
+select pg_temp.ok((select count(*) from schedules where company_id = (select v from ids where k = 'A')) = 0, 'l''amministratore svuota il calendario dell''azienda vera, versioni pubblicate comprese');
+select pg_temp.ok((select count(*) from stores where company_id = (select v from ids where k = 'A')) > 0, 'negozi e persone restano');
+reset role;
+select pg_temp.ok((select count(*) from schedules where company_id = (select v from ids where k = 'B')) >= 0 and (select count(*) from companies where id = (select v from ids where k = 'A')) = 1, 'l''azienda resta');
+
 \echo 'Tutti i test del database sono passati.'

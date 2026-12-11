@@ -851,17 +851,18 @@ async function createTestCopy(withShifts) {
 }
 /** Pulizia dell'azienda di prova: svuota il calendario o elimina l'azienda. Conferma scrivendo una parola. */
 function openWipe(all) {
-  const c = co(), f = $('#dlgF'), word = all ? 'ELIMINA' : 'SVUOTA';
+  // Nell'azienda vera, per svuotare il calendario si scrive il nome dell'azienda.
+  const c = co(), f = $('#dlgF'), real = !c.settings.isTest, word = all ? 'ELIMINA' : real ? c.name : 'SVUOTA';
   const weeks = Object.values(c.plans).filter(p => p.shifts.length || (p.versions || []).length).length;
-  f.oninput = () => { $('#wOk').disabled = $('#wW').value.trim().toUpperCase() !== word; };
+  f.oninput = () => { $('#wOk').disabled = $('#wW').value.trim().toUpperCase() !== word.toUpperCase(); };
   f.innerHTML = `<h2 id="dlgT">${all ? 'Elimina l\'azienda di prova' : 'Svuota tutto il calendario'}</h2>
     <p style="margin:0">${all ? `«<b>${esc(c.name)}</b>» sparisce con tutti i suoi negozi, persone, turni e storico. L'azienda vera non cambia.`
-      : `Tolgo da «<b>${esc(c.name)}</b>» tutti i turni di tutte le settimane (${weeks}), anche quelli pubblicati, e le ore accettate una tantum. Negozi, persone e impostazioni restano.`}</p>
+      : `Tolgo da «<b>${esc(c.name)}</b>» tutti i turni di tutte le settimane (${weeks}), anche quelli pubblicati, e le ore accettate una tantum. Negozi, persone e impostazioni restano.${real ? ' <b>È l\'azienda vera:</b> i dipendenti non vedranno più nessun turno e lo storico delle pubblicazioni si perde.' : ''}`}</p>
     <p class="note" style="margin:0">Non si può annullare. Per confermare scrivi <b>${word}</b>.</p>
     <label>Conferma<input type="text" id="wW" autocomplete="off" aria-label="Scrivi ${word} per confermare"></label>
     <div class="row" style="justify-content:flex-end"><button value="cancel" formnovalidate>Annulla</button><button type="button" id="wOk" class="pri danger" disabled>${all ? 'Elimina azienda' : 'Svuota calendario'}</button></div>`;
   $('#wOk').onclick = async () => {
-    if (!c.settings.isTest) return;
+    if (all && !c.settings.isTest) return;
     $('#wOk').disabled = true;
     try {
       if (all) {
@@ -869,9 +870,9 @@ function openWipe(all) {
         else { data.companies = data.companies.filter(x => x.id !== c.id); delete data.user.memberships[c.id]; st.cid = data.companies[0].id; st.store = ''; $('#dlg').close(); render(); }
         toast(`Azienda di prova «${c.name}» eliminata.`);
       } else {
-        if (cloud) { await D.save(c); await D.clearTestCalendar(c.id); $('#dlg').close(); await openCompany(c.id); }
-        else { c.plans = {}; c.authorizations = []; audit('Calendario dell\'azienda di prova svuotato'); $('#dlg').close(); render(); }
-        toast('Calendario dell\'azienda di prova svuotato.');
+        if (cloud) { await D.save(c); await D.clearCalendar(c.id); $('#dlg').close(); await openCompany(c.id); }
+        else { c.plans = {}; c.authorizations = []; audit(real ? 'Calendario svuotato: tutti i turni, anche pubblicati' : 'Calendario dell\'azienda di prova svuotato'); $('#dlg').close(); render(); }
+        toast(real ? 'Calendario svuotato.' : 'Calendario dell\'azienda di prova svuotato.');
       }
     } catch (err) { $('#wOk').disabled = false; toast('Non riuscito: ' + err.message, null, true); }
   };
@@ -900,6 +901,8 @@ function viewSettings() {
   <p class="note">Una fascia usata in piani pubblicati non si elimina: si disattiva.</p></div>
   ${adm && c.settings.isTest ? `<div class="panel danger-zone"><h2>Azienda di prova: pulizia</h2><p class="note" style="margin-top:0">Questi pulsanti esistono solo nelle aziende di prova. Nell'azienda vera non compaiono e il server li rifiuta.</p>
     <div class="row"><button id="wipecal" class="danger">Svuota tutto il calendario</button><button id="delco" class="danger">Elimina questa azienda di prova</button></div></div>` : ''}
+  ${adm && !c.settings.isTest ? `<div class="panel danger-zone"><h2>Svuota tutto il calendario</h2><p class="note" style="margin-top:0">Toglie tutti i turni di tutte le settimane, anche quelli già pubblicati (i dipendenti non li vedranno più), e le ore accettate una tantum. Negozi, persone e impostazioni restano. Solo per gli amministratori; per confermare si scrive il nome dell'azienda. Per provare, meglio una copia di prova qui sotto.</p>
+    <div class="row"><button id="wipecal" class="danger">Svuota tutto il calendario</button></div></div>` : ''}
   ${adm && !c.settings.isTest ? `<div class="panel"><h2>Azienda di prova</h2><p class="note" style="margin-top:0">Crea una copia di «${esc(c.name)}» con le stesse impostazioni, fasce, negozi e persone, per provare senza toccare i dati veri. Gli accessi copiati sono solo quelli degli amministratori: altre persone le inviti dalla loro scheda nella copia.</p>
     <div class="row"><label><input type="checkbox" id="cpsh"> Copia anche i turni (come bozze)</label><button id="mkcopy" class="pri">Crea copia di prova</button></div></div>` : ''}
   <div class="panel"><h2>Regole dei turni</h2><div class="row"><label><input type="checkbox" id="ospd"${c.settings.oneShiftPerDay === false ? '' : ' checked'}${adm ? '' : ' disabled'}>Un solo turno al giorno per persona (niente doppi turni, anche in negozi diversi)</label>
@@ -1413,7 +1416,8 @@ $('#main').addEventListener('click', e => {
   if (d.preview) return startPreview(d.preview).catch(err => setSync(err.message, true));
   if (b.id === 'unlock') { if (!isAdmin()) return; editable().unlocked = true; render(); say('Turni sbloccati: nuova bozza aperta'); return toast('Turni sbloccati: puoi modificarli. Ripubblica il mese quando hai finito.'); }
   if (b.id === 'clearwk') return openClear();
-  if (b.id === 'wipecal' || b.id === 'delco') { if (isAdmin() && c.settings.isTest) openWipe(b.id === 'delco'); return; }
+  if (b.id === 'wipecal') { if (isAdmin()) openWipe(false); return; }
+  if (b.id === 'delco') { if (isAdmin() && c.settings.isTest) openWipe(true); return; }
   if (b.id === 'mkcopy') { if (!isAdmin()) return; b.disabled = true; return createTestCopy(!!$('#cpsh')?.checked).catch(err => { b.disabled = false; setSync(err.message, true); toast('Copia non riuscita: ' + err.message, null, true); }); }
   if (d.ovd) return guard(() => {
     const [sid, date, on] = d.ovd.split('|'), s = c.stores.find(x => x.id === sid), want = on === '1';
