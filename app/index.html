@@ -82,6 +82,11 @@ padding:max(10px,env(safe-area-inset-top,0px)) max(4vw,16px) 10px;display:flex;f
 .mhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px;margin-bottom:12px}
 .mhead h1{font-size:30px}
 .mhead .note{margin:0}
+.colrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0 2px}
+button.sw{width:26px;height:26px;min-height:0;padding:0;border-radius:50%;background:var(--sw);border:2px solid #fff;box-shadow:0 0 0 1px #c9c9d6}
+button.sw.on{box-shadow:0 0 0 3px var(--ink)}
+.swpick input{width:30px;height:30px;padding:0;border:0;background:none;cursor:pointer}
+button.linklike{min-height:0;padding:2px 8px;border:0;background:none;color:var(--brand);text-decoration:underline;font-size:13px}
 .legend{display:flex;flex-wrap:wrap;gap:6px 8px;flex-basis:100%;margin-top:6px}
 .lg{display:inline-flex;align-items:center;gap:6px;background:var(--pc);border-radius:99px;padding:3px 10px 3px 4px;font-size:13px;font-weight:700}
 .lg i{width:14px;height:14px;border-radius:50%;background:var(--pd)}
@@ -567,7 +572,22 @@ async function publishPlans(items, scope, label, opts) {
 // ---------- Viste ----------
 const PAL = [['#ffe1e3', '#d92d3a'], ['#ffe8d1', '#d35f00'], ['#fff1b8', '#9a7200'], ['#dff5d3', '#2f8a2f'], ['#d3f3ee', '#0f8577'],
   ['#d9ebff', '#1f6fd1'], ['#e6e1ff', '#5b45d6'], ['#f6dcff', '#a03bbd'], ['#ffdcef', '#c72f86'], ['#e8e8ee', '#55556a']];
-const pcol = id => { const i = co().employees.findIndex(e => e.id === id); return PAL[(i < 0 ? 0 : i) % PAL.length]; };
+// Colore scelto dall'amministratore per la persona (un solo colore deciso: lo sfondo si ricava schiarendolo); se manca, una tinta della tavolozza.
+const HEXC = /^#[0-9a-f]{6}$/i;
+const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const rgbHex = a => '#' + a.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+function colorPair(hex) {
+  let c = hexRgb(hex);
+  if ((0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255 > 0.6) c = c.map(v => v * 0.6); // troppo chiaro: si scurisce per restare leggibile
+  return [rgbHex(c.map(v => v + (255 - v) * 0.84)), rgbHex(c)];
+}
+const COLOR_CHOICES = [['Rosso', '#d92d3a'], ['Arancio', '#d35f00'], ['Ocra', '#a8790a'], ['Verde', '#2f8a2f'], ['Verde acqua', '#0f8577'], ['Azzurro', '#1f6fd1'],
+  ['Viola', '#5b45d6'], ['Lilla', '#a03bbd'], ['Rosa', '#c72f86'], ['Marrone', '#8a5a3c'], ['Grigio', '#55556a'], ['Blu notte', '#223a8f']];
+const pcol = id => {
+  const list = co().employees, i = list.findIndex(e => e.id === id), e = src().employees.find(x => x.id === id) || list[i];
+  if (e && HEXC.test(e.color || '')) return colorPair(e.color);
+  return PAL[(i < 0 ? 0 : i) % PAL.length];
+};
 const initials = n => String(n || '?').split(/\s+/).filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
 const avatar = (id, name) => { const [, dk] = pcol(id); return `<span class="av" style="--pd:${dk}">${esc(initials(name))}</span>`; };
 
@@ -785,6 +805,13 @@ async function refreshAccess() {
   const c = co(), el = $('#members'); if (el) el.innerHTML = membersHtml();
   document.querySelectorAll('[data-accst]').forEach(n => { const e = c.employees.find(x => x.id === n.dataset.accst); if (e) n.innerHTML = accessStatus(e); });
 }
+function setColor(empId, hex) {
+  const e = co().employees.find(x => x.id === empId); if (!e || !isAdmin()) return;
+  if (hex && !HEXC.test(hex)) return;
+  e.color = hex ? hex.toLowerCase() : '';
+  audit(`${(e.firstName + ' ' + (e.lastName || '')).trim()}: colore ${hex ? hex.toLowerCase() : 'predefinito'}`);
+  render();
+}
 function viewPeople() {
   const c = co(), inp = input(), sum = E.summary(inp, plan().shifts), adm = isAdmin();
   const durs = c.templates.filter(t => t.enabled && t.type !== 'custom').map(t => t.end - t.start);
@@ -803,6 +830,9 @@ function viewPeople() {
       <div class="row" style="margin-top:10px">
         <label>Negozio base <select data-pbase="${esc(e.id)}"${adm ? '' : ' disabled'}><option value="">Nessuno</option>${c.stores.filter(x => x.active !== false || x.id === e.baseStoreId).map(x => `<option value="${esc(x.id)}"${x.id === e.baseStoreId ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
         <label>Target settimana <select data-target="${e.id}">${opts}</select></label>${inh(t.source)}
+        <div class="colrow" role="group" aria-label="Colore di ${esc(e.firstName)}"><span class="note">Colore</span>${COLOR_CHOICES.map(([n, h]) => `<button type="button" class="sw${(e.color || '').toLowerCase() === h ? ' on' : ''}" style="--sw:${h}" data-pcol="${esc(e.id)}|${h}" aria-label="${n}" aria-pressed="${(e.color || '').toLowerCase() === h}"${adm ? '' : ' disabled'}></button>`).join('')}
+          <label class="swpick" title="Un altro colore"><input type="color" data-pcolor="${esc(e.id)}" value="${HEXC.test(e.color || '') ? e.color : pcol(e.id)[1]}"${adm ? '' : ' disabled'} aria-label="Scegli un altro colore per ${esc(e.firstName)}"></label>
+          ${e.color ? `<button type="button" class="linklike" data-pcol="${esc(e.id)}|"${adm ? '' : ' disabled'}>Predefinito</button>` : ''}</div>
         ${!E.compose(2340, durs) ? `<button data-auth="${e.id}"${adm ? '' : ' disabled title="Solo amministratore"'}>${auth ? 'Eccezione registrata' : 'Richiedi 39 ore…'}</button>` : ''}
       </div>
       <h3 style="margin-top:14px">Disponibilità ricorrente</h3><div class="grid7">${days.map(d => `<label>${E.GIORNI[d].slice(0, 3)}<input type="text" data-avr="${e.id}|${d}" value="${esc(rangesTxt(e.availability[d]))}" placeholder="tutto il giorno"></label>`).join('')}</div>
@@ -1530,6 +1560,7 @@ $('#main').addEventListener('click', e => {
   if (b.id === 'pdfm') return printMonth(true);
   if (d.preview) return startPreview(d.preview).catch(err => setSync(err.message, true));
   if (b.id === 'unlock') { if (!isAdmin()) return; editable().unlocked = true; render(); say('Turni sbloccati: nuova bozza aperta'); return toast('Turni sbloccati: puoi modificarli. Ripubblica il mese quando hai finito.'); }
+  if (d.pcol !== undefined) { if (!isAdmin()) return; const [eid, hex] = d.pcol.split('|'); return setColor(eid, hex); }
   if (b.id === 'clearwk') return openClear();
   if (b.id === 'dropdrafts') { if (role() === 'amministratore' || role() === 'pianificatore') openDiscard(); return; }
   if (b.id === 'wipecal') { if (isAdmin()) openWipe(false); return; }
@@ -1850,6 +1881,7 @@ $('#main').addEventListener('change', e => {
   if (d.avw) return guard(() => { const em = empOf(d.avw), day = d.avw.split('|')[1], r = parseRanges(t.value), w = em.weeks[st.week] = em.weeks[st.week] || {}; w.avail = w.avail || {}; if (r === null) delete w.avail[day]; else w.avail[day] = r; });
   if (d.ovl) return guard(() => { const s = c.stores.find(x => x.id === d.ovl.split('|')[0]); s.overlapDays[d.ovl.split('|')[1]] = t.checked; audit(`${s.name}: compresenza ${E.GIORNI[d.ovl.split('|')[1]]} ${t.checked ? 'attivata' : 'tolta'}`); });
   if (!isAdmin()) return;
+  if (d.pcolor !== undefined) return setColor(d.pcolor, t.value);
   if (d.pbase !== undefined) return guard(() => { const em = c.employees.find(x => x.id === d.pbase); em.baseStoreId = t.value || null; audit(`${em.firstName} ${em.lastName}: negozio base ${(c.stores.find(x => x.id === t.value) || {}).name || 'nessuno'}`); say('Negozio base aggiornato'); });
   if (d.pmail || d.pacc) return guard(() => {
     const em = c.employees.find(x => x.id === (d.pmail || d.pacc));

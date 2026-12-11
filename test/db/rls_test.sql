@@ -337,6 +337,17 @@ select pg_temp.ok((select (w->>'provisional')::boolean and jsonb_array_length(w-
 select pg_temp.ok((select not (w->>'provisional')::boolean from jsonb_array_elements(published_roster((select v from ids where k = 'A'))->'schedules') w where w->>'week_start' = '2026-12-21' limit 1) is not false, 'le altre settimane non sono provvisorie');
 reset role;
 
+-- Colore delle persone: solo l'amministratore lo imposta, valori validi, visibile nel roster.
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+update employees set color = '#d92d3a' where code = 'E1' and company_id = (select v from ids where k = 'A');
+select pg_temp.ok((select color from employees where code = 'E1' and company_id = (select v from ids where k = 'A')) = '#d92d3a', 'l''amministratore imposta il colore');
+select pg_temp.fails('update employees set color = ''rosso'' where code = ''E1''', 'colore non valido');
+select pg_temp.ok((select e->>'color' from jsonb_array_elements(published_roster((select v from ids where k = 'A'))->'employees') e where e->>'first_name' = 'Giulia') = '#d92d3a', 'il roster porta il colore');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select pg_temp.fails('update employees set color = ''#112233'' where code = ''E1''', 'il pianificatore cambia il colore');
+reset role;
+
 -- Scartare tutte le bozze: pianificatore e amministratore; le versioni pubblicate restano; un dipendente o un'altra azienda no.
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
 select pg_temp.fails(format('select discard_drafts(%L)', (select v from ids where k = 'A')), 'scartare le bozze di un''altra azienda');

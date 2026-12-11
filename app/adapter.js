@@ -32,7 +32,7 @@
   function toCompany(rows) {
     const c = rows.company;
     const emps = rows.employees.map(r => ({ id: r.id, code: r.code, firstName: r.first_name, lastName: r.last_name, baseStoreId: r.base_store_id,
-      role: r.role, active: r.active, email: r.email || '', accessRole: r.access_role || '', profile: r.profile || {}, availability: r.availability || {}, weeks: r.weeks || {}, limits: r.limits || {} }));
+      role: r.role, active: r.active, color: r.color || '', email: r.email || '', accessRole: r.access_role || '', profile: r.profile || {}, availability: r.availability || {}, weeks: r.weeks || {}, limits: r.limits || {} }));
     const name = id => { const e = emps.find(x => x.id === id); return e ? e.firstName + ' ' + e.lastName : ''; };
     const byWeek = {};
     rows.schedules.forEach(s => { (byWeek[s.week_start] = byWeek[s.week_start] || []).push(s); });
@@ -89,7 +89,7 @@
       stores: (j.stores || []).map(r => ({ id: r.id, code: r.code, name: r.name, address: '', active: r.active, opening: r.opening || {},
         exceptions: r.exceptions || {}, overlapDays: weekOv(r.overlap_days), overlapDates: (r.overlap_days || {}).dates || {}, templateIds: r.template_ids, staffPerSlot: r.staff_per_slot })),
       employees: (j.employees || []).map(r => ({ id: r.id, code: '', firstName: r.first_name, lastName: r.last_name || '', baseStoreId: r.base_store_id,
-        role: '', active: r.active, profile: {}, availability: {}, weeks: {}, limits: {} })),
+        role: '', active: r.active, color: r.color || '', profile: {}, availability: {}, weeks: {}, limits: {} })),
       authorizations: [], audit: [], plans
     };
   }
@@ -99,7 +99,7 @@
   const storeRow = (cid, s) => ({ id: s.id, company_id: cid, code: s.code, name: s.name, address: s.address || '', active: s.active !== false,
     opening: s.opening || {}, exceptions: s.exceptions || {}, overlap_days: Object.assign({}, weekOv(s.overlapDays), Object.keys(s.overlapDates || {}).length ? { dates: s.overlapDates } : {}), template_ids: s.templateIds || null, staff_per_slot: s.staffPerSlot || null });
   const employeeRow = (cid, e) => ({ id: e.id, company_id: cid, code: e.code, first_name: e.firstName, last_name: e.lastName || '',
-    base_store_id: e.baseStoreId || null, role: e.role || '', active: e.active !== false, email: (e.email || '').trim().toLowerCase() || null, access_role: e.accessRole || null, profile: e.profile || {}, availability: e.availability || {},
+    base_store_id: e.baseStoreId || null, role: e.role || '', color: /^#[0-9a-f]{6}$/i.test(e.color || '') ? e.color : null, active: e.active !== false, email: (e.email || '').trim().toLowerCase() || null, access_role: e.accessRole || null, profile: e.profile || {}, availability: e.availability || {},
     weeks: e.weeks || {}, limits: e.limits || {} });
   const templateRow = (cid, t) => ({ id: t.id, company_id: cid, store_id: t.storeId || null, name: t.name, start_min: t.start, end_min: t.end,
     type: t.type, enabled: t.enabled, enabled_by: t.enabledBy || null });
