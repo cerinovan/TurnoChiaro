@@ -104,9 +104,12 @@
   /** Accoda un salvataggio: i salvataggi non si sovrappongono mai. */
   function save(c) { queue = queue.catch(() => {}).then(() => saveNow(c)); return queue; }
 
-  async function publish(c, p, storeIds) {
+  /** Pubblica una o più settimane (piani in bozza), eventualmente solo alcuni negozi e giorni (scope: { storeIds, from, to }). */
+  async function publish(c, plans, scope) {
     await save(c);
-    const { data, error } = await client.functions.invoke('publish', { body: { companyId: c.id, scheduleId: p.scheduleId, storeIds: storeIds || null } });
+    const sc = scope || {};
+    const { data, error } = await client.functions.invoke('publish', { body: { companyId: c.id, scheduleIds: [].concat(plans).map(p => p.scheduleId),
+      storeIds: sc.storeIds || null, from: sc.from || null, to: sc.to || null } });
     if (error) {
       let body = null;
       try { body = await error.context.json(); } catch (e) { /* risposta non JSON */ }

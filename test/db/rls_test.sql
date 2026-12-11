@@ -187,6 +187,37 @@ select finalize_publish('10000000-0000-0000-0000-000000000033', '00000000-0000-0
 reset role;
 select pg_temp.ok((select string_agg(version || ':' || status, ',' order by version) from schedules where week_start = '2026-12-21') = '1:sostituito,2:sostituito,3:pubblicato', 'pubblicare tutti i negozi ritira le versioni precedenti');
 
+-- Pubblicazione mensile: una settimana a cavallo di due mesi pubblica solo i giorni del mese.
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select save_draft((select v from ids where k = 'A'), '10000000-0000-0000-0000-000000000041', '2026-12-28', 1, null, jsonb_build_array(
+  jsonb_build_object('id', gen_random_uuid(), 'empId', :'emp_id', 'storeId', :'store_id', 'date', '2026-12-31', 'templateId', :'tpl_id', 'start', 540, 'end', 900, 'kind', 'required'),
+  jsonb_build_object('id', gen_random_uuid(), 'empId', :'emp_id', 'storeId', :'store_id', 'date', '2027-01-02', 'templateId', :'tpl_id', 'start', 540, 'end', 900, 'kind', 'required')));
+reset role;
+select pg_temp.as_service();
+select pg_temp.fails('select finalize_publish(''10000000-0000-0000-0000-000000000041'', ''00000000-0000-0000-0000-00000000000a'', ''a'', ''{}'', ''[]'', null, ''2027-02-01'', ''2027-02-28'')', 'pubblicare giorni fuori dalla settimana');
+select finalize_publish('10000000-0000-0000-0000-000000000041', '00000000-0000-0000-0000-00000000000a', 'alice@example.com', '{}', '[]', null, '2026-12-01', '2026-12-31');
+reset role;
+select pg_temp.ok((select published_from::text || ' ' || published_to::text from schedules where id = '10000000-0000-0000-0000-000000000041') = '2026-12-28 2026-12-31', 'registrati i giorni pubblicati');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+select published_roster((select v from ids where k = 'A')) as r3 \gset
+select pg_temp.ok((select string_agg(x ->> 'date', ',') from jsonb_array_elements(:'r3'::jsonb -> 'schedules') w, jsonb_array_elements(w -> 'shifts') x
+  where w ->> 'week_start' = '2026-12-28') = '2026-12-31', 'il dipendente vede solo i giorni di dicembre');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select save_draft((select v from ids where k = 'A'), '10000000-0000-0000-0000-000000000042', '2026-12-28', 2, null, jsonb_build_array(
+  jsonb_build_object('id', gen_random_uuid(), 'empId', :'emp_id', 'storeId', :'store_id', 'date', '2026-12-31', 'templateId', :'tpl_id', 'start', 900, 'end', 1260, 'kind', 'required'),
+  jsonb_build_object('id', gen_random_uuid(), 'empId', :'emp_id', 'storeId', :'store_id', 'date', '2027-01-02', 'templateId', :'tpl_id', 'start', 540, 'end', 900, 'kind', 'required')));
+reset role;
+select pg_temp.as_service();
+select finalize_publish('10000000-0000-0000-0000-000000000042', '00000000-0000-0000-0000-00000000000a', 'alice@example.com', '{}', '[]', null, '2027-01-01', '2027-01-31');
+reset role;
+select pg_temp.ok((select string_agg(version || ':' || status, ',' order by version) from schedules where week_start = '2026-12-28') = '1:pubblicato,2:pubblicato', 'pubblicare gennaio non ritira dicembre');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+select published_roster((select v from ids where k = 'A')) as r4 \gset
+select pg_temp.ok((select string_agg((x ->> 'date') || '@' || (x ->> 'start_min'), ',' order by x ->> 'date') from jsonb_array_elements(:'r4'::jsonb -> 'schedules') w, jsonb_array_elements(w -> 'shifts') x
+  where w ->> 'week_start' = '2026-12-28') = '2026-12-31@540,2027-01-02@540', 'dicembre dalla v1 (anche se la v2 lo cambia), gennaio dalla v2');
+reset role;
+
 -- Anonimo: nessun accesso.
 select set_config('request.jwt.claims', '{"role":"anon"}', false);
 set role anon;

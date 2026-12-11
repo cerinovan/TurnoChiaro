@@ -41,14 +41,20 @@
       plans[week] = {
         scheduleId: cur.id, version: cur.version, status: cur.status === 'bozza' ? 'bozza' : 'pubblicato',
         algo: cur.algorithm || '', maxVersion: list[0].version, pubStores: cur.status !== 'bozza' ? cur.published_stores || null : null,
+        pubFrom: cur.status !== 'bozza' ? cur.published_from || null : null, pubTo: cur.status !== 'bozza' ? cur.published_to || null : null,
         shifts: rows.shifts.filter(x => x.schedule_id === cur.id).map(shiftFromRow),
         versions: list.filter(s => s.status !== 'bozza').map(s => ({ n: s.version, state: s.status, at: fmtAt(s.published_at), by: s.published_by_name || '',
-          shifts: rows.shifts.filter(x => x.schedule_id === s.id).length, summary: s.summary, stores: s.published_stores || null }))
+          shifts: rows.shifts.filter(x => x.schedule_id === s.id).length, summary: s.summary, stores: s.published_stores || null, from: s.published_from || null, to: s.published_to || null }))
       };
       // Per ogni negozio, la versione pubblicata più recente che lo comprende.
       const pub = list.filter(s => s.status !== 'bozza' && s.published_at).sort((a, b) => (a.published_at < b.published_at ? 1 : -1));
       plans[week].pubByStore = {};
-      rows.stores.forEach(st => { const v = pub.find(s => !s.published_stores || s.published_stores.includes(st.id)); if (v) plans[week].pubByStore[st.id] = v.version; });
+      // pubByStore[negozio][giorno] = versione pubblicata che vale per quel giorno.
+      const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(week + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + i); return d.toISOString().slice(0, 10); });
+      rows.stores.forEach(st => days.forEach(day => {
+        const v = pub.find(s => (!s.published_stores || s.published_stores.includes(st.id)) && (!s.published_from || day >= s.published_from) && (!s.published_to || day <= s.published_to));
+        if (v) (plans[week].pubByStore[st.id] = plans[week].pubByStore[st.id] || {})[day] = v.version;
+      }));
     });
     return {
       id: c.id, name: c.name, legalName: c.legal_name, code: c.code, timezone: c.timezone, status: c.status, settings: c.settings,

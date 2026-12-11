@@ -42,3 +42,19 @@ test('pubblicazione di un solo negozio: contano solo i controlli di quel negozio
   assert.deepStrictEqual(E.validate(inp, shifts, { storeIds: [c.stores[0].id] }).filter(i => i.level === 'bloccante'), []);
   assert.ok(E.validate(inp, shifts, { storeIds: [c.stores[1].id] }).some(i => i.level === 'bloccante'));
 });
+
+test('pubblicazione mensile: contano solo i giorni del mese; ore delle settimane a cavallo come avviso', () => {
+  const c = company();
+  I.apply(c, { storeId: c.stores[0].id, by: 'Test', fullDay: true, retireStores: [c.stores[1].id] });
+  // 28/12–3/1: il 2 e 3 gennaio sono scoperti, ma per dicembre non contano.
+  const w = '2026-12-28', inp = E.resolveInput(c, w), sh = c.plans[w].shifts;
+  assert.ok(E.validate(inp, sh).some(i => i.level === 'bloccante'));
+  const dic = E.validate(inp, sh, { from: '2026-12-28', to: '2026-12-31' });
+  assert.deepStrictEqual(dic.filter(i => i.level === 'bloccante'), []);
+  assert.ok(dic.some(i => i.level === 'avviso' && i.code === 'target-mancante'), 'le ore della settimana restano visibili come avviso');
+  const gen = E.validate(inp, sh, { from: '2027-01-01', to: '2027-01-03' });
+  assert.ok(gen.some(i => i.level === 'bloccante' && i.ref.date === '2027-01-02'));
+  // 30/11–6/12: il turno di Melissa (non attiva) è il 30 novembre, fuori da dicembre.
+  const w1 = '2026-11-30';
+  assert.deepStrictEqual(E.validate(E.resolveInput(c, w1), c.plans[w1].shifts, { from: '2026-12-01', to: '2026-12-06' }).filter(i => i.level === 'bloccante'), []);
+});

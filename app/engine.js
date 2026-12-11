@@ -276,23 +276,38 @@
   function dayLabel(date) { return GIORNI[dow(date)]; }
 
   /**
-   * Controlli del piano. opts.storeIds limita i controlli ad alcuni negozi (pubblicazione di un solo negozio):
-   * contano le coperture di quei negozi, i turni in quei negozi e le persone che vi lavorano quella settimana
-   * (per loro valgono tutti i controlli personali: ore, sovrapposizioni anche in altri negozi, limiti).
+   * Controlli del piano, eventualmente limitati a ciò che si pubblica:
+   * - opts.storeIds: solo alcuni negozi (coperture e turni di quei negozi, controlli personali di chi ci lavora);
+   * - opts.from / opts.to (AAAA-MM-GG): solo alcuni giorni, per la pubblicazione mensile.
+   * I controlli personali della settimana (ore, limiti settimanali) bloccano solo se la settimana è tutta nel periodo:
+   * in una settimana a cavallo di due mesi diventano avvisi, da rivedere quando si pianifica l'altro mese.
    */
   function validate(input, shifts, opts) {
     const all = validateAll(input, shifts);
-    const scope = opts && opts.storeIds && opts.storeIds.length ? new Set(opts.storeIds) : null;
-    if (!scope) return all;
-    const inScope = new Set(shifts.filter(s => scope.has(s.storeId)).map(s => s.id));
-    const people = new Set(shifts.filter(s => scope.has(s.storeId)).map(s => s.empId));
-    return all.filter(i => {
+    const o = opts || {};
+    const stores = o.storeIds && o.storeIds.length ? new Set(o.storeIds) : null;
+    const from = o.from || null, to = o.to || null;
+    if (!stores && !from && !to) return all;
+    const inDates = d => (!from || d >= from) && (!to || d <= to);
+    const ok = s => (!stores || stores.has(s.storeId)) && inDates(s.date);
+    const byId = {}; shifts.forEach(s => { byId[s.id] = s; });
+    const inScope = new Set(shifts.filter(ok).map(s => s.id));
+    const people = new Set(shifts.filter(ok).map(s => s.empId));
+    const wholeWeek = input.dates.every(inDates);
+    const out = [];
+    for (const i of all) {
       const r = i.ref || {};
-      if (r.shiftId) return inScope.has(r.shiftId) || (i.code === 'sovrapposizione' && people.has(r.empId));
-      if (r.storeId) return scope.has(r.storeId);
-      if (r.empId) return people.has(r.empId);
-      return true;
-    });
+      let keep;
+      if (r.shiftId) keep = inScope.has(r.shiftId) || (i.code === 'sovrapposizione' && people.has(r.empId) && byId[r.shiftId] && inDates(byId[r.shiftId].date));
+      else if (r.storeId || r.date) keep = (!r.storeId || !stores || stores.has(r.storeId)) && (!r.date || inDates(r.date));
+      else if (r.empId) keep = people.has(r.empId);
+      else keep = true;
+      if (!keep) continue;
+      if (!wholeWeek && i.level === 'bloccante' && r.empId && !r.shiftId && !r.date) {
+        out.push(Object.assign({}, i, { level: 'avviso', msg: i.msg + ' (settimana a cavallo di due mesi: da completare con il mese accanto)' }));
+      } else out.push(i);
+    }
+    return out;
   }
   function validateAll(input, shifts) {
     const issues = [];

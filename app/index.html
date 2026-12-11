@@ -287,6 +287,7 @@ th{font-size:13px;font-weight:600;color:var(--mute)}
 .auth input{width:100%}
 .auth .row button{flex:1 1 auto}
 dialog{border:0;border-radius:18px;padding:0;width:min(520px,94vw);background:var(--bg);color:var(--ink);box-shadow:0 20px 60px rgb(23 23 31/.25)}
+.pubpanel{display:grid;gap:8px}.pubissues{margin:0}.pubissues li{font-size:14px}button.link{background:none;border:0;padding:0;min-height:0;color:var(--brand);text-decoration:underline;font-weight:600;cursor:pointer}
 .implist{margin:0;padding-left:20px;display:grid;gap:6px;font-size:14px}
 .implist label{display:flex;gap:8px;align-items:flex-start;font-weight:400}.implist input[type=checkbox]{flex:none;margin-top:2px}
 dialog{max-height:92vh;overflow:auto}
@@ -409,28 +410,62 @@ function doGenerate() {
   say('Proposta generata');
   render();
 }
-// Pubblica la settimana di tutti i negozi (scope vuoto) o di un solo negozio: contano solo i suoi controlli.
-async function doPublish(scope) {
-  const sc = scope ? [scope] : null;
-  let p = plan();
-  if (p.status === 'pubblicato') p = editable(); // per pubblicare un altro negozio serve una nuova versione
-  const inp = input(), v = E.validate(inp, p.shifts, { storeIds: sc });
-  if (v.some(i => i.level === 'bloccante')) return;
-  const sname = sc ? (co().stores.find(x => x.id === scope) || {}).name : '';
+// ---------- Pubblicazione mensile ----------
+// Si pubblica un mese alla volta (eventualmente un solo negozio): tutte le settimane che toccano il mese, solo per
+// i giorni del mese. Contano solo i problemi di quei giorni; nelle settimane a cavallo di due mesi le ore
+// settimanali sono un avviso, da completare con il mese accanto.
+const monthOf = w => E.addDays(w, 3).slice(0, 7); // il mese di una settimana è quello del suo giovedì
+const monthName = m => new Date(m + '-15T12:00:00').toLocaleDateString('it-IT', { month: 'long' });
+const monthBounds = m => { const [y, mo] = m.split('-').map(Number); return [m + '-01', m + '-' + pad(new Date(Date.UTC(y, mo, 0)).getUTCDate())]; };
+function monthWeeks(m) { const [f, t] = monthBounds(m), out = []; for (let w = E.weekStartOf(f, 0); w <= t; w = E.addDays(w, 7)) out.push(w); return out; }
+/** Il piano pubblicato attuale della settimana copre già questi negozi e giorni? */
+function pubCovers(p, storeIds, from, to) {
+  if (!p || p.status !== 'pubblicato') return false;
+  return (!p.pubStores || (storeIds && storeIds.every(id => p.pubStores.includes(id)))) && (!p.pubFrom || p.pubFrom <= from) && (!p.pubTo || p.pubTo >= to);
+}
+function monthCheck(m, storeId) {
+  const c = co(), [from, to] = monthBounds(m), storeIds = storeId ? [storeId] : null;
+  const weeks = monthWeeks(m).map(w => {
+    const p = c.plans[w], inp = E.resolveInput(c, w), shifts = p ? p.shifts : [];
+    const f = w > from ? w : from, t = E.addDays(w, 6) < to ? E.addDays(w, 6) : to;
+    const issues = E.validate(inp, shifts, { storeIds, from: f, to: t }).map(i => ({ ...i, week: w }));
+    return { w, p, issues, needs: !pubCovers(p, storeIds, f, t) };
+  });
+  const issues = weeks.flatMap(x => x.issues);
+  return { m, from, to, storeIds, weeks, block: issues.filter(i => i.level === 'bloccante'), warn: issues.filter(i => i.level === 'avviso'), todo: weeks.filter(x => x.needs) };
+}
+async function publishMonth(m, storeId) {
+  const c = co(), chk = monthCheck(m, storeId);
+  if (chk.block.length || !chk.todo.length) return;
+  const keep = st.week, items = chk.todo.map(x => { st.week = x.w; return { w: x.w, p: editable() }; });
+  st.week = keep;
+  await publishPlans(items, { storeIds: chk.storeIds, from: chk.from, to: chk.to },
+    monthName(m) + (storeId ? ' · ' + (c.stores.find(x => x.id === storeId) || {}).name : ''));
+}
+async function publishPlans(items, scope, label) {
+  const c = co(), sc = scope.storeIds || null;
   if (cloud) {
     st.pubError = null; setSync('Pubblicazione…');
-    try { await D.publish(co(), p, sc); await openCompany(st.cid); say(sc ? 'Pubblicato ' + sname : 'Piano pubblicato'); setSync('Pubblicato'); }
+    try { await D.publish(c, items.map(x => x.p), scope); await openCompany(st.cid); say('Pubblicato: ' + label); setSync('Pubblicato'); toast('Pubblicato: ' + label); }
     catch (err) { st.pubError = err; setSync('Pubblicazione respinta', true); render(); }
     return;
   }
-  p.versions.forEach(x => { if (x.state === 'pubblicato' && (!sc || (x.stores && x.stores.every(id => sc.includes(id))))) x.state = 'sostituito'; });
-  p.versions.unshift({ n: p.version, state: 'pubblicato', at: now(), by: data.user.name, shifts: p.shifts.length, stores: sc,
-    summary: E.summary(inp, p.shifts), snapshot: JSON.stringify({ templates: co().templates, settings: co().settings }) });
-  p.status = 'pubblicato'; p.pubStores = sc; p.pubVersion = p.version;
-  p.pubByStore = p.pubByStore || {}; p.pubShiftsByStore = p.pubShiftsByStore || {};
-  co().stores.filter(x => !sc || sc.includes(x.id)).forEach(x => { p.pubByStore[x.id] = p.version; p.pubShiftsByStore[x.id] = p.shifts.filter(y => y.storeId === x.id).map(y => ({ ...y })); });
-  audit(`Settimana ${st.week}: pubblicata v${p.version}${sc ? ' (solo ' + sname + ')' : ''}`);
-  say('Piano pubblicato');
+  for (const { w, p } of items) {
+    const days = E.weekDates(w).filter(d => (!scope.from || d >= scope.from) && (!scope.to || d <= scope.to));
+    const whole = days.length === 7;
+    p.versions.forEach(x => { if (x.state === 'pubblicato' && (!sc || (x.stores && x.stores.every(id => sc.includes(id)))) && days[0] <= (x.from || w) && days[days.length - 1] >= (x.to || E.addDays(w, 6))) x.state = 'sostituito'; });
+    p.versions.unshift({ n: p.version, state: 'pubblicato', at: now(), by: data.user.name, shifts: p.shifts.length, stores: sc,
+      from: whole ? null : days[0], to: whole ? null : days[days.length - 1], summary: E.summary(E.resolveInput(c, w), p.shifts),
+      snapshot: JSON.stringify({ templates: c.templates, settings: c.settings }) });
+    p.status = 'pubblicato'; p.pubStores = sc; p.pubFrom = whole ? null : days[0]; p.pubTo = whole ? null : days[days.length - 1]; p.pubVersion = p.version;
+    p.pubByStore = p.pubByStore || {}; p.pubShiftsByKey = p.pubShiftsByKey || {};
+    c.stores.filter(x => !sc || sc.includes(x.id)).forEach(x => days.forEach(d => {
+      (p.pubByStore[x.id] = p.pubByStore[x.id] || {})[d] = p.version;
+      p.pubShiftsByKey[x.id + '|' + d] = p.shifts.filter(y => y.storeId === x.id && y.date === d).map(y => ({ ...y }));
+    }));
+    audit(`Settimana ${w}: pubblicata v${p.version}${whole ? '' : ` (giorni ${days[0].slice(8)}/${days[0].slice(5, 7)} – ${days[days.length - 1].slice(8)}/${days[days.length - 1].slice(5, 7)})`}${sc ? ' (solo ' + sc.map(id => (c.stores.find(x => x.id === id) || {}).name).join(', ') + ')' : ''}`);
+  }
+  say('Pubblicato: ' + label); toast('Pubblicato: ' + label);
   render();
 }
 
@@ -441,6 +476,26 @@ const pcol = id => { const i = co().employees.findIndex(e => e.id === id); retur
 const initials = n => String(n || '?').split(/\s+/).filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
 const avatar = (id, name) => { const [, dk] = pcol(id); return `<span class="av" style="--pd:${dk}">${esc(initials(name))}</span>`; };
 
+// Riquadro «Pubblica <mese>»: usato in Turni (mese della settimana) e in Mese.
+function pubPanel(m, scope) {
+  const r = role();
+  if (st.preview || (r !== 'amministratore' && r !== 'pianificatore')) return '';
+  const c = co(), actives = c.stores.filter(s => s.active !== false), chk = monthCheck(m, scope), name = monthName(m);
+  const sname = scope ? (actives.find(s => s.id === scope) || {}).name : '';
+  const what = esc(name + (scope ? ' · ' + sname : ''));
+  const done = !chk.todo.length, nb = chk.block.length;
+  const wk = w => { const d = E.weekDates(w); return `${Number(d[0].slice(8))}/${Number(d[0].slice(5, 7))}–${Number(d[6].slice(8))}/${Number(d[6].slice(5, 7))}`; };
+  const list = nb ? `<ul class="issues pubissues">${chk.block.slice(0, 8).map(i => `<li class="bloccante">${esc(i.msg)} <button class="link" data-goweek="${i.week}">settimana ${wk(i.week)}</button></li>`).join('')}${nb > 8 ? `<li class="note">… e altri ${nb - 8}</li>` : ''}</ul>` : '';
+  const solo = !scope && nb && actives.length > 1 ? actives.filter(s => { const k = monthCheck(m, s.id); return !k.block.length && k.todo.length && k.weeks.some(x => x.p && x.p.shifts.some(y => y.storeId === s.id && y.date >= k.from && y.date <= k.to)); }) : [];
+  const line = done ? `<span class="pill pub">${what}: pubblicato</span>`
+    : nb ? `<span class="pill bad">${what}: ${nb} ${nb === 1 ? 'problema bloccante' : 'problemi bloccanti'} nel mese</span>`
+    : `<span class="pill ok">${what}: pronto da pubblicare</span>${chk.warn.length ? ` <span class="note">${chk.warn.length} avvisi, non bloccanti</span>` : ''}`;
+  return `<div class="pubpanel"><div class="row">${line}<button class="pri" data-pubmonth="${m}|${esc(scope || '')}"${nb || done ? ' disabled' : ''}>Pubblica ${what}</button></div>
+    ${solo.length ? `<div class="row"><span class="note">Il mese ha problemi altrove, ma puoi già pubblicare:</span>${solo.map(s => `<button class="pri" data-pubmonth="${m}|${esc(s.id)}">Pubblica ${esc(name)} solo ${esc(s.name)}</button>`).join('')}</div>` : ''}
+    ${!scope && nb && actives.length > 1 && !solo.length ? '<p class="note" style="margin:0">Per pubblicare un solo negozio, sceglilo nel menu dei negozi.</p>' : ''}
+    ${list}<p class="note" style="margin:0">Si pubblica un mese alla volta: contano solo i giorni di ${esc(name)}${scope ? ' e il negozio scelto' : ''}.</p></div>`;
+}
+
 function viewPlan() {
   const c0 = co();
   if (!c0.stores.some(s => s.active !== false) || !c0.employees.some(e => e.active !== false)) {
@@ -449,22 +504,14 @@ function viewPlan() {
       <p class="note">Orari e turni predefiniti (09:00–15:00, 15:00–21:00, compresenza 13:00–19:00) si cambiano in Impostazioni.</p></div></section>`;
   }
   const c = co(), p = plan(), inp = input(), sum = E.summary(inp, p.shifts);
-  // Con un negozio scelto in alto, i controlli e «Pubblica» riguardano solo quel negozio.
+  // Con un negozio scelto in alto, controlli e pubblicazione riguardano solo quel negozio.
   const actives = c.stores.filter(s => s.active !== false), scope = actives.some(s => s.id === st.store) ? st.store : '';
-  const sname = scope ? actives.find(s => s.id === scope).name : '';
   const issues = E.validate(inp, p.shifts, { storeIds: scope ? [scope] : null });
   const block = issues.filter(i => i.level === 'bloccante'), warn = issues.filter(i => i.level === 'avviso');
-  const pubBy = p.pubByStore || {}, isPub = id => p.status === 'pubblicato' && (!p.pubStores || p.pubStores.includes(id));
-  const done = p.status === 'pubblicato' && (scope ? isPub(scope) : !p.pubStores);
-  const partial = !scope && p.status === 'pubblicato' && p.pubStores ? p.pubStores.map(id => (c.stores.find(x => x.id === id) || {}).name || '?').join(', ') : '';
-  const status = partial ? ['pub', 'Pubblicato solo ' + partial + ' · v' + p.version] : done ? ['pub', 'Pubblicato · v' + p.version + (scope ? ' · ' + sname : '')]
-    : block.length ? ['bad', 'Bozza v' + p.version + (scope ? ' · ' + sname : '') + ' · ' + block.length + (block.length === 1 ? ' problema' : ' problemi')]
-    : ['ok', 'Pronto da pubblicare' + (scope ? ' · ' + sname : '') + ' · v' + p.version];
-  const scopeShifts = p.shifts.filter(s => !scope || s.storeId === scope).length;
-  // Senza negozio scelto: se la settimana intera ha problemi, propone i negozi che si possono già pubblicare da soli.
-  const solo = !scope && block.length && actives.length > 1 ? actives.filter(s => !isPub(s.id) && p.shifts.some(x => x.storeId === s.id) &&
-    !E.validate(inp, p.shifts, { storeIds: [s.id] }).some(i => i.level === 'bloccante')) : [];
-  const pubNote = actives.length > 1 ? actives.filter(s => pubBy[s.id] && !isPub(s.id)).map(s => `${esc(s.name)}: pubblicato in v${pubBy[s.id]}`).join(' · ') : '';
+  const pubWhat = p.status === 'pubblicato' ? (p.pubFrom ? ` · giorni ${Number(p.pubFrom.slice(8))}–${Number(p.pubTo.slice(8))}` : '') + (p.pubStores ? ' · solo ' + p.pubStores.map(id => (c.stores.find(x => x.id === id) || {}).name || '?').join(', ') : '') : '';
+  const status = p.status === 'pubblicato' ? ['pub', 'Pubblicato · v' + p.version + pubWhat]
+    : block.length ? ['bad', 'Bozza v' + p.version + ' · ' + block.length + (block.length === 1 ? ' problema' : ' problemi') + ' in settimana']
+    : ['ok', 'Bozza v' + p.version + ' · nessun problema'];
   const reqTot = inp.stores.reduce((n, s) => n + Object.values(s.days).reduce((m, d) => m + d.reqs.reduce((k, r) => k + r.staff, 0), 0), 0);
   const covered = reqTot - issues.filter(i => i.code === 'copertura-mancante' || i.code === 'compresenza-scoperta').length;
   const extras = p.shifts.filter(s => s.kind === 'extra').length;
@@ -523,10 +570,8 @@ function viewPlan() {
       <span class="pill ${status[0]}" role="status">${status[1]}</span>
       <label class="switch"><input type="checkbox" id="dnd" role="switch"${dndOn() ? ' checked' : ''}><span class="knob" aria-hidden="true"></span>Trascina i turni</label>
     </div>
-    <div class="row"><button id="gen">Genera proposta</button><button id="pub" class="pri"${block.length || done || !scopeShifts ? ' disabled' : ''}>${scope ? 'Pubblica ' + esc(sname) : 'Pubblica'}</button></div>
-    ${solo.length ? `<div class="row solo"><span class="note">La settimana intera ha problemi, ma puoi già pubblicare:</span>${solo.map(s => `<button data-pubstore="${esc(s.id)}" class="pri">Pubblica solo ${esc(s.name)}</button>`).join('')}</div>` : ''}
-    ${!scope && actives.length > 1 && block.length && !solo.length ? '<p class="note" style="margin:0">Per pubblicare un solo negozio, sceglilo nel menu dei negozi: contano solo i suoi controlli.</p>' : ''}
-    ${pubNote ? `<p class="note" style="margin:0">${pubNote}</p>` : ''}
+    <div class="row"><button id="gen">Genera proposta</button></div>
+    ${pubPanel(monthOf(st.week), scope)}
   </div></div>
   ${c.status !== 'attiva' ? '<p class="band note">Azienda sospesa: sola lettura.</p>' : ''}
   <div class="band" style="padding-top:0"><div class="page">
@@ -737,7 +782,7 @@ const STAFF_VIEWS = ['mine', 'month'], TEAM_VIEWS = ['plan', 'month', 'people', 
 function demoRoster(c) {
   const plans = {};
   Object.entries(c.plans).forEach(([w, p]) => {
-    const sh = Object.values(p.pubShiftsByStore || {}).flat();
+    const sh = Object.values(p.pubShiftsByKey || {}).flat();
     if (sh.length) plans[w] = { status: 'pubblicato', version: p.pubVersion, shifts: sh.map(x => ({ ...x })), versions: [] };
   });
   return { ...c, readOnly: true, plans, authorizations: [], audit: [],
@@ -864,7 +909,8 @@ function viewMonth() {
       ${staff ? '' : `<select id="hl" aria-label="Evidenzia una persona"><option value="">Evidenzia: nessuno</option>${people.map(e => `<option value="${esc(e.id)}"${st.hl === e.id ? ' selected' : ''}>${esc(empLabel(c, e.id))}</option>`).join('')}</select>`}
       <label class="switch"><input type="checkbox" id="rest" role="switch"${showRest ? ' checked' : ''}><span class="knob" aria-hidden="true"></span>Riposi</label>
     </div>
-    <div class="row"><button id="print" class="pri">Stampa</button></div>
+    <div class="row"><button id="print"${staff ? ' class="pri"' : ''}>Stampa</button></div>
+    ${staff ? '' : pubPanel(st.month, stores.some(s => s.id === st.store) ? st.store : '')}
   </div></div>
   <div class="band" style="padding-top:0"><div class="page">
     <div class="card month">
@@ -997,8 +1043,8 @@ $('#main').addEventListener('click', e => {
   if (b.id === 'print') return print();
   if (d.preview) return startPreview(d.preview).catch(err => setSync(err.message, true));
   if (b.id === 'gen') return doGenerate();
-  if (b.id === 'pub') return doPublish(st.store && co().stores.some(s => s.id === st.store && s.active !== false) ? st.store : '');
-  if (d.pubstore) return doPublish(d.pubstore);
+  if (d.pubmonth) { const [m, sid] = d.pubmonth.split('|'); return publishMonth(m, sid || ''); }
+  if (d.goweek) { st.week = d.goweek; st.view = 'plan'; return render(); }
   if (b.id === 'prev' || b.id === 'next') { st.week = E.addDays(st.week, b.id === 'prev' ? -7 : 7); st.day = null; return render(); }
   if (d.day !== undefined) { st.day = Number(d.day); return render(); }
   if (d.edit) { const sh = plan().shifts.find(s => s.id === d.edit); return openShift(sh, false); }
@@ -1202,7 +1248,7 @@ if (cloud) {
   const demoWeek = st.week;
   data.companies.forEach(c => {
     st.cid = c.id;
-    [-14, -7].forEach(k => { st.week = E.addDays(demoWeek, k); doGenerate(); doPublish(); });
+    [-14, -7].forEach(k => { st.week = E.addDays(demoWeek, k); doGenerate(); publishPlans([{ w: st.week, p: plan() }], {}, 'settimana'); });
     st.week = demoWeek; doGenerate(); c.audit = c.audit.slice(0, 1);
   });
   st.cid = 'az-a'; st.week = demoWeek;
