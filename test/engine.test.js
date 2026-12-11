@@ -185,3 +185,17 @@ test('validazione configurazione: fasce incoerenti e persone senza fasce', () =>
   const v = E.validateConfig(c);
   assert.equal(v.length, 2);
 });
+
+test('generazione limitata a un negozio: gli altri restano com\'erano', () => {
+  const demo = D.build('2026-12-14'), c = demo.companies[0], w = '2026-12-14';
+  const inp = E.resolveInput(c, w);
+  const [a, b] = inp.stores;
+  const full = E.generate(inp).shifts;
+  const other = full.filter(s => s.storeId === b.id);
+  const g = E.generate(inp, { storeIds: [a.id], keep: other });
+  const bAfter = g.shifts.filter(s => s.storeId === b.id);
+  assert.deepStrictEqual(bAfter.map(s => s.id).sort(), other.map(s => s.id).sort());
+  assert.ok(bAfter.every(s => !s.locked || other.find(o => o.id === s.id).locked));
+  assert.ok(g.shifts.some(s => s.storeId === a.id));
+  assert.ok(!E.validate(inp, g.shifts).some(i => i.code === 'sovrapposizione'));
+});

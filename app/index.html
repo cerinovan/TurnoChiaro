@@ -405,12 +405,17 @@ function editable() {
 }
 const input = () => E.resolveInput(co(), st.week);
 function doGenerate() {
-  const p = editable(), inp = input();
-  const g = E.generate(inp, { locked: p.shifts.filter(s => s.locked) });
+  const p = editable(), inp = input(), c = co();
+  // Con un negozio scelto nel filtro si genera solo quello: i turni degli altri negozi restano com'erano.
+  const only = c.stores.find(s => s.id === st.store && s.active !== false);
+  const mine = s => !only || s.storeId === only.id;
+  const g = E.generate(inp, only
+    ? { storeIds: [only.id], locked: p.shifts.filter(s => mine(s) && s.locked), keep: p.shifts.filter(s => !mine(s)) }
+    : { locked: p.shifts.filter(s => s.locked) });
   p.shifts = g.shifts.map(s => ({ ...s, id: newId() }));
   p.algo = g.algorithm + ' ' + g.algorithmVersion;
-  audit(`Settimana ${st.week}: proposta generata (${p.shifts.length} turni, ${g.nodes} nodi esplorati${g.exhausted ? ', ricerca interrotta per limite' : ''})`);
-  say('Proposta generata');
+  audit(`Settimana ${st.week}: proposta generata${only ? ' solo ' + only.name : ''} (${p.shifts.length} turni, ${g.nodes} nodi esplorati${g.exhausted ? ', ricerca interrotta per limite' : ''})`);
+  say(only ? `Proposta generata per ${only.name}: gli altri negozi non sono cambiati` : 'Proposta generata');
   render();
 }
 // ---------- Pubblicazione mensile ----------
@@ -601,7 +606,7 @@ function viewPlan() {
       <span class="pill ${status[0]}" role="status">${status[1]}</span>
       <label class="switch"><input type="checkbox" id="dnd" role="switch"${dndOn() ? ' checked' : ''}><span class="knob" aria-hidden="true"></span>Trascina i turni</label>
     </div>
-    <div class="row"><button id="gen">Genera proposta</button></div>
+    <div class="row"><button id="gen">Genera proposta${(() => { const o = c.stores.find(s => s.id === st.store && s.active !== false); return o ? ' · ' + esc(o.name) : ''; })()}</button></div>
     ${pubPanel(monthOf(st.week), scope)}
   </div></div>
   ${c.status !== 'attiva' ? '<p class="band note">Azienda sospesa: sola lettura.</p>' : ''}

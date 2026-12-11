@@ -170,12 +170,17 @@
     opts = opts || {};
     const budget = opts.budget || 40000;
     const locked = (opts.locked || []).map(s => ({ ...s, locked: true }));
+    // opts.storeIds: genera solo per questi negozi. opts.keep: turni degli altri negozi, tenuti così come sono
+    // (contano per ore, limiti e sovrapposizioni, ma non vengono toccati né bloccati).
+    const scope = opts.storeIds ? new Set(opts.storeIds) : null;
+    const keep = (opts.keep || []).map(s => ({ ...s }));
+    const inScope = st => !scope || scope.has(st.id);
     const emps = input.employees, byId = {}; emps.forEach(e => { byId[e.id] = e; });
     const shiftsOf = {}, assigned = {}; emps.forEach(e => { shiftsOf[e.id] = []; assigned[e.id] = 0; });
-    locked.forEach(s => { if (shiftsOf[s.empId]) { shiftsOf[s.empId].push(s); assigned[s.empId] += s.end - s.start; } });
+    keep.concat(locked).forEach(s => { if (shiftsOf[s.empId]) { shiftsOf[s.empId].push(s); assigned[s.empId] += s.end - s.start; } });
 
     const units = [];
-    input.stores.forEach(st => Object.values(st.days).forEach(day => day.reqs.forEach(r => {
+    input.stores.filter(inScope).forEach(st => Object.values(st.days).forEach(day => day.reqs.forEach(r => {
       const already = locked.filter(s => s.storeId === r.storeId && s.date === r.date && s.templateId === r.templateId && s.kind !== 'extra').length;
       for (let i = already; i < r.staff; i++) units.push(r);
     })));
@@ -193,7 +198,7 @@
       let deficit = e.target - assigned[e.id];
       if (deficit <= 0) return [];
       const slots = [];
-      input.stores.forEach(st => {
+      input.stores.filter(inScope).forEach(st => {
         if (e.allowedStoreIds && !e.allowedStoreIds.has(st.id)) return;
         Object.entries(st.days).forEach(([date, day]) => day.slots.forEach(tid => {
           const t = input.templates[tid];
@@ -267,7 +272,7 @@
       });
       leaf();
     }
-    const shifts = locked.concat(best.shifts).map((s, i) => ({ id: s.id || 'g' + i + '-' + s.empId + '-' + s.date, locked: !!s.locked, ...s }));
+    const shifts = keep.concat(locked, best.shifts).map((s, i) => ({ id: s.id || 'g' + i + '-' + s.empId + '-' + s.date, locked: !!s.locked, ...s }));
     return { shifts, nodes, exhausted: nodes > budget, algorithm: 'euristica-mrv-backtracking', algorithmVersion: '0.1' };
   }
 
