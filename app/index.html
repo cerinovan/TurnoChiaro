@@ -94,6 +94,17 @@ input.hue{background:linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00);b
 input.hue::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;border-radius:50%;background:#fff;border:3px solid var(--ink);box-shadow:0 1px 4px rgb(0 0 0/.3)}
 input.hue::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:#fff;border:3px solid var(--ink)}
 button.linklike{min-height:0;padding:2px 8px;border:0;background:none;color:var(--brand);text-decoration:underline;font-size:13px}
+.limbox{border:1px solid var(--line);border-radius:12px;padding:0 12px;margin:8px 0}
+.limrow{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.limrow:last-child{border-bottom:0}
+.limrow .lk{grid-column:1/-1;display:flex;gap:10px;align-items:center;font-weight:600}
+.limrow .lk input{flex:0 0 auto;width:20px;height:20px}
+.limrow .lv{grid-column:1;display:inline-flex;align-items:center;gap:6px;margin-left:30px}
+.limrow .lv input{width:5.5em;text-align:right}
+.limrow .unit{color:var(--mute);font-size:14px}
+.limrow .ln{grid-column:2;margin:0;font-size:13px}
+.panel .row>label:has(>input[type=checkbox]):not(.switch){display:flex;gap:10px;align-items:flex-start}
+.panel .row>label:has(>input[type=checkbox]):not(.switch)>input{flex:0 0 auto;margin-top:3px}
 .tgt{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .quick{display:inline-flex;gap:4px}
 button.chipbtn{min-height:0;padding:4px 10px;border-radius:999px;font-size:13px}
@@ -909,7 +920,8 @@ function viewPeople() {
       <div class="row">${c.templates.filter(x => x.enabled).map(x => `<label><input type="checkbox" data-tpl="${e.id}|${x.id}"${(tplIds || c.templates.filter(y => y.type !== 'custom').map(y => y.id)).includes(x.id) ? ' checked' : ''}${adm ? '' : ' disabled'}>${esc(x.name)} ${E.fmtRange(x.start, x.end)}</label>`).join('')}</div>
       ${accessHtml(e, adm)}
       <h3 style="margin-top:14px">Limiti contrattuali facoltativi</h3>
-      <div class="row">${Object.entries(LIMIT_DEFS).map(([k, [lab, f, def]]) => { const l = e.limits[k] || { enabled: false, value: def }; return `<label><input type="checkbox" data-lim="${e.id}|${k}"${l.enabled ? ' checked' : ''}${adm ? '' : ' disabled'}>${lab}</label><input type="number" min="0" style="width:6em" aria-label="${lab}" data-limv="${e.id}|${k}|${f}" value="${l.value / f}"${adm ? '' : ' disabled'}><span class="note">${l.enabled ? 'attivo, rigido' : (c.settings.limits && c.settings.limits[k] && c.settings.limits[k].enabled ? 'quello dell\'azienda' : 'disattivato')}</span>`; }).join('')}</div>
+      <div class="limbox">${Object.entries(LIMIT_DEFS).map(([k, [lab, f, def, unit]]) => { const l = e.limits[k] || { enabled: false, value: def };
+        return limRow(lab, unit, l.enabled, `data-lim="${e.id}|${k}"`, `data-limv="${e.id}|${k}|${f}"`, l.value / f, l.enabled ? 'attivo, rigido' : (c.settings.limits && c.settings.limits[k] && c.settings.limits[k].enabled ? 'vale quello di tutta l\'azienda' : 'disattivato'), !adm); }).join('')}</div>
       <p class="note">I limiti non sono consulenza legale: verificare con il consulente del lavoro.</p></div>`;
   }).join('') + '</div></section>';
 }
@@ -1068,7 +1080,13 @@ function fitPrint() {
 function unfitPrint() { document.body.classList.remove('printfit'); const m = $('.card.month'); if (m) m.style.zoom = ''; }
 addEventListener('beforeprint', fitPrint);
 addEventListener('afterprint', unfitPrint);
-const LIMIT_DEFS = { maxDays: ['Giorni max a settimana', 1, 6], minRestMinutes: ['Riposo minimo tra due turni (ore)', 60, 660], maxConsecutiveDays: ['Giorni di fila max', 1, 6] };
+const LIMIT_DEFS = { maxDays: ['Giorni di lavoro max a settimana', 1, 6, 'giorni'], minRestMinutes: ['Riposo minimo tra due turni', 60, 660, 'ore'], maxConsecutiveDays: ['Giorni di fila max', 1, 6, 'giorni'] };
+/** Una riga di limite: sopra il nome con la casella, a destra il valore con l'unità, sotto lo stato. */
+function limRow(label, unit, checked, chkAttr, valAttr, value, note, dis) {
+  return `<div class="limrow"><label class="lk"><input type="checkbox" ${chkAttr}${checked ? ' checked' : ''}${dis ? ' disabled' : ''}><span>${label}</span></label>
+    <span class="lv"><input type="number" min="0" inputmode="decimal" ${valAttr} value="${value}" aria-label="${esc(label)} (${unit})"${dis ? ' disabled' : ''}><span class="unit">${unit}</span></span>
+    <span class="note ln">${note}</span></div>`;
+}
 function viewSettings() {
   const c = co(), adm = isAdmin(), cfg = E.validateConfig(c), days = [0, 1, 2, 3, 4, 5, 6];
   const used = id => Object.values(c.plans).some(p => p.versions.length && p.shifts.some(s => s.templateId === id));
@@ -1089,7 +1107,9 @@ function viewSettings() {
     <div class="row"><label><input type="checkbox" id="cpsh"> Copia anche i turni (come bozze)</label><button id="mkcopy" class="pri">Crea copia di prova</button></div></div>` : ''}
   <div class="panel"><h2>Regole dei turni</h2><div class="row"><label><input type="checkbox" id="ospd"${c.settings.oneShiftPerDay === false ? '' : ' checked'}${adm ? '' : ' disabled'}>Un solo turno al giorno per persona (niente doppi turni, anche in negozi diversi)</label>
     <label><input type="checkbox" id="gbase"${c.settings.generatorBaseStoreOnly === false ? '' : ' checked'}${adm ? '' : ' disabled'}>Il generatore mette ognuno solo nel suo negozio base (in un altro negozio lo metti tu, a mano)</label>
-    <div class="row"><b>Limiti per tutti</b>${['minRestMinutes', 'maxConsecutiveDays'].map(k => { const l = (c.settings.limits || {})[k] || { enabled: false, value: LIMIT_DEFS[k][2] }; return `<label><input type="checkbox" data-clim="${k}"${l.enabled ? ' checked' : ''}${adm ? '' : ' disabled'}>${LIMIT_DEFS[k][0]}</label><input type="number" min="0" style="width:6em" aria-label="${LIMIT_DEFS[k][0]}" data-climv="${k}" value="${l.value / LIMIT_DEFS[k][1]}"${adm ? '' : ' disabled'}>`; }).join('')}</div>
+    <h3 style="margin:14px 0 2px">Limiti per tutti</h3>
+    <div class="limbox">${['minRestMinutes', 'maxConsecutiveDays'].map(k => { const l = (c.settings.limits || {})[k] || { enabled: false, value: LIMIT_DEFS[k][2] };
+      return limRow(LIMIT_DEFS[k][0], LIMIT_DEFS[k][3], l.enabled, `data-clim="${k}"`, `data-climv="${k}"`, l.value / LIMIT_DEFS[k][1], l.enabled ? 'attivo, rigido' : 'disattivato', !adm); }).join('')}</div>
     <p class="note" style="margin-top:0">Facoltativi, rigidi se attivi. Valgono per tutte le persone, salvo un limite diverso nella scheda della persona. Non sono consulenza legale: verificare con il consulente del lavoro.</p>
     <label><input type="checkbox" id="gwk"${c.settings.generatorWeekendRotation ? ' checked' : ''}${adm ? '' : ' disabled'}>Il generatore alterna i riposi nel weekend: chi ha lavorato più sabati e domeniche nelle ultime settimane riposa per primo</label>
     <label><input type="checkbox" id="gur"${c.settings.generatorUnitedRests ? ' checked' : ''}${adm ? '' : ' disabled'}>Chi riposa più di un giorno a settimana ha i riposi di seguito (domenica e lunedì contano come di seguito)</label>
