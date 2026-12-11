@@ -712,7 +712,7 @@ function viewPlan() {
       <label class="switch"><input type="checkbox" id="dnd" role="switch"${dndOn() ? ' checked' : ''}><span class="knob" aria-hidden="true"></span>Trascina i turni</label>
     </div>
     ${lkDates.length ? `<div class="lockbar" role="status"><span><b>${allLocked ? 'Turni pubblicati: bloccati.' : `Giorni pubblicati bloccati: ${dlabel(lkDates[0])}${lkDates.length > 1 ? ' – ' + dlabel(lkDates[lkDates.length - 1]) : ''}.`}</b> ${allLocked ? '' : 'Gli altri giorni li puoi preparare e generare. '}${isAdmin() ? 'Per cambiare i giorni pubblicati sbloccali: i dipendenti continuano a vedere la versione pubblicata finché non ripubblichi.' : 'Solo un amministratore può sbloccarli per modificarli.'}</span>${isAdmin() ? '<button id="unlock" class="pri">Sblocca per modificare</button>' : ''}</div>` : ''}
-    <div class="row"><button id="clearwk" type="button"${allLocked || !p.shifts.some(x => (!scope || x.storeId === scope) && !lockedAt(p, x.storeId, x.date)) ? ' disabled' : ''}>Svuota settimana</button><button id="gen"${allLocked ? ' disabled title="Turni pubblicati: sbloccali per rigenerare"' : ''}>Genera proposta${(() => { const o = c.stores.find(s => s.id === st.store && s.active !== false); return o ? ' · ' + esc(o.name) : ''; })()}</button></div>
+    <div class="row"><button id="dropdrafts" type="button"${Object.values(c.plans).some(x => x.status === 'bozza' && (x.shifts.length || x.scheduleId || (x.versions || []).some(v => v.state === 'pubblicato'))) ? '' : ' disabled'}>Scarta tutte le bozze</button><button id="clearwk" type="button"${allLocked || !p.shifts.some(x => (!scope || x.storeId === scope) && !lockedAt(p, x.storeId, x.date)) ? ' disabled' : ''}>Svuota settimana</button><button id="gen"${allLocked ? ' disabled title="Turni pubblicati: sbloccali per rigenerare"' : ''}>Genera proposta${(() => { const o = c.stores.find(s => s.id === st.store && s.active !== false); return o ? ' · ' + esc(o.name) : ''; })()}</button></div>
     ${pubPanel(monthOf(st.week), scope)}
   </div></div>
   ${c.status !== 'attiva' ? '<p class="band note">Azienda sospesa: sola lettura.</p>' : ''}
@@ -1416,6 +1416,7 @@ $('#main').addEventListener('click', e => {
   if (d.preview) return startPreview(d.preview).catch(err => setSync(err.message, true));
   if (b.id === 'unlock') { if (!isAdmin()) return; editable().unlocked = true; render(); say('Turni sbloccati: nuova bozza aperta'); return toast('Turni sbloccati: puoi modificarli. Ripubblica il mese quando hai finito.'); }
   if (b.id === 'clearwk') return openClear();
+  if (b.id === 'dropdrafts') return openDiscard();
   if (b.id === 'wipecal') { if (isAdmin()) openWipe(false); return; }
   if (b.id === 'delco') { if (isAdmin() && c.settings.isTest) openWipe(true); return; }
   if (b.id === 'mkcopy') { if (!isAdmin()) return; b.disabled = true; return createTestCopy(!!$('#cpsh')?.checked).catch(err => { b.disabled = false; setSync(err.message, true); toast('Copia non riuscita: ' + err.message, null, true); }); }
@@ -1552,6 +1553,35 @@ function removeShifts(ids, why) {
   render();
   toast(one ? `Turno di ${nm(one.empId)} rimosso (${longDate(one.date)}, ${E.fmtRange(one.start, one.end)}).` : `${gone.length} turni rimossi.`,
     () => { p.shifts = before; audit(`Settimana ${st.week}: annullata la rimozione`); render(); say('Rimozione annullata'); });
+}
+/** «Scarta tutte le bozze»: in ogni settimana si torna all'ultima versione pubblicata (o a nessun turno). */
+function openDiscard() {
+  const c = co(), f = $('#dlgF');
+  const hasPub = p => (p.versions || []).some(v => v.state === 'pubblicato');
+  const drafts = Object.entries(c.plans).filter(([, p]) => p.status === 'bozza' && (p.shifts.length || p.scheduleId || hasPub(p))).sort(([a], [b]) => a.localeCompare(b));
+  f.oninput = null;
+  f.innerHTML = `<h2 id="dlgT">Scarta tutte le bozze</h2>
+    <p style="margin:0">Tolgo le bozze di <b>${drafts.length}</b> ${drafts.length === 1 ? 'settimana' : 'settimane'}, in tutti i negozi. Le versioni pubblicate restano: dove c'erano, la settimana torna a quella; altrove resta vuota.</p>
+    <ul class="hourlist">${drafts.map(([w, p]) => `<li><span>${dlabel(w)} – ${dlabel(E.addDays(w, 6))}</span><b>${p.shifts.length} turni · ${hasPub(p) ? 'torna alla pubblicata' : 'resta vuota'}</b></li>`).join('')}</ul>
+    <p class="note" style="margin:0">Non si può annullare.</p>
+    <div class="row" style="justify-content:flex-end"><button value="cancel" formnovalidate>Annulla</button><button type="button" id="ddOk" class="pri danger"${drafts.length ? '' : ' disabled'}>Scarta bozze</button></div>`;
+  $('#ddOk').onclick = async () => {
+    $('#ddOk').disabled = true;
+    try {
+      if (cloud) { await D.save(c); await D.discardDrafts(c.id); $('#dlg').close(); await openCompany(c.id); }
+      else {
+        drafts.forEach(([w, p]) => {
+          if (!hasPub(p)) { delete c.plans[w]; return; }
+          // si torna ai turni pubblicati (per negozio e giorno, come li vedono i dipendenti)
+          p.shifts = Object.values(p.pubShiftsByKey || {}).flat().map(x => ({ ...x, id: newId() }));
+          p.status = 'pubblicato'; p.version = p.pubVersion || p.version; p.unlocked = false;
+        });
+        audit(`Scartate tutte le bozze (${drafts.length})`); $('#dlg').close(); render();
+      }
+      toast(`Bozze scartate: ${drafts.length} ${drafts.length === 1 ? 'settimana' : 'settimane'}.`);
+    } catch (err) { $('#ddOk').disabled = false; toast('Non riuscito: ' + err.message, null, true); }
+  };
+  $('#dlg').showModal();
 }
 /** «Svuota settimana»: toglie i turni della settimana (del negozio scelto, se c'è), tranne i giorni pubblicati. */
 function openClear() {

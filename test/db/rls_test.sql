@@ -321,6 +321,18 @@ select pg_temp.ok((select count(*) from companies where id = (select v from ids 
 reset role;
 select pg_temp.ok((select count(*) from employees where company_id = (select v from ids where k = 'T')) = 0 and (select count(*) from audit where company_id = (select v from ids where k = 'T')) = 0, 'nessun dato dell''azienda di prova rimasto');
 
+-- Scartare tutte le bozze: pianificatore e amministratore; le versioni pubblicate restano; un dipendente o un'altra azienda no.
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.fails(format('select discard_drafts(%L)', (select v from ids where k = 'A')), 'scartare le bozze di un''altra azienda');
+reset role;
+select pg_temp.ok((select count(*) from schedules where company_id = (select v from ids where k = 'A') and status = 'bozza') > 0, 'ci sono bozze da scartare') ;
+select count(*) as pub_before from schedules where company_id = (select v from ids where k = 'A') and status <> 'bozza' \gset
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select discard_drafts((select v from ids where k = 'A'));
+reset role;
+select pg_temp.ok((select count(*) from schedules where company_id = (select v from ids where k = 'A') and status = 'bozza') = 0, 'il pianificatore scarta tutte le bozze');
+select pg_temp.ok((select count(*) from schedules where company_id = (select v from ids where k = 'A') and status <> 'bozza') = :pub_before, 'le versioni pubblicate restano');
+
 -- Svuotare il calendario dell'azienda vera: solo un amministratore.
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
 select pg_temp.fails(format('select clear_calendar(%L)', (select v from ids where k = 'A')), 'un pianificatore svuota il calendario');
