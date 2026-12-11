@@ -66,7 +66,16 @@ test('vista dei dipendenti: published_roster → solo turni pubblicati, nessun d
   assert.equal(r.plans[week].status, 'pubblicato');
   assert.equal(r.plans[week].shifts.length, shifts.length);
   assert.ok(r.employees.every(e => !Object.keys(e.weeks).length && !Object.keys(e.limits).length));
+  assert.ok(r.employees.every(e => !e.absences), 'i dipendenti non ricevono le assenze degli altri');
   // il motore legge orari e chiusure anche dalla vista ridotta
   const inp = E.resolveInput(r, week);
   assert.equal(inp.stores.length, c.stores.length);
+});
+
+test('assenze: scritte e riletta dal database, sempre come elenco', () => {
+  const e = { id: 'e1', code: 'P1', firstName: 'A', lastName: 'B', absences: [{ id: 'x', from: '2026-12-20', to: '2026-12-24', kind: 'ferie', note: '' }] };
+  const row = A.employeeRow('c', e);
+  assert.deepEqual(row.absences, e.absences);
+  assert.deepEqual(A.employeeRow('c', { ...e, absences: undefined }).absences, []);
+  assert.deepEqual(A.employeeRow('c', { ...e, absences: 'boh' }).absences, []);
 });

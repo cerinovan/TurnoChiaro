@@ -368,6 +368,20 @@ select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
 select pg_temp.ok((select count(*) from authorizations where reason = 'prova revoca') = 0, 'un''altra azienda non la vede');
 reset role;
 
+-- Assenze: le scrivono sia l'amministratore sia il pianificatore; il resto della scheda no; un'altra azienda non le vede.
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+update employees set absences = '[{"id":"a1","from":"2027-01-10","to":"2027-01-15","kind":"ferie","note":""}]' where code = 'E1' and company_id = (select v from ids where k = 'A');
+select pg_temp.ok((select jsonb_array_length(absences) from employees where code = 'E1' and company_id = (select v from ids where k = 'A')) = 1, 'il pianificatore registra un''assenza');
+select pg_temp.fails('update employees set absences = ''{"x":1}'' where code = ''E1''', 'assenze che non sono un elenco');
+select pg_temp.fails('update employees set first_name = ''Altro'' where code = ''E1''', 'il pianificatore cambia l''anagrafica insieme alle assenze');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.ok((select count(*) from employees where absences <> '[]') = 0, 'un''altra azienda non vede le assenze');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select pg_temp.ok(not (published_roster((select v from ids where k = 'A'))::text like '%ferie%'), 'il roster dei dipendenti non contiene le assenze');
+reset role;
+
 -- Scartare tutte le bozze: pianificatore e amministratore; le versioni pubblicate restano; un dipendente o un'altra azienda no.
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
 select pg_temp.fails(format('select discard_drafts(%L)', (select v from ids where k = 'A')), 'scartare le bozze di un''altra azienda');

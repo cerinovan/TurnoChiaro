@@ -468,3 +468,34 @@ test('eccezione della settimana unica: ore a piacere, turno di durata diverso fa
   assert.ok(!mar().allowedTemplateIds.has('a-par'));
   assert.equal(E.exceptionFor(c, 'e-mar', E.addDays(w, 7)), null);
 });
+
+test('assenze con intervallo di date: giorni non disponibili, ore adattate ai giorni possibili, mai nel generatore', () => {
+  const c = A(), giu = c.employees.find(e => e.id === 'e-giu'), d = E.weekDates(WEEK);
+  const get = () => E.resolveInput(c, WEEK).employees.find(e => e.id === 'e-giu');
+  assert.equal(get().targetSource, 'persona'); assert.equal(get().target, 1800);
+  giu.absences = [{ id: 'a1', from: d[0], to: d[2], kind: 'ferie', note: '' }];            // lun–mer
+  assert.deepEqual(Object.keys(get().absent), d.slice(0, 3));
+  assert.equal(get().target, 1440, 'restano 4 giorni × 6 ore: 24 ore'); assert.equal(get().targetSource, 'ridotto per assenza');
+  const inp = E.resolveInput(c, WEEK), g = E.generate(inp);
+  assert.ok(!g.shifts.some(s => s.empId === 'e-giu' && d.slice(0, 3).includes(s.date)), 'nessun turno nei giorni di ferie');
+  const v = E.validate(inp, g.shifts);
+  assert.ok(v.some(i => i.code === 'assenza-ore' && /ridotte da 30 ore a 24 ore/.test(i.msg)));
+  assert.ok(!v.some(i => i.ref.empId === 'e-giu' && i.level === 'bloccante' && /target/.test(i.code)), 'nessun problema sulle ore');
+  // un turno messo a mano in ferie: errore con il motivo
+  const mat = c.templates.find(t => t.start === m('09:00') && t.end === m('15:00'));
+  const bad = E.validate(inp, [{ id: 'x', empId: 'e-giu', storeId: 'st-cen', date: d[1], templateId: mat.id, start: mat.start, end: mat.end, kind: 'extra' }]).find(i => i.code === 'assenza');
+  assert.ok(bad && bad.level === 'bloccante' && /è assente \(ferie dal/.test(bad.msg));
+  // ore scelte per la settimana, o eccezione: non si adattano
+  giu.weeks[WEEK] = { target: 1800 }; assert.equal(get().target, 1800);
+  delete giu.weeks[WEEK];
+  c.authorizations.push({ id: 'ex', empId: 'e-giu', weekKey: WEEK, status: 'approvata', exceptionType: 'eccezione', targetMinutes: 1800, templateIds: [], reason: 'x', by: 'A', at: '' });
+  assert.equal(get().target, 1800); c.authorizations.length = 0;
+  // assente solo la domenica: può ancora fare 6 giorni, le ore restano
+  giu.absences = [{ id: 'a2', from: d[6], to: d[6], kind: 'permesso' }];
+  assert.equal(get().target, 1800); assert.equal(get().targetSource, 'persona');
+  // intervallo che esce dalla settimana
+  giu.absences = [{ id: 'a3', from: E.addDays(d[0], -3), to: d[0], kind: 'malattia' }];
+  assert.deepEqual(Object.keys(get().absent), [d[0]]);
+  assert.equal(E.absenceOn(giu, d[0]).kind, 'malattia'); assert.equal(E.absenceOn(giu, d[1]), null);
+  assert.equal(E.ABSENCE_KINDS.ferie[1], 'FERIE');
+});

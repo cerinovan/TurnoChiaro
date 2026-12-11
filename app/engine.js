@@ -104,7 +104,13 @@
     if (!l.length) return null;
     return Object.assign({}, l[l.length - 1], { templateIds: [...new Set(l.flatMap(a => a.templateIds || []))] });
   }
+  /** Tipi di assenza (ferie, permessi…) e loro sigla sul calendario. */
+  const ABSENCE_KINDS = { ferie: ['Ferie', 'FERIE'], permesso: ['Permesso', 'PERM.'], malattia: ['Malattia', 'MAL.'], recupero: ['Recupero ore', 'R.ORE'], altro: ['Assenza', 'ASS.'] };
+  /** L'assenza (se c'è) di una persona in una data: { kind, from, to, note }. */
+  function absenceOn(emp, date) { return (emp.absences || []).find(a => a && a.from <= date && date <= (a.to || a.from)) || null; }
   function employeeAvailability(emp, weekKey, date) {
+    const ab = absenceOn(emp, date);
+    if (ab) return { ranges: [], source: 'assenza', absence: ab };
     const d = dow(date), w = weekOf(emp, weekKey);
     if (w.avail && w.avail[d] !== undefined) return { ranges: w.avail[d], source: 'settimana' };
     if (emp.availability && emp.availability[d] !== undefined) return { ranges: emp.availability[d], source: 'ricorrente' };
@@ -145,7 +151,15 @@
       const base = (emp.profile && emp.profile.templateIds) || company.templates.filter(x => x.type !== 'custom').map(x => x.id);
       const dayOnly = emp.profile && emp.profile.templateIds ? [] : [...dayTpl];
       const allowedTpl = new Set([...base, ...dayOnly, ...(exc ? exc.templateIds : [])].filter(id => tpl[id] && tpl[id].enabled));
-      const avail = {}; dates.forEach(d => { avail[d] = employeeAvailability(emp, weekKey, d).ranges; });
+      const avail = {}, absent = {}; dates.forEach(d => { const av = employeeAvailability(emp, weekKey, d); avail[d] = av.ranges; if (av.absence) absent[d] = av.absence; });
+      // Con giorni di assenza le ore abituali si adattano ai giorni in cui la persona può davvero lavorare: con un turno al giorno
+      // non può fare più di (giorni disponibili × turno più lungo). Le ore scelte a mano per la settimana o accettate con
+      // un'eccezione restano quelle.
+      const absentDays = Object.keys(absent).length, availDays = dates.filter(d => avail[d].length > 0).length;
+      const oneShift = !company.settings || company.settings.oneShiftPerDay !== false;
+      const maxDur = Math.max(0, ...[...allowedTpl].map(id => tpl[id].duration));
+      const targetNow = !exc && t.source !== 'settimana' && absentDays > 0 && oneShift && maxDur > 0 ? Math.min(t.value, availDays * maxDur) : t.value;
+      const shrink = targetNow < t.value;
       // Settimana precedente (se c'è un piano, anche in bozza): giorni di fila già lavorati fino a domenica e fine dell'ultimo turno,
       // per il riposo minimo e i giorni consecutivi a cavallo di due settimane.
       const prevPlan = (company.plans || {})[addDays(weekKey, -7)], prevMine = prevPlan && prevPlan.shifts ? prevPlan.shifts.filter(x => x.empId === emp.id) : [];
@@ -155,7 +169,7 @@
       return {
         id: emp.id, name: (emp.firstName + ' ' + (emp.lastName || '')).trim(), baseStoreId: emp.baseStoreId,
         // Con un'eccezione della settimana le ore sono quelle accettate: se i turni cambiano, i controlli tornano.
-        target: exc ? exc.targetMinutes : t.value, targetSource: exc ? 'eccezione' : t.source, baseTarget: t.value, exception: exc,
+        target: exc ? exc.targetMinutes : targetNow, targetSource: exc ? 'eccezione' : shrink ? 'ridotto per assenza' : t.source, baseTarget: t.value, exception: exc, absent, absentDays,
         allowedTemplateIds: allowedTpl,
         // Fasce concesse solo dall'eccezione (turno di durata diversa): le mette a mano l'amministratore, il generatore no.
         manualTemplateIds: new Set((exc ? exc.templateIds : []).filter(id => !base.includes(id) && !dayOnly.includes(id))),
@@ -245,6 +259,7 @@
   function reasonCannot(input, emp, slot, empShifts, assigned) {
     if (!emp.allowedTemplateIds.has(slot.templateId)) return 'fascia';
     if (emp.allowedStoreIds && !emp.allowedStoreIds.has(slot.storeId)) return 'negozio';
+    if (emp.absent && emp.absent[slot.date]) return 'assenza';
     if (!within(emp.avail[slot.date], slot.start, slot.end)) return 'indisponibile';
     if (empShifts.some(s => s.date === slot.date && overlaps(s, slot))) return 'sovrapposizione';
     const manual = emp.manualTemplateIds;
@@ -556,7 +571,8 @@
       if (!t || !t.enabled || t.start !== s.start || t.end !== s.end) add('bloccante', 'orario-non-abilitato', `${e.name}, ${where}: orario non presente tra le fasce abilitate.`, { shiftId: s.id, empId: e.id }, 'Un amministratore deve abilitare la fascia.');
       else if (!e.allowedTemplateIds.has(s.templateId)) add('bloccante', 'fascia-non-ammessa', `${e.name}, ${where}: fascia non utilizzabile da questa persona.`, { shiftId: s.id, empId: e.id }, 'Ampliare le fasce della persona o autorizzare un\'eccezione.');
       if (e.allowedStoreIds && !e.allowedStoreIds.has(s.storeId)) add('bloccante', 'negozio-non-ammesso', `${e.name}, ${where}: negozio escluso dal profilo della persona.`, { shiftId: s.id, empId: e.id });
-      if (!within(e.avail[s.date], s.start, s.end)) add('bloccante', 'indisponibile', `${e.name}, ${where}: la persona non è disponibile.`, { shiftId: s.id, empId: e.id }, 'Riassegnare o aggiornare la disponibilità.');
+      if (e.absent && e.absent[s.date]) { const ab = e.absent[s.date]; add('bloccante', 'assenza', `${e.name}, ${where}: è assente (${(ABSENCE_KINDS[ab.kind] || ABSENCE_KINDS.altro)[0].toLowerCase()} dal ${dayLabel(ab.from).slice(0, 3)} ${Number(ab.from.slice(8))}/${Number(ab.from.slice(5, 7))} al ${Number((ab.to || ab.from).slice(8))}/${Number((ab.to || ab.from).slice(5, 7))}).`, { shiftId: s.id, empId: e.id }, 'Riassegnare il turno o togliere l\'assenza.'); }
+      else if (!within(e.avail[s.date], s.start, s.end)) add('bloccante', 'indisponibile', `${e.name}, ${where}: la persona non è disponibile.`, { shiftId: s.id, empId: e.id }, 'Riassegnare o aggiornare la disponibilità.');
       if (s.kind === 'extra') add('avviso', 'extra', `${e.name}, ${where}: EXTRA · oltre copertura, aggiunto per raggiungere il target.`, { shiftId: s.id, empId: e.id });
       // (la durata massima del turno non è più un limite: le durate sono quelle delle fasce)
     });
@@ -616,6 +632,7 @@
       const gap = alternationGap(input, e, list);
       if (gap) add(input.rules.alternation, 'alternanza', `${e.name}: in settimana fa solo turni di ${PARTS[gap]} (${list.length}); mattine e pomeriggi vanno alternati.`, { empId: e.id },
         `Scambiare un turno di ${PARTS[gap]} con uno di ${PARTS[gap === 'M' ? 'P' : 'M']} di un collega (trascinandolo) o rigenerare la proposta.`);
+      if (e.targetSource === 'ridotto per assenza') add('info', 'assenza-ore', `${e.name}: assente ${e.absentDays} ${e.absentDays === 1 ? 'giorno' : 'giorni'} questa settimana: ore ridotte da ${hours(e.baseTarget)} a ${hours(e.target)}.`, { empId: e.id });
       if (e.exception) {
         const x = e.exception, tp = [...(x.templateIds || [])].filter(id => input.templates[id]).map(id => fmtRange(input.templates[id].start, input.templates[id].end));
         add('info', 'eccezione', `${e.name}: ${hours(x.targetMinutes)} invece di ${hours(e.baseTarget)} questa settimana (eccezione accettata da ${x.by || 'un amministratore'}${x.at ? ' il ' + x.at : ''} — «${x.reason}»)${tp.length ? '; turno di durata diversa: ' + tp.join(', ') : ''}.`, { empId: e.id });
@@ -635,7 +652,7 @@
       count[why] = (count[why] || 0) + 1;
     });
     if (count.libera) return { text: `copertura mancante; ${count.libera === 1 ? '1 persona compatibile ancora assegnabile' : count.libera + ' persone compatibili ancora assegnabili'}.`, action: 'Assegnare manualmente o rigenerare.' };
-    const lab = { indisponibile: 'indisponibili', sovrapposizione: 'già in turno', 'doppio-turno': 'già in turno quel giorno', target: 'già al target', fascia: 'fascia non ammessa', negozio: 'negozio non ammesso', limite: 'al limite contrattuale', riposo: 'senza il riposo minimo', consecutivi: 'al massimo di giorni di fila', 'altro-negozio': 'di altri negozi' };
+    const lab = { indisponibile: 'indisponibili', sovrapposizione: 'già in turno', 'doppio-turno': 'già in turno quel giorno', target: 'già al target', fascia: 'fascia non ammessa', negozio: 'negozio non ammesso', assenza: 'assenti', limite: 'al limite contrattuale', riposo: 'senza il riposo minimo', consecutivi: 'al massimo di giorni di fila', 'altro-negozio': 'di altri negozi' };
     if (count['altro-negozio']) {
       const parts = Object.entries(count).filter(([k]) => k !== 'altro-negozio').map(([k, n]) => `${n} ${lab[k]}`);
       return { text: `nessuna persona di questo negozio disponibile${parts.length ? ' (' + parts.join(', ') + ')' : ''}; ${count['altro-negozio'] === 1 ? '1 persona di un altro negozio potrebbe coprirlo' : count['altro-negozio'] + ' persone di altri negozi potrebbero coprirlo'}.`,
@@ -687,6 +704,6 @@
   }
 
   return { GIORNI, toMin, fmt, fmtRange, hours, addDays, dow, weekStartOf, weekDates, overlaps, within, compose,
-    resolveOpening, resolveInput, employeeTarget, employeeAvailability, allowedTargets, exceptionFor, overlapRequired, isGap, openSlots, GAP_CODES, restsUnited,
+    resolveOpening, resolveInput, employeeTarget, employeeAvailability, allowedTargets, exceptionFor, ABSENCE_KINDS, absenceOn, overlapRequired, isGap, openSlots, GAP_CODES, restsUnited,
     reasonCannot, generate, validate, summary, validateConfig };
 });

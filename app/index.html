@@ -82,6 +82,10 @@ padding:max(10px,env(safe-area-inset-top,0px)) max(4vw,16px) 10px;display:flex;f
 .mhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px;margin-bottom:12px}
 .mhead h1{font-size:30px}
 .mhead .note{margin:0}
+.abslist{list-style:none;margin:6px 0;padding:0}.abslist li{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+.absadd{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-top:8px}.absadd label{display:grid;gap:2px;font-size:13px}
+.meter small.abs{font-size:11px;font-weight:700;color:#8a5200;background:#fff1cf;border-radius:999px;padding:1px 7px;margin-left:4px;text-decoration:none;display:inline-block}
+.mk.rest.abs{text-decoration:underline dotted}
 .colrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0 2px}
 button.sw{width:26px;height:26px;min-height:0;padding:0;border-radius:50%;background:var(--sw);border:2px solid #fff;box-shadow:0 0 0 1px #c9c9d6}
 button.sw.on{box-shadow:0 0 0 3px var(--ink)}
@@ -754,10 +758,12 @@ function viewPlan() {
     const [, dk] = pcol(s.empId), max = Math.max(s.target, s.assigned, s.base || 0, 1), w = Math.min(100, s.assigned / max * 100);
     const od = s.exception ? s.target - s.base : 0;
     const over = od > 0 ? `<i class="over" style="left:${s.base / max * 100}%;width:${Math.min(s.assigned, s.target) / max * 100 - s.base / max * 100}%"></i>` : '';
+    const ein = inp.employees.find(x => x.id === s.empId), nAbs = ein ? Object.keys(ein.absent || {}).length : 0;
+    const absTxt = nAbs ? ` <small class="abs">${[...new Set(Object.values(ein.absent).map(a => (E.ABSENCE_KINDS[a.kind] || E.ABSENCE_KINDS.altro)[0].toLowerCase()))].join('/')} ${nAbs} ${nAbs === 1 ? 'giorno' : 'giorni'}</small>` : '';
     const badge = s.exception ? `<span class="oneoff">eccezione ${od > 0 ? '+' : '−'}${Math.abs(od) / 60} h · ${s.target / 60} invece di ${s.base / 60}</span>` : '';
     const txt = s.diff === 0 ? 'a target' : s.diff < 0 ? E.hours(-s.diff) + ' mancanti' : E.hours(s.diff) + ' in più';
     const elsewhere = st.store ? p.shifts.filter(x => x.empId === s.empId && x.storeId !== st.store).reduce((n, x) => n + x.end - x.start, 0) : 0;
-    return `<div class="meter" data-emp="${esc(s.empId)}">${avatar(s.empId, s.name)}<button class="name linkish" data-hours="${esc(s.empId)}" aria-label="${esc(s.name)}${coverIds.has(s.empId) ? ', in copertura' : ''}: vedi i turni contati">${esc(s.name)}${coverIds.has(s.empId) ? ' <small class="cover">in copertura</small>' : ''}</button><div class="track" role="img" aria-label="${E.hours(s.assigned)} su ${E.hours(s.target)}"><i style="width:${od > 0 ? Math.min(w, s.base / max * 100) : w}%;--pd:${dk}"></i>${over}</div><span class="v num${s.diff ? ' ko' : ''}"><b>${s.assigned / 60}/${s.target / 60} h</b> · ${txt}${s.extra ? ` · ${s.extra} extra` : ''}${elsewhere ? ` · ${E.hours(elsewhere)} in altri negozi` : ''}</span>${badge}</div>`;
+    return `<div class="meter" data-emp="${esc(s.empId)}">${avatar(s.empId, s.name)}<button class="name linkish" data-hours="${esc(s.empId)}" aria-label="${esc(s.name)}${coverIds.has(s.empId) ? ', in copertura' : ''}: vedi i turni contati">${esc(s.name)}${coverIds.has(s.empId) ? ' <small class="cover">in copertura</small>' : ''}${absTxt}</button><div class="track" role="img" aria-label="${E.hours(s.assigned)} su ${E.hours(s.target)}"><i style="width:${od > 0 ? Math.min(w, s.base / max * 100) : w}%;--pd:${dk}"></i>${over}</div><span class="v num${s.diff ? ' ko' : ''}"><b>${s.assigned / 60}/${s.target / 60} h</b> · ${txt}${s.extra ? ` · ${s.extra} extra` : ''}${elsewhere ? ` · ${E.hours(elsewhere)} in altri negozi` : ''}</span>${badge}</div>`;
   }).join('');
   const list = issues.map(i => issueItem(i, st.week, p.shifts)).join('') || '<li>Nessuna segnalazione.</li>';
   // Legenda trascinabile: le persone (prima quelle del negozio scelto) da trascinare sulle caselle, oppure da toccare
@@ -890,6 +896,18 @@ function setColor(empId, hex) {
   audit(`${(e.firstName + ' ' + (e.lastName || '')).trim()}: colore ${hex ? hex.toLowerCase() : 'predefinito'}`);
   render();
 }
+/** Elenco e modulo delle assenze di una persona (le vedono e le cambiano amministratore e pianificatore). */
+function absencesHtml(e) {
+  const td = today(), all = (e.absences || []).slice().sort((a, b) => a.from.localeCompare(b.from)), cur = all.filter(a => (a.to || a.from) >= td), past = all.filter(a => (a.to || a.from) < td);
+  const dm = d => `${Number(d.slice(8))}/${Number(d.slice(5, 7))}`;
+  const item = a => `<li><b>${esc((E.ABSENCE_KINDS[a.kind] || E.ABSENCE_KINDS.altro)[0])}</b> ${dm(a.from)}${a.to && a.to !== a.from ? ' – ' + dm(a.to) : ''} <span class="note">${a.from.slice(0, 4)}${a.note ? ' · ' + esc(a.note) : ''}</span> <button type="button" class="linklike" data-absdel="${esc(e.id)}|${esc(a.id)}">Togli</button></li>`;
+  return `<ul class="abslist">${cur.map(item).join('') || '<li class="note">Nessuna assenza in programma.</li>'}</ul>
+    ${past.length ? `<details><summary class="note">Passate (${past.length})</summary><ul class="abslist">${past.slice().reverse().map(item).join('')}</ul></details>` : ''}
+    <div class="absadd" data-abs="${esc(e.id)}"><select data-ak aria-label="Tipo di assenza">${Object.entries(E.ABSENCE_KINDS).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select>
+      <label>Dal <input type="date" data-af></label><label>Al <input type="date" data-at></label>
+      <input type="text" data-an placeholder="Nota (facoltativa)" aria-label="Nota"><button type="button" data-absadd="${esc(e.id)}">Aggiungi</button></div>
+    <p class="note" style="margin:4px 0 0">I giorni di assenza non si assegnano, e le ore della settimana si adattano ai giorni in cui può lavorare. Chi non gestisce i turni non vede il tipo di assenza.</p>`;
+}
 function viewPeople() {
   const c = co(), inp = input(), sum = E.summary(inp, plan().shifts), adm = isAdmin();
   const add = adm ? `<div class="panel"><h2>Nuova persona</h2><div class="row"><input type="text" id="pf" aria-label="Nome" placeholder="Nome"><input type="text" id="pl" aria-label="Cognome" placeholder="Cognome">
@@ -914,6 +932,7 @@ function viewPeople() {
           ${e.color ? `<button type="button" class="linklike" data-pcol="${esc(e.id)}|"${adm ? '' : ' disabled'}>Predefinito</button>` : ''}</div>
         ${adm || exc ? `<button type="button" data-exc="${esc(e.id)}"${adm ? '' : ' disabled title="Solo amministratore"'}>${exc ? 'Eccezione: ' + E.hours(exc.targetMinutes) + ' — modifica…' : 'Eccezione della settimana…'}</button>` : ''}
       </div>
+      <h3 style="margin-top:14px">Assenze (ferie, permessi…)</h3>${absencesHtml(e)}
       <h3 style="margin-top:14px">Disponibilità ricorrente</h3><div class="grid7">${days.map(d => `<label>${E.GIORNI[d].slice(0, 3)}<input type="text" data-avr="${e.id}|${d}" value="${esc(rangesTxt(e.availability[d]))}" placeholder="tutto il giorno"></label>`).join('')}</div>
       <h3 style="margin-top:14px">Questa settimana (sovrascrive)</h3><div class="grid7">${days.map(d => `<label>${E.GIORNI[d].slice(0, 3)}<input type="text" data-avw="${e.id}|${d}" value="${esc(rangesTxt(wk[d]))}" placeholder="eredita"></label>`).join('')}</div>
       <h3 style="margin-top:14px">Fasce utilizzabili ${tplIds ? '<span class="ovr">sovrascritto</span>' : '<span class="inh">ereditato: tutte le fasce non personalizzate</span>'}</h3>
@@ -1045,7 +1064,7 @@ function scrapeMonth() {
         day: t(td.querySelector('.dn')), out: td.classList.contains('out'), shut: td.classList.contains('shut'), closed: t(td.querySelector('.closed')),
         why: [...td.querySelectorAll('.why')].map(t),
         marks: [...td.querySelectorAll('.mk:not(.rest)')].map(k => ({ text: [t(k.querySelector('em')), t(k.querySelector('b')), nm(k.querySelector('.nm'))].filter(Boolean).join(' '), pc: v(k, '--pc'), pd: v(k, '--pd'), ex: k.classList.contains('ex'), dim: k.classList.contains('dim'), me: k.classList.contains('me') })),
-        rests: [...td.querySelectorAll('.mk.rest')].map(k => ({ text: 'R ' + nm(k.querySelector('.nm')), pd: v(k, '--pd'), dim: k.classList.contains('dim') }))
+        rests: [...td.querySelectorAll('.mk.rest')].map(k => ({ text: (k.dataset.lbl || 'R') + ' ' + nm(k.querySelector('.nm')), pd: v(k, '--pd'), dim: k.classList.contains('dim') }))
       }))
     })),
     notes: root.classList.contains('nonotes') ? [] : [...root.querySelectorAll('.mfoot')].map(t)
@@ -1460,9 +1479,11 @@ function viewMonth() {
   rowsDates.flat().forEach(d => { const sh = dayShifts(d); if (sh && d.slice(0, 7) === st.month) sh.forEach(x => { hours[x.empId] = (hours[x.empId] || 0) + x.end - x.start; worksHere.add(x.empId); }); });
   // Chi ha come negozio base uno disattivato e non lavora altrove nel mese non compare (altrimenti risulterebbe «in riposo» ogni giorno).
   const people = c.employees.filter(e => e.active !== false && (!only || e.baseStoreId === only.id || worksHere.has(e.id)) && (worksHere.has(e.id) || !e.baseStoreId || live.has(e.baseStoreId)));
-  const mark = (x, rest) => { const [bg, dk] = pcol(x.empId), dim = hl && x.empId !== hl ? ' dim' : hl && x.empId === hl ? ' me' : '';
+  const absLbl = (empId, d) => { if (staff) return null; const ab = E.absenceOn(c.employees.find(e => e.id === empId) || {}, d); return ab ? (E.ABSENCE_KINDS[ab.kind] || E.ABSENCE_KINDS.altro)[1] : null; };
+  const mark = (x, rest, day) => { const [bg, dk] = pcol(x.empId), dim = hl && x.empId !== hl ? ' dim' : hl && x.empId === hl ? ' me' : '';
     const sc = multi && !rest ? `<em>${esc((c.stores.find(s => s.id === x.storeId) || {}).code || '')}</em>` : '';
-    return rest ? `<span class="mk rest${dim}" style="--pc:${bg};--pd:${dk}">R <span class="nm">${esc(names[x.empId])}</span><span class="in">${esc(initials(empLabel(c, x.empId)))}</span></span>`
+    const al = rest ? absLbl(x.empId, day) : null;
+    return rest ? `<span class="mk rest${al ? ' abs' : ''}${dim}" data-lbl="${al || 'R'}" style="--pc:${bg};--pd:${dk}">${al || 'R'} <span class="nm">${esc(names[x.empId])}</span><span class="in">${esc(initials(empLabel(c, x.empId)))}</span></span>`
       : `<span class="mk${x.kind === 'extra' ? ' ex' : ''}${dim}" style="--pc:${bg};--pd:${dk}">${sc}<b>${shortRange(x)}</b> <span class="nm">${esc(names[x.empId])}</span><span class="in">${esc(initials(empLabel(c, x.empId)))}</span></span>`; };
   const cell = d => {
     const k = wk(d), out = d.slice(0, 7) !== st.month, sh = dayShifts(d);
@@ -1484,7 +1505,7 @@ function viewMonth() {
         h += (k.plan && k.plan.open ? k.plan.open.filter(o => o.date === d && (!only || o.storeId === only.id)).sort((a, b) => a.start - b.start) : [])
           .map(o => `<span class="mk open" style="--pc:#fff;--pd:#9a9aaa">${multi ? `<em>${esc((c.stores.find(z => z.id === o.storeId) || {}).code || '')}</em>` : ''}<b>${shortRange(o)}</b> <span class="nm">da assegnare</span><span class="in">?</span></span>`).join('');
         if (showRest) { const on = new Set(sh.map(x => x.empId)), allDay = k.plan.shifts.filter(x => x.date === d && live.has(x.storeId)).map(x => x.empId);
-          h += `<div class="rests">${people.filter(e => !on.has(e.id) && !allDay.includes(e.id)).map(e => mark({ empId: e.id }, true)).join('')}</div>`; }
+          h += `<div class="rests">${people.filter(e => !on.has(e.id) && !allDay.includes(e.id)).map(e => mark({ empId: e.id }, true, d)).join('')}</div>`; }
       }
     }
     return `<td data-mday="${d}" class="${out ? 'out' : ''}${d === td ? ' today' : ''}${closedAll ? ' shut' : ''}${d === st.mday ? ' sel' : ''}">${h}</td>`;
@@ -1663,6 +1684,21 @@ $('#main').addEventListener('click', e => {
   if (d.preview) return startPreview(d.preview).catch(err => setSync(err.message, true));
   if (b.id === 'unlock') { if (!isAdmin()) return; editable().unlocked = true; render(); say('Turni sbloccati: nuova bozza aperta'); return toast('Turni sbloccati: puoi modificarli. Ripubblica il mese quando hai finito.'); }
   if (d.tq) { const [eid, v] = d.tq.split('|'); return guard(() => setWeekTarget(eid, Number(v))); }
+  if (d.absadd) return guard(() => {
+    const box = b.closest('[data-abs]'), em = c.employees.find(x => x.id === d.absadd), from = box.querySelector('[data-af]').value, to = box.querySelector('[data-at]').value || from;
+    if (!from) throw new Error('Indica il primo giorno di assenza.');
+    if (to < from) throw new Error('L\'ultimo giorno non può essere prima del primo.');
+    if (E.addDays(from, 366) < to) throw new Error('Un\'assenza può durare al massimo un anno.');
+    const kind = box.querySelector('[data-ak]').value, note = box.querySelector('[data-an]').value.trim();
+    em.absences = (em.absences || []).concat([{ id: newId(), from, to, kind, note }]);
+    audit(`${(em.firstName + ' ' + (em.lastName || '')).trim()}: ${E.ABSENCE_KINDS[kind][0].toLowerCase()} dal ${from} al ${to}${note ? ' (' + note + ')' : ''}`);
+    toast(`${E.ABSENCE_KINDS[kind][0]} registrata: ${(em.firstName + ' ' + (em.lastName || '')).trim()}.`);
+  });
+  if (d.absdel) return guard(() => {
+    const [eid, aid] = d.absdel.split('|'), em = c.employees.find(x => x.id === eid), a = (em.absences || []).find(x => x.id === aid); if (!a) return;
+    em.absences = em.absences.filter(x => x.id !== aid);
+    audit(`${(em.firstName + ' ' + (em.lastName || '')).trim()}: tolta l'assenza dal ${a.from} al ${a.to || a.from}`);
+  });
   if (d.pcpick !== undefined) { if (isAdmin()) openColorPicker(d.pcpick); return; }
   if (d.pcol !== undefined) { if (!isAdmin()) return; const [eid, hex] = d.pcol.split('|'); return setColor(eid, hex); }
   if (b.id === 'clearwk') return openClear();
@@ -1894,7 +1930,7 @@ function addFromPalette(empId, storeId, date, templateId) {
   const x = { id: newId(), empId, storeId, date, templateId, start: tp.start, end: tp.end, kind, locked: !!(e.baseStoreId && e.baseStoreId !== storeId) };
   p.shifts.push(x);
   audit(`Settimana ${st.week}: assegnato ${e.name} a ${s.name}, ${date} ${E.fmtRange(tp.start, tp.end)}${kind === 'extra' ? ' (extra)' : ''}`);
-  const bad = E.validate(input(), p.shifts).filter(i => i.level === 'bloccante' && (i.ref.shiftId === x.id || (i.ref.empId === empId && /limite|target-superato|indisponibile/.test(i.code))));
+  const bad = E.validate(input(), p.shifts).filter(i => i.level === 'bloccante' && (i.ref.shiftId === x.id || (i.ref.empId === empId && /limite|target-superato|indisponibile|assenza/.test(i.code))));
   render();
   toast(`${e.name} → ${s.name}, ${longDate(date)}, ${E.fmtRange(tp.start, tp.end)}${kind === 'extra' ? ' (extra)' : ''}` + (bad.length ? '. Attenzione: ' + bad[0].msg : ''),
     () => { p.shifts = before; audit(`Settimana ${st.week}: annullata l'assegnazione di ${e.name}`); render(); say('Assegnazione annullata'); }, bad.length > 0);
@@ -1930,7 +1966,7 @@ function moveShift(id, t) {
   } else kind = req && occ.length < req.staff ? (tp.type === 'overlap' ? 'overlap' : 'required') : 'extra';
   Object.assign(x, { storeId, date, templateId, start: tp.start, end: tp.end, kind, locked: true, forced: false });
   const name = nm(x.empId), who = new Set([x.empId, y && y.empId]), moved = new Set([x.id, y && y.id]);
-  const bad = E.validate(input(), p.shifts).filter(i => i.level === 'bloccante' && (moved.has(i.ref.shiftId) || (who.has(i.ref.empId) && /sovrapposizione|limite|target-superato|indisponibile|doppio-turno/.test(i.code))));
+  const bad = E.validate(input(), p.shifts).filter(i => i.level === 'bloccante' && (moved.has(i.ref.shiftId) || (who.has(i.ref.empId) && /sovrapposizione|limite|target-superato|indisponibile|assenza|doppio-turno/.test(i.code))));
   // Due turni nello stesso giorno non si creano trascinando: si annulla subito (l'amministratore può forzarlo dalla scheda del turno).
   const dbl = bad.find(i => i.code === 'doppio-turno');
   if (dbl) { p.shifts = before; render(); return toast(`Spostamento annullato: ${dbl.msg}${isAdmin() ? ' Per forzarlo apri la scheda del turno.' : ''}`, null, true); }
