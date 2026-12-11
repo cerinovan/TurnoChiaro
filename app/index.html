@@ -152,6 +152,7 @@ button.linklike{min-height:0;padding:2px 8px;border:0;background:none;color:var(
   .dayrow{grid-template-columns:44px minmax(0,1fr);gap:10px}
 }
 @media print{
+  .card.month.nonotes .mfoot{display:none!important}
   @page{size:A4 landscape;margin:8mm}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   body{background:#fff!important;padding:0!important}
@@ -989,6 +990,9 @@ function openWipe(all) {
   $('#dlg').showModal(); $('#wW').focus();
 }
 // ---------- Stampa e PDF del mese ----------
+// Le note in fondo al calendario (legenda dei riposi, monte ore una tantum, orari provvisori) si possono togliere dalla stampa e dal PDF.
+const NOTES_KEY = 'turnochiaro.noteStampa';
+const notesOn = () => { try { return localStorage.getItem(NOTES_KEY) !== 'no'; } catch { return true; } };
 // Sul computer «Stampa» apre la stampa del browser. Su telefono e tablet window.print() non è affidabile
 // (su iPhone non funziona nell'app installata sulla schermata Home): si crea un PDF su un solo foglio A4 orizzontale
 // e lo si condivide (da lì: Stampa, Salva su File, WhatsApp, e-mail…). Il pulsante «PDF» fa lo stesso su qualunque dispositivo.
@@ -1013,7 +1017,7 @@ function scrapeMonth() {
         rests: [...td.querySelectorAll('.mk.rest')].map(k => ({ text: 'R ' + nm(k.querySelector('.nm')), pd: v(k, '--pd'), dim: k.classList.contains('dim') }))
       }))
     })),
-    notes: [...root.querySelectorAll('.mfoot')].map(t)
+    notes: root.classList.contains('nonotes') ? [] : [...root.querySelectorAll('.mfoot')].map(t)
   };
 }
 /** PDF del mese: lo condivide (telefono) o lo scarica. */
@@ -1462,13 +1466,14 @@ function viewMonth() {
       ${stores.length > 1 ? `<select id="fstore" aria-label="Negozio"><option value="">Tutti i negozi</option>${stores.map(s => `<option value="${esc(s.id)}"${st.store === s.id ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}
       ${staff ? '' : `<select id="hl" aria-label="Evidenzia una persona"><option value="">Evidenzia: nessuno</option>${people.map(e => `<option value="${esc(e.id)}"${st.hl === e.id ? ' selected' : ''}>${esc(empLabel(c, e.id))}</option>`).join('')}</select>`}
       <label class="switch"><input type="checkbox" id="rest" role="switch"${showRest ? ' checked' : ''}><span class="knob" aria-hidden="true"></span>Riposi</label>
+      <label class="switch"><input type="checkbox" id="mnotes" role="switch"${notesOn() ? ' checked' : ''}><span class="knob" aria-hidden="true"></span>Note in stampa e PDF</label>
     </div>
     ${provMonth ? provBanner([]) : ''}
     <div class="row"><button id="print"${staff ? ' class="pri"' : ''}>Stampa</button><button id="pdfm" title="Crea un PDF da condividere, stampare o salvare">PDF</button></div>
     ${staff ? '' : pubPanel(st.month, stores.some(s => s.id === st.store) ? st.store : '')}
   </div></div>
   <div class="band" style="padding-top:0"><div class="page">
-    <div class="card month">
+    <div class="card month${notesOn() ? '' : ' nonotes'}">
       <div class="mhead"><h1 class="cap">${esc(title)}</h1><p class="note">${esc(c.name)}${only ? ' · ' + esc(only.name) : multi ? ' · tutti i negozi' : ''}${staff ? '' : drafts.size ? ' · contiene settimane in bozza' : ''}</p><div class="legend">${legend}</div></div>
       <table class="mgrid"><thead><tr>${['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato', 'Domenica'].map(g => `<th scope="col"><span class="lgday">${g}</span><span class="shday">${g.slice(0, 3)}</span></th>`).join('')}<th class="wn" scope="col"><span class="lgday">Sett.</span><span class="shday">#</span></th></tr></thead><tbody>${grid}</tbody></table>
       ${mdetail()}
@@ -1924,6 +1929,7 @@ $('#main').addEventListener('change', e => {
   if (t.id === 'fstore') { st.store = t.value; return render(); }
   if (t.id === 'hl') { st.hl = t.value; return render(); }
   if (t.id === 'rest') { st.rest = t.checked; return render(); }
+  if (t.id === 'mnotes') { try { localStorage.setItem(NOTES_KEY, t.checked ? 'si' : 'no'); } catch { /* memoria non disponibile */ } return render(); }
   if (staffMode()) return;
   if (t.id === 'dnd') { try { localStorage.setItem(DND_KEY, t.checked ? 'si' : 'no'); } catch { /* memoria non disponibile */ } say(t.checked ? 'Trascinamento attivato' : 'Trascinamento disattivato'); render(); return $('#dnd')?.focus(); }
   const empOf = k => c.employees.find(x => x.id === k.split('|')[0]);
