@@ -22,9 +22,9 @@
   }
 
   const shiftFromRow = r => ({ id: r.id, empId: r.employee_id, storeId: r.store_id, date: r.date, templateId: r.template_id,
-    start: r.start_min, end: r.end_min, kind: r.kind, locked: r.locked });
+    start: r.start_min, end: r.end_min, kind: r.kind, locked: r.locked, forced: !!r.forced });
   const shiftToJson = s => ({ id: s.id, empId: s.empId, storeId: s.storeId, date: s.date, templateId: s.templateId,
-    start: s.start, end: s.end, kind: s.kind, locked: !!s.locked });
+    start: s.start, end: s.end, kind: s.kind, locked: !!s.locked, forced: !!s.forced });
   const fmtAt = t => t ? new Date(t).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }) : '';
 
   function toCompany(rows) {

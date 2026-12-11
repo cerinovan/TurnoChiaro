@@ -273,4 +273,24 @@ select pg_temp.ok(not (hook_before_user_created('{"user":{"email":"Bob@Example.c
 update platform_settings set open_signup = true;
 select pg_temp.ok(not (hook_before_user_created('{"user":{"email":"erin@example.com"}}') ? 'error'), 'con la registrazione aperta passa chiunque');
 
+-- Doppio turno forzato: solo un amministratore può segnarlo; un pianificatore che risalva la bozza non lo perde.
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select save_draft((select v from ids where k = 'A'), '10000000-0000-0000-0000-000000000091', '2027-01-04', 1, null, jsonb_build_array(
+  jsonb_build_object('id', gen_random_uuid(), 'empId', :'emp_id', 'storeId', :'store_id', 'date', '2027-01-04', 'templateId', :'tpl_id', 'start', 540, 'end', 900, 'kind', 'required'),
+  jsonb_build_object('id', gen_random_uuid(), 'empId', :'emp_id', 'storeId', :'nord_id', 'date', '2027-01-04', 'templateId', :'tpl_id', 'start', 900, 'end', 1260, 'kind', 'extra', 'forced', true)));
+select pg_temp.ok((select count(*) from shifts where schedule_id = '10000000-0000-0000-0000-000000000091' and forced) = 1, 'l''amministratore forza un doppio turno');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select save_draft((select v from ids where k = 'A'), '10000000-0000-0000-0000-000000000091', '2027-01-04', 1, null, jsonb_build_array(
+  jsonb_build_object('id', gen_random_uuid(), 'empId', :'emp_id', 'storeId', :'store_id', 'date', '2027-01-04', 'templateId', :'tpl_id', 'start', 540, 'end', 900, 'kind', 'required'),
+  jsonb_build_object('id', gen_random_uuid(), 'empId', :'emp_id', 'storeId', :'nord_id', 'date', '2027-01-04', 'templateId', :'tpl_id', 'start', 900, 'end', 1260, 'kind', 'extra', 'forced', true)));
+select pg_temp.ok((select count(*) from shifts where schedule_id = '10000000-0000-0000-0000-000000000091') = 2
+  and (select count(*) from shifts where schedule_id = '10000000-0000-0000-0000-000000000091' and forced) = 1, 'il pianificatore risalva la bozza: il doppio turno forzato resta');
+select save_draft((select v from ids where k = 'A'), '10000000-0000-0000-0000-000000000091', '2027-01-04', 1, null, jsonb_build_array(
+  jsonb_build_object('id', gen_random_uuid(), 'empId', :'emp_id', 'storeId', :'store_id', 'date', '2027-01-04', 'templateId', :'tpl_id', 'start', 540, 'end', 900, 'kind', 'required'),
+  jsonb_build_object('id', gen_random_uuid(), 'empId', :'emp_id', 'storeId', :'nord_id', 'date', '2027-01-05', 'templateId', :'tpl_id', 'start', 900, 'end', 1260, 'kind', 'extra', 'forced', true)));
+select pg_temp.ok((select count(*) from shifts where schedule_id = '10000000-0000-0000-0000-000000000091' and forced) = 0, 'un pianificatore non può forzare un doppio turno');
+select pg_temp.ok((select count(*) from shifts where schedule_id = '10000000-0000-0000-0000-000000000091') = 2, 'la bozza resta con i suoi due turni');
+reset role;
+
 \echo 'Tutti i test del database sono passati.'

@@ -112,6 +112,10 @@ test('doppi turni: vietati per regola aziendale (predefinita), ammessi se la reg
   ];
   const v = E.validate(E.resolveInput(c, WEEK), dbl).filter(i => i.code === 'doppio-turno');
   assert.equal(v.length, 1); assert.equal(v[0].level, 'bloccante'); assert.match(v[0].msg, /martedì 15 dicembre: due turni nello stesso giorno/);
+  // Forzato da un amministratore: resta un avviso (non blocca la pubblicazione), con le ore del giorno.
+  const forced = [dbl[0], { ...dbl[1], forced: true }];
+  const vf = E.validate(E.resolveInput(c, WEEK), forced).filter(i => /doppio-turno/.test(i.code));
+  assert.equal(vf.length, 1); assert.equal(vf[0].level, 'avviso'); assert.equal(vf[0].code, 'doppio-turno-forzato'); assert.match(vf[0].msg, /12 ore/);
   for (const co of fresh().companies) {
     const g = E.generate(E.resolveInput(co, WEEK)).shifts, seen = new Set();
     g.forEach(x => { const k = x.empId + x.date; assert.ok(!seen.has(k), 'doppio turno generato: ' + k); seen.add(k); });

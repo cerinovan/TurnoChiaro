@@ -256,6 +256,9 @@ th{font-size:13px;font-weight:600;color:var(--mute)}
 .meter:last-of-type{border-bottom:0}
 .meter .name{font-weight:600;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .meter button.name{background:none;border:0;padding:0;min-height:0;text-align:left;color:var(--ink);text-decoration:underline;text-decoration-color:#c7c2ff;text-underline-offset:3px;cursor:pointer}
+.dblbox{border:2px solid var(--red);background:#fff1f2;color:#7a1020;border-radius:12px;padding:12px 14px;font-size:14px;line-height:1.45}
+.dblbox strong{font-size:16px;display:block;margin-bottom:2px}.dblbox .sure{display:flex;gap:8px;align-items:center;margin-top:10px;font-weight:600;color:#7a1020}
+button.danger{background:var(--red)!important;border-color:var(--red)!important;color:#fff!important}
 .hourlist{list-style:none;margin:6px 0;padding:0}.hourlist li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
 .hourlist li.ko small{color:var(--red)}.warnbox{border-color:#f3b8bc}
 .track{height:10px;background:var(--soft);border-radius:6px;overflow:hidden;position:relative}
@@ -788,8 +791,28 @@ function openShift(sh, isNew) {
   const draw = () => {
     const cur = read();
     const trial = plan().shifts.filter(x => x.id !== sh.id).concat([cur]);
-    const v = E.validate(inp, trial).filter(i => i.level === 'bloccante' && (i.ref.shiftId === cur.id || (i.ref.empId === cur.empId && /sovrapposizione|limite|target-superato/.test(i.code))));
+    const v = E.validate(inp, trial).filter(i => i.level === 'bloccante' && i.code !== 'doppio-turno' && (i.ref.shiftId === cur.id || (i.ref.empId === cur.empId && /sovrapposizione|limite|target-superato/.test(i.code))));
+    const dd = sameDay(cur);
     $('#dlgW').innerHTML = v.map(i => `<li>${esc(i.msg)}</li>`).join('');
+    // Doppio turno: avviso grande; il pianificatore non può salvare, l'amministratore deve confermare.
+    const box = $('#dlgDbl');
+    const ov = dd.filter(o => o.start < cur.end && o.end > cur.start);
+    if (ov.length) {
+      box.hidden = false;
+      box.innerHTML = `<strong>${esc(nmE(cur.empId))} è già in turno a quest'ora</strong>${ov.map(o => `<br>${esc((c.stores.find(z => z.id === o.storeId) || {}).name || '')} ${E.fmtRange(o.start, o.end)}`).join('')}<br>Scegli un'altra persona o un'altra fascia.`;
+      $('#fOk').textContent = 'Salva'; $('#fOk').classList.remove('danger'); $('#fOk').disabled = true;
+    } else if (dd.length) {
+      const tot = dd.reduce((n, o) => n + o.end - o.start, 0) + (cur.end - cur.start || 0);
+      // La conferma resta se cambiano solo fascia o tipo; cambiando persona o giorno va ridata.
+      const k = cur.empId + '|' + cur.date, was = box.dataset.k === k && $('#fForce') && $('#fForce').checked;
+      box.dataset.k = k;
+      box.hidden = false;
+      box.innerHTML = `<strong>Attenzione: ${esc(nmE(cur.empId))} ha già un turno ${esc(longDate(cur.date))}</strong>${dd.map(o => `<br>${esc((c.stores.find(z => z.id === o.storeId) || {}).name || '')} ${E.fmtRange(o.start, o.end)}`).join('')}<br>Con questo farebbe <b>${E.hours(tot)}</b> in un giorno. Nessuno dovrebbe fare due turni nello stesso giorno.${isAdmin() ? '<br><label class="sure"><input type="checkbox" id="fForce"> Sono un amministratore e voglio assegnarlo comunque</label>' : '<br>Solo un amministratore può forzarlo.'}`;
+      $('#fOk').textContent = isAdmin() ? 'Assegna comunque' : 'Salva';
+      $('#fOk').classList.toggle('danger', isAdmin());
+      if (was && $('#fForce')) $('#fForce').checked = true;
+      $('#fOk').disabled = !isAdmin() || !($('#fForce') && $('#fForce').checked);
+    } else { box.hidden = true; box.innerHTML = ''; $('#fOk').textContent = 'Salva'; $('#fOk').classList.remove('danger'); $('#fOk').disabled = false; }
     const t = c.templates.find(x => x.id === cur.templateId);
     $('#dlgH').textContent = t ? E.hours(t.end - t.start) : '';
   };
@@ -797,9 +820,18 @@ function openShift(sh, isNew) {
     const t = c.templates.find(x => x.id === $('#fT').value) || {};
     return { ...sh, empId: $('#fE').value, storeId: $('#fS').value, date: $('#fD').value, templateId: t.id, start: t.start, end: t.end, kind: $('#fK').value, locked: $('#fL').checked };
   };
+  // Altri turni della stessa persona nello stesso giorno (qualsiasi negozio), se vale la regola «un turno al giorno».
+  const sameDay = cur => {
+    if (!inp.rules || !inp.rules.oneShiftPerDay) return [];
+    const man = (inp.employees.find(e => e.id === cur.empId) || {}).manualTemplateIds || new Set();
+    if (man.has(cur.templateId)) return [];
+    return plan().shifts.filter(o => o.id !== sh.id && o.empId === cur.empId && o.date === cur.date && !man.has(o.templateId));
+  };
+  const nmE = id => { const e = c.employees.find(x => x.id === id); return e ? (e.firstName + ' ' + (e.lastName || '')).trim() : '—'; };
+  const busyDay = (eid, d) => plan().shifts.some(o => o.id !== sh.id && o.empId === eid && o.date === d);
   const tplOpts = sid => tplFor(sid).map(t => `<option value="${t.id}"${t.id === sh.templateId ? ' selected' : ''}>${esc(t.name)} ${E.fmtRange(t.start, t.end)}</option>`).join('');
   f.innerHTML = `<h2 id="dlgT">${isNew ? 'Nuovo turno' : 'Modifica turno'}</h2>
-    <label>Persona<select id="fE">${c.employees.filter(e => e.active !== false).map(e => `<option value="${e.id}"${e.id === sh.empId ? ' selected' : ''}>${esc(e.firstName + ' ' + e.lastName)}</option>`).join('')}</select></label>
+    <label>Persona<select id="fE">${c.employees.filter(e => e.active !== false).map(e => `<option value="${e.id}"${e.id === sh.empId ? ' selected' : ''}>${esc(e.firstName + ' ' + e.lastName)}${busyDay(e.id, sh.date) ? ' · già di turno quel giorno' : ''}</option>`).join('')}</select></label>
     <label>Negozio<select id="fS">${c.stores.filter(s => s.active !== false).map(s => `<option value="${s.id}"${s.id === sh.storeId ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
     <label>Giorno<select id="fD">${inp.dates.map(d => `<option value="${d}"${d === sh.date ? ' selected' : ''}>${E.GIORNI[E.dow(d)]} ${Number(d.slice(8))}</option>`).join('')}</select></label>
     <label>Fascia (solo fasce abilitate da un amministratore)<select id="fT">${tplOpts(sh.storeId)}</select></label>
@@ -807,12 +839,16 @@ function openShift(sh, isNew) {
     <label>Tipo<select id="fK"><option value="required"${sh.kind === 'required' ? ' selected' : ''}>Copertura richiesta</option><option value="overlap"${sh.kind === 'overlap' ? ' selected' : ''}>Compresenza</option><option value="extra"${sh.kind === 'extra' ? ' selected' : ''}>Extra oltre copertura</option></select></label>
     <label style="display:flex"><input type="checkbox" id="fL"${sh.locked ? ' checked' : ''}> Blocca (la rigenerazione lo conserva)</label>
     <ul class="warn" id="dlgW" aria-live="polite"></ul>
+    <div class="dblbox" id="dlgDbl" role="alert" hidden></div>
     <div class="row" style="justify-content:space-between">${isNew ? '<span></span>' : '<button type="button" id="fR">Rimuovi</button>'}<div class="row"><button value="cancel" formnovalidate>Annulla</button><button type="button" id="fOk" class="pri">Salva</button></div></div>`;
-  f.oninput = e => { if (e.target.id === 'fS') $('#fT').innerHTML = tplOpts($('#fS').value); draw(); };
+  f.oninput = e => { if (e.target.id === 'fS') $('#fT').innerHTML = tplOpts($('#fS').value); if (e.target.id === 'fForce') { $('#fOk').disabled = !e.target.checked; return; } draw(); };
   $('#fOk').onclick = () => {
     const cur = read();
     if (!cur.templateId) return;
     if (lockedAt(plan(), cur.storeId, cur.date)) return toast(`${longDate(cur.date)} è già pubblicato: scegli un altro giorno${isAdmin() ? ' o sblocca la settimana' : ''}.`, null, true);
+    const dd = sameDay(cur);
+    if (dd.some(o => o.start < cur.end && o.end > cur.start) || (dd.length && !(isAdmin() && $('#fForce') && $('#fForce').checked))) return draw();
+    cur.forced = dd.length > 0; if (cur.forced) cur.locked = true;
     const p = editable();
     // Una persona messa a mano in un negozio diverso dal suo resta lì quando si rigenera.
     const who = c.employees.find(x => x.id === cur.empId);
@@ -820,6 +856,7 @@ function openShift(sh, isNew) {
     p.shifts = p.shifts.filter(x => x.id !== sh.id).concat([cur]);
     audit(`Settimana ${st.week}: ${isNew ? 'aggiunto' : 'modificato'} turno ${E.fmtRange(cur.start, cur.end)} del ${cur.date}`);
     $('#dlg').close(); render(); say('Turno salvato');
+    if (cur.forced) { audit(`Settimana ${st.week}: doppio turno forzato per ${nmE(cur.empId)} il ${cur.date}`); toast(`Doppio turno assegnato a ${nmE(cur.empId)} ${longDate(cur.date)}: resta segnalato nei Controlli.`, null, true); }
   };
   if (!isNew) $('#fR').onclick = ev => {
     if (ev.target.dataset.sure) { const p = editable(); p.shifts = p.shifts.filter(x => x.id !== sh.id); audit(`Settimana ${st.week}: rimosso turno del ${sh.date}`); $('#dlg').close(); render(); say('Turno rimosso'); }
@@ -1272,11 +1309,14 @@ function moveShift(id, t) {
   if (y) {
     const from = { storeId: x.storeId, date: x.date, templateId: x.templateId, start: x.start, end: x.end, kind: x.kind };
     kind = y.kind;
-    Object.assign(y, from, { locked: true });
+    Object.assign(y, from, { locked: true, forced: false });
   } else kind = req && occ.length < req.staff ? (tp.type === 'overlap' ? 'overlap' : 'required') : 'extra';
-  Object.assign(x, { storeId, date, templateId, start: tp.start, end: tp.end, kind, locked: true });
+  Object.assign(x, { storeId, date, templateId, start: tp.start, end: tp.end, kind, locked: true, forced: false });
   const name = nm(x.empId), who = new Set([x.empId, y && y.empId]), moved = new Set([x.id, y && y.id]);
-  const bad = E.validate(input(), p.shifts).filter(i => i.level === 'bloccante' && (moved.has(i.ref.shiftId) || (who.has(i.ref.empId) && /sovrapposizione|limite|target-superato|indisponibile/.test(i.code))));
+  const bad = E.validate(input(), p.shifts).filter(i => i.level === 'bloccante' && (moved.has(i.ref.shiftId) || (who.has(i.ref.empId) && /sovrapposizione|limite|target-superato|indisponibile|doppio-turno/.test(i.code))));
+  // Due turni nello stesso giorno non si creano trascinando: si annulla subito (l'amministratore può forzarlo dalla scheda del turno).
+  const dbl = bad.find(i => i.code === 'doppio-turno');
+  if (dbl) { p.shifts = before; render(); return toast(`Spostamento annullato: ${dbl.msg}${isAdmin() ? ' Per forzarlo apri la scheda del turno.' : ''}`, null, true); }
   audit(y ? `Settimana ${st.week}: scambio con trascinamento — ${name} a ${where(x)}, ${nm(y.empId)} a ${where(y)}`
     : `Settimana ${st.week}: spostato con trascinamento il turno di ${name} a ${s.name}, ${date} ${E.fmtRange(tp.start, tp.end)}`);
   if (!t.dataset.drop) st.day = Number(t.dataset.day);

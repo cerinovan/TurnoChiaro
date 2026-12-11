@@ -425,7 +425,11 @@
       if (input.rules && input.rules.oneShiftPerDay) for (let i = 1; i < list.length; i++) {
         const manual = e.manualTemplateIds || new Set();
         if (list[i].date === list[i - 1].date && !overlaps(list[i], list[i - 1]) && !manual.has(list[i].templateId) && !manual.has(list[i - 1].templateId)) {
-          add('bloccante', 'doppio-turno', `${e.name} — ${dayLabel(list[i].date)}: due turni nello stesso giorno (${storeName(input, list[i - 1].storeId)} ${fmtRange(list[i - 1].start, list[i - 1].end)} e ${storeName(input, list[i].storeId)} ${fmtRange(list[i].start, list[i].end)}).`,
+          const pair = `${storeName(input, list[i - 1].storeId)} ${fmtRange(list[i - 1].start, list[i - 1].end)} e ${storeName(input, list[i].storeId)} ${fmtRange(list[i].start, list[i].end)}`;
+          // Forzato da un amministratore (shift.forced): resta un avviso ben visibile, non blocca la pubblicazione.
+          if (list[i].forced || list[i - 1].forced) add('avviso', 'doppio-turno-forzato', `${e.name} — ${dayLabel(list[i].date)}: due turni nello stesso giorno (${pair}), ${hours(list[i].end - list[i].start + list[i - 1].end - list[i - 1].start)} in tutto. Assegnati da un amministratore nonostante la regola.`,
+            { empId: e.id, shiftId: list[i].forced ? list[i].id : list[i - 1].id }, 'Se non è voluto, sposta uno dei due turni.');
+          else add('bloccante', 'doppio-turno', `${e.name} — ${dayLabel(list[i].date)}: due turni nello stesso giorno (${pair}).`,
             { empId: e.id, shiftId: list[i].id }, 'Spostare uno dei due turni su un altro giorno o a un collega.');
         }
       }
