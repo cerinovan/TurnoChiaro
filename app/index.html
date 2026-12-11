@@ -900,7 +900,9 @@ function viewSettings() {
   <div class="row" style="margin-top:12px"><input type="text" id="tn" aria-label="Nome fascia" placeholder="Nome" ${adm ? '' : 'disabled'}><input type="time" id="ts" aria-label="Inizio" value="08:00" ${adm ? '' : 'disabled'}><input type="time" id="te" aria-label="Fine" value="14:00" ${adm ? '' : 'disabled'}><select id="tt" aria-label="Tipo" ${adm ? '' : 'disabled'}><option value="standard">Standard</option><option value="overlap">Compresenza</option><option value="custom">Personalizzata</option></select><button id="tadd" ${adm ? '' : 'disabled'}>Aggiungi fascia</button></div>
   <p class="note">Una fascia usata in piani pubblicati non si elimina: si disattiva.</p></div>
   ${adm && c.settings.isTest ? `<div class="panel danger-zone"><h2>Azienda di prova: pulizia</h2><p class="note" style="margin-top:0">Questi pulsanti esistono solo nelle aziende di prova. Nell'azienda vera non compaiono e il server li rifiuta.</p>
-    <div class="row"><button id="wipecal" class="danger">Svuota tutto il calendario</button><button id="delco" class="danger">Elimina questa azienda di prova</button></div></div>` : ''}
+    <div class="row"><button id="dropdrafts" class="danger">Scarta tutte le bozze</button><button id="wipecal" class="danger">Svuota tutto il calendario</button><button id="delco" class="danger">Elimina questa azienda di prova</button></div></div>` : ''}
+  ${!c.settings.isTest && (role() === 'amministratore' || role() === 'pianificatore') && !st.preview ? `<div class="panel"><h2>Bozze</h2><p class="note" style="margin-top:0">Toglie le bozze di tutte le settimane: dove c'era una versione pubblicata si torna a quella. Lo stesso pulsante è anche in Turni.</p>
+    <div class="row"><button id="dropdrafts" class="danger">Scarta tutte le bozze</button></div></div>` : ''}
   ${adm && !c.settings.isTest ? `<div class="panel danger-zone"><h2>Svuota tutto il calendario</h2><p class="note" style="margin-top:0">Toglie tutti i turni di tutte le settimane, anche quelli già pubblicati (i dipendenti non li vedranno più), e le ore accettate una tantum. Negozi, persone e impostazioni restano. Solo per gli amministratori; per confermare si scrive il nome dell'azienda. Per provare, meglio una copia di prova qui sotto.</p>
     <div class="row"><button id="wipecal" class="danger">Svuota tutto il calendario</button></div></div>` : ''}
   ${adm && !c.settings.isTest ? `<div class="panel"><h2>Azienda di prova</h2><p class="note" style="margin-top:0">Crea una copia di «${esc(c.name)}» con le stesse impostazioni, fasce, negozi e persone, per provare senza toccare i dati veri. Gli accessi copiati sono solo quelli degli amministratori: altre persone le inviti dalla loro scheda nella copia.</p>
@@ -1416,7 +1418,7 @@ $('#main').addEventListener('click', e => {
   if (d.preview) return startPreview(d.preview).catch(err => setSync(err.message, true));
   if (b.id === 'unlock') { if (!isAdmin()) return; editable().unlocked = true; render(); say('Turni sbloccati: nuova bozza aperta'); return toast('Turni sbloccati: puoi modificarli. Ripubblica il mese quando hai finito.'); }
   if (b.id === 'clearwk') return openClear();
-  if (b.id === 'dropdrafts') return openDiscard();
+  if (b.id === 'dropdrafts') { if (role() === 'amministratore' || role() === 'pianificatore') openDiscard(); return; }
   if (b.id === 'wipecal') { if (isAdmin()) openWipe(false); return; }
   if (b.id === 'delco') { if (isAdmin() && c.settings.isTest) openWipe(true); return; }
   if (b.id === 'mkcopy') { if (!isAdmin()) return; b.disabled = true; return createTestCopy(!!$('#cpsh')?.checked).catch(err => { b.disabled = false; setSync(err.message, true); toast('Copia non riuscita: ' + err.message, null, true); }); }
