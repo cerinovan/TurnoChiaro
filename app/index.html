@@ -1264,8 +1264,9 @@ async function submitLeave(o) {
   const me = meId(); if (!me) throw new Error('Il tuo account non è collegato a una persona.');
   if (cloud) { if (st.preview) throw new Error('In anteprima le richieste non si possono inviare.'); await D.requestLeave(st.cid, o); await loadInbox(); return; }
   const c = co(), mine = leavesAll().filter(r => r.empId === me); checkLeave(o, mine);
-  leavesAll().unshift({ id: newId(), empId: me, from: o.from, to: o.to, kind: o.kind, note: o.note || '', status: 'richiesta', createdAt: now() });
-  demoNotify('managers', 'richiesta-nuova', 'Nuova richiesta', `${empName(me)} chiede ${(LEAVE_KINDS[o.kind] || 'assenza').toLowerCase()} dal ${o.from.slice(8)}/${o.from.slice(5, 7)} al ${o.to.slice(8)}/${o.to.slice(5, 7)}.`);
+  const rid = newId();
+  leavesAll().unshift({ id: rid, empId: me, from: o.from, to: o.to, kind: o.kind, note: o.note || '', status: 'richiesta', createdAt: now() });
+  demoNotify('managers', 'richiesta-nuova', 'Nuova richiesta', `${empName(me)} chiede ${(LEAVE_KINDS[o.kind] || 'assenza').toLowerCase()} dal ${o.from.slice(8)}/${o.from.slice(5, 7)} al ${o.to.slice(8)}/${o.to.slice(5, 7)}.`, { requestId: rid });
 }
 async function cancelLeaveReq(id) {
   if (cloud) { await D.cancelLeave(id); return loadInbox(); }
@@ -1282,12 +1283,37 @@ async function decideLeaveReq(id, approve, note) {
   r.status = approve ? 'approvata' : 'rifiutata'; r.decidedByName = data.user.name; r.decidedAt = now(); r.decisionNote = note || '';
   let n = 0;
   if (approve) {
-    const em = c.employees.find(x => x.id === r.empId); (em.absences = em.absences || []).push({ id: newId(), from: r.from, to: r.to, kind: r.kind, note: r.note || '' });
+    const em = c.employees.find(x => x.id === r.empId); (em.absences = em.absences || []).push({ id: newId(), from: r.from, to: r.to, kind: r.kind, note: r.note || '', requestId: r.id });
     n = Object.values(c.plans).reduce((k, p) => k + p.shifts.filter(x => x.empId === r.empId && x.date >= r.from && x.date <= r.to).length, 0);
   }
-  demoNotify(r.empId, 'richiesta-decisa', approve ? 'Richiesta approvata' : 'Richiesta rifiutata', `Dal ${r.from.slice(8)}/${r.from.slice(5, 7)} al ${r.to.slice(8)}/${r.to.slice(5, 7)}: ${approve ? 'approvata' : 'non accolta'}.${note ? ' «' + note + '»' : ''}`);
+  demoNotify(r.empId, 'richiesta-decisa', approve ? 'Richiesta approvata' : 'Richiesta rifiutata', `Dal ${r.from.slice(8)}/${r.from.slice(5, 7)} al ${r.to.slice(8)}/${r.to.slice(5, 7)}: ${approve ? 'approvata' : 'non accolta'}.${note ? ' «' + note + '»' : ''}`, { requestId: r.id });
   audit(`Richiesta di ${empName(r.empId)} (${r.from} – ${r.to}): ${approve ? 'approvata' : 'rifiutata'}`);
   return { conflicts: n };
+}
+/** Cancella del tutto una richiesta (solo amministratore). Se era approvata, toglie anche l'assenza che aveva creato. */
+async function deleteLeaveReq(id) {
+  const r = leavesAll().find(x => x.id === id); if (!r) return;
+  const em = (co().employees || []).find(x => x.id === r.empId);
+  if (cloud) {
+    const res = await D.deleteLeave(id), gone = new Set((res && res.removedAbsences) || []);
+    if (em && gone.size) em.absences = (em.absences || []).filter(a => !gone.has(a.id));
+    await loadInbox(); return;
+  }
+  const c = co(); c.leaves = leavesAll().filter(x => x.id !== id);
+  if (r.status === 'approvata' && em) em.absences = (em.absences || []).filter(a => !(a.requestId === id || (!a.requestId && a.from === r.from && a.to === r.to && a.kind === r.kind)));
+  c.notifs = (c.notifs || []).filter(n => !(n.ref && n.ref.requestId === id));
+  audit(`Richiesta di ${empName(r.empId)} (${r.from} – ${r.to}) cancellata`);
+}
+/** Conferma con una finestra (senza il «confirm» del browser, che sul telefono è brutto). Restituisce true se si conferma. */
+function askConfirm(title, text, okLabel) {
+  return new Promise(res => {
+    const f = $('#dlgF'); f.oninput = null; f.onchange = null;
+    f.innerHTML = `<h2 id="dlgT">${esc(title)}</h2><p style="margin:0">${esc(text)}</p><div class="row" style="justify-content:flex-end"><button type="button" id="cfNo">Annulla</button><button type="button" id="cfOk" class="pri danger">${esc(okLabel || 'Conferma')}</button></div>`;
+    let done = false; const end = v => { if (done) return; done = true; if ($('#dlg').open) $('#dlg').close(); res(v); };
+    f.onclick = e => { if (e.target.id === 'cfOk') end(true); else if (e.target.id === 'cfNo') end(false); };
+    $('#dlg').addEventListener('close', () => end(false), { once: true });
+    $('#dlg').showModal(); $('#cfNo').focus();
+  });
 }
 function leaveCard(r, mode) {
   const [lbl, cls] = LEAVE_STATUS[r.status] || [r.status, ''];
@@ -1295,8 +1321,9 @@ function leaveCard(r, mode) {
   const decided = r.status === 'approvata' || r.status === 'rifiutata' ? `<span class="note">${esc(r.status === 'approvata' ? 'Approvata' : 'Non accolta')}${r.decidedByName ? ' da ' + esc(r.decidedByName) : ''}${r.decidedAt ? ' · ' + esc(r.decidedAt) : ''}${r.decisionNote ? ' — «' + esc(r.decisionNote) + '»' : ''}</span>` : '';
   const act = mode === 'mgr' && r.status === 'richiesta' ? `<div class="row lvact"><input type="text" data-lvnote="${esc(r.id)}" placeholder="Nota (facoltativa)" aria-label="Nota per ${esc(empName(r.empId))}" maxlength="300"><button class="pri" data-lvok="${esc(r.id)}">Approva</button><button data-lvno="${esc(r.id)}">Rifiuta</button></div>`
     : mode === 'mine' && r.status === 'richiesta' ? `<div class="row"><button data-lvcancel="${esc(r.id)}">Annulla la richiesta</button></div>` : '';
+  const del = isAdmin() ? `<div class="row"><button class="linklike" data-lvdel="${esc(r.id)}">Elimina${r.status === 'approvata' ? ' (e toglie l\'assenza)' : ''}</button></div>` : '';
   return `<li class="lvcard"><div class="row" style="justify-content:space-between"><span>${who}<b>${esc(LEAVE_KINDS[r.kind] || r.kind)}</b> · ${esc(rangeTxt(r.from, r.to))}</span><span class="pill ${cls}">${esc(lbl)}</span></div>
-    ${r.note ? `<p class="note" style="margin:2px 0">«${esc(r.note)}»</p>` : ''}${decided}${act}</li>`;
+    ${r.note ? `<p class="note" style="margin:2px 0">«${esc(r.note)}»</p>` : ''}${decided}${act}${del}</li>`;
 }
 function viewRequests() {
   const me = meId(), all = leavesAll(), staff = staffMode(), adm = !staff, canAsk = !!me;
@@ -2176,6 +2203,12 @@ $('#main').addEventListener('click', e => {
     catch (ex) { st.lvBusy = false; if (err) err.textContent = ex.message; }
   })();
   if (d.lvcancel) return (async () => { try { await cancelLeaveReq(d.lvcancel); render(); toast('Richiesta annullata'); } catch (ex) { toast(ex.message, null, true); } })();
+  if (d.lvdel) return (async () => {
+    const r = leavesAll().find(x => x.id === d.lvdel); if (!r || !isAdmin()) return;
+    const ok = await askConfirm('Eliminare la richiesta?', `${empName(r.empId)}: ${LEAVE_KINDS[r.kind] || r.kind.toLowerCase()} ${rangeTxt(r.from, r.to)}. Sparisce del tutto${r.status === 'approvata' ? ', insieme all\'assenza che aveva creato nella scheda' : ''}. Non si può annullare.`, 'Elimina');
+    if (!ok) return;
+    try { await deleteLeaveReq(d.lvdel); render(); toast('Richiesta eliminata'); } catch (ex) { toast(ex.message, null, true); }
+  })();
   if (d.lvok || d.lvno) return (async () => {
     const id = d.lvok || d.lvno, note = ((document.querySelector(`[data-lvnote="${CSS.escape(id)}"]`) || {}).value || '').trim();
     try {

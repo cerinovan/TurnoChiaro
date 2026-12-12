@@ -546,4 +546,36 @@ select save_push_subscription('https://push.example.com/send/abc', repeat('p', 8
 reset role;
 select pg_temp.ok((select user_id from push_subscriptions where endpoint = 'https://push.example.com/send/abc') = '00000000-0000-0000-0000-00000000000b', 'un telefono condiviso passa all''ultimo utente');
 
+-- ---------- Cancellare una richiesta (solo amministratore) ----------
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+select request_leave((select v from ids where k = 'A'), '2027-05-03', '2027-05-07', 'ferie', 'prova') as lv3 \gset
+select pg_temp.fails(format('select delete_leave(%L)', :'lv3'), 'la dipendente cancella una richiesta');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select pg_temp.fails(format('select delete_leave(%L)', :'lv3'), 'il pianificatore cancella una richiesta');
+select decide_leave(:'lv3', true, '') as dec3 \gset
+select pg_temp.ok((select count(*) from employees where id = :'emp_id' and absences @> '[{"from": "2027-05-03", "to": "2027-05-07"}]') = 1, 'approvata: l''assenza c''è');
+select pg_temp.ok((select absences from employees where id = :'emp_id') @> format('[{"requestId": "%s"}]', :'lv3')::jsonb, 'l''assenza ricorda la richiesta da cui viene');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.fails(format('select delete_leave(%L)', :'lv3'), 'un''altra azienda cancella la richiesta');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select delete_leave(:'lv3') as del3 \gset
+select pg_temp.ok((select count(*) from leave_requests where id = :'lv3') = 0, 'l''amministratore cancella la richiesta approvata');
+select pg_temp.ok((select count(*) from employees where id = :'emp_id' and absences @> '[{"from": "2027-05-03", "to": "2027-05-07"}]') = 0, 'e con lei sparisce l''assenza');
+select pg_temp.ok((select count(*) from employees where id = :'emp_id' and absences @> '[{"from": "2027-02-01", "to": "2027-02-05"}]') = 1, 'le altre assenze restano');
+select pg_temp.ok((select count(*) from notifications where ref ->> 'requestId' = :'lv3') = 0, 'spariscono anche gli avvisi collegati');
+select pg_temp.ok((select count(*) from audit where action like 'Richiesta di % cancellata con la sua assenza') = 1, 'la cancellazione resta nel registro');
+select pg_temp.fails(format('select delete_leave(%L)', :'lv3'), 'cancellare una richiesta che non c''è più');
+reset role;
+-- Una richiesta in attesa si cancella senza toccare nessuna assenza.
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+select request_leave((select v from ids where k = 'A'), '2027-06-01', '2027-06-02', 'permesso', '') as lv4 \gset
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select delete_leave(:'lv4');
+select pg_temp.ok((select count(*) from leave_requests where id = :'lv4') = 0, 'cancellata anche una richiesta in attesa');
+reset role;
+
 \echo 'Tutti i test del database sono passati.'
