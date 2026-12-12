@@ -912,7 +912,7 @@ function absencesHtml(e) {
 }
 function viewPeople() {
   const c = co(), inp = input(), sum = E.summary(inp, plan().shifts), adm = isAdmin();
-  const add = adm && st.addPerson ? `<div class="panel"><h2>Nuova persona</h2><div class="row"><input type="text" id="pf" aria-label="Nome" placeholder="Nome"><input type="text" id="pl" aria-label="Cognome" placeholder="Cognome">
+  const add = adm && (st.addPerson || !c.employees.length) ? `<div class="panel"><h2>Nuova persona</h2><div class="row"><input type="text" id="pf" aria-label="Nome" placeholder="Nome"><input type="text" id="pl" aria-label="Cognome" placeholder="Cognome">
     <select id="pb" aria-label="Negozio base"><option value="">Negozio base…</option>${c.stores.filter(s => s.active !== false).map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select>
     <label class="inl">Ore a settimana <input type="number" id="pt" inputmode="decimal" min="1" max="60" step="0.5" value="${E.employeeTarget(c, { profile: {} }, st.week).value / 60}" style="width:5.5em" aria-label="Ore a settimana, abituali"></label><button id="padd" class="pri">Aggiungi</button><button type="button" id="pcancel">Annulla</button></div></div>` : '';
   // Una sola persona alla volta: si sceglie da un menu; accanto, il pulsante per aggiungerne una nuova.
@@ -953,8 +953,12 @@ function viewPeople() {
 
 function viewStores() {
   const c = co(), adm = isAdmin(), days = [0, 1, 2, 3, 4, 5, 6];
-  const add = adm ? `<div class="panel"><h2>Nuovo negozio</h2><div class="row"><input type="text" id="sn" aria-label="Nome" placeholder="Nome"><input type="text" id="sc" aria-label="Codice" placeholder="Codice (es. CEN)" style="width:10em"><input type="text" id="sa" aria-label="Indirizzo" placeholder="Indirizzo"><button id="sadd" class="pri">Aggiungi</button></div></div>` : '';
-  return `<section class="band"><div class="page"><div class="intro"><h1>Negozi</h1><p class="note">Orari per giorno (es. 09:00–13:00, 15:00–19:00 oppure «chiuso»); vuoto = orario aziendale. La compresenza non è mai automatica.${adm ? '' : ' Solo un amministratore modifica gli orari; la compresenza può essere gestita dal pianificatore.'}</p></div>${add}` + c.stores.map(s => s.active === false ? `<div class="panel inactive"><div class="phead"><h2>${esc(s.name)}</h2><span class="note">Non attivo</span>${adm ? `<button data-sact="${esc(s.id)}">Riattiva</button>` : ''}</div></div>` : `
+  const add = adm && (st.addStore || !c.stores.length) ? `<div class="panel"><h2>Nuovo negozio</h2><div class="row"><input type="text" id="sn" aria-label="Nome" placeholder="Nome"><input type="text" id="sc" aria-label="Codice" placeholder="Codice (es. CEN)" style="width:10em"><input type="text" id="sa" aria-label="Indirizzo" placeholder="Indirizzo"><button id="sadd" class="pri">Aggiungi</button><button type="button" id="scancel">Annulla</button></div></div>` : '';
+  // Un solo negozio alla volta, scelto da un menu; accanto il pulsante per aggiungerne uno.
+  if (!c.stores.some(x => x.id === st.storeSel)) st.storeSel = (c.stores.find(x => x.active !== false) || c.stores[0] || {}).id;
+  const sopt = x => `<option value="${esc(x.id)}"${x.id === st.storeSel ? ' selected' : ''}>${esc(x.name)}${x.code ? ' · ' + esc(x.code) : ''}</option>`;
+  const picker = `<div class="pickbar"><label class="grow">Negozio <select id="ssel" aria-label="Negozio da gestire">${c.stores.filter(x => x.active !== false).map(sopt).join('')}${c.stores.some(x => x.active === false) ? `<optgroup label="Non attivi">${c.stores.filter(x => x.active === false).map(sopt).join('')}</optgroup>` : ''}</select></label>${adm ? `<button type="button" id="snew" class="pri">${st.addStore ? 'Chiudi' : '+ Nuovo negozio'}</button>` : ''}</div>`;
+  return `<section class="band"><div class="page"><div class="intro"><h1>Negozi</h1><p class="note">Orari per giorno (es. 09:00–13:00, 15:00–19:00 oppure «chiuso»); vuoto = orario aziendale. La compresenza non è mai automatica.${adm ? '' : ' Solo un amministratore modifica gli orari; la compresenza può essere gestita dal pianificatore.'}</p></div>${picker}${add}` + (c.stores.length ? '' : '<p class="note">Nessun negozio: aggiungine uno con «+ Nuovo negozio».</p>') + c.stores.filter(s => s.id === st.storeSel).map(s => s.active === false ? `<div class="panel inactive"><div class="phead"><h2>${esc(s.name)}</h2><span class="note">Non attivo</span>${adm ? `<button data-sact="${esc(s.id)}">Riattiva</button>` : ''}</div></div>` : `
     <div class="panel"><div class="phead"><h2>${esc(s.name)} <span class="note">${esc(s.code)} · ${esc(s.address)}</span></h2>${adm ? `<button data-sact="${esc(s.id)}">Disattiva</button>` : ''}</div>
     <h3>Orario di apertura settimanale</h3><div class="grid7">${days.map(d => { const own = s.opening[d]; return `<label>${E.GIORNI[d].slice(0, 3)}<input type="text" data-open="${s.id}|${d}" value="${esc(rangesTxt(own))}" placeholder="${esc(rangesTxt(c.settings.opening[d]))}"${adm ? '' : ' disabled'}>${own !== undefined && own !== null ? '<span class="ovr">negozio</span>' : '<span class="inh">azienda</span>'}</label>`; }).join('')}</div>
     <h3 style="margin-top:14px">Compresenza richiesta</h3><p class="note" style="margin:0">Ogni settimana in questi giorni. Per una data sola usa «Serve compresenza» nel calendario di Turni.</p><div class="row">${days.map(d => `<label><input type="checkbox" data-ovl="${s.id}|${d}"${s.overlapDays[d] ? ' checked' : ''}>${E.GIORNI[d]}</label>`).join('')}</div>
@@ -1673,7 +1677,7 @@ $('#main').addEventListener('submit', async e => {
     btn.disabled = false;
   }
 });
-$('#nav').onclick = e => { const v = e.target.closest('button')?.dataset.v; if (v) { st.addPerson = false; if (v === 'mine') st.self = null; st.view = v; render(); $('#main h1')?.setAttribute('tabindex', '-1'); $('#main h1')?.focus(); } };
+$('#nav').onclick = e => { const v = e.target.closest('button')?.dataset.v; if (v) { st.addPerson = false; st.addStore = false; if (v === 'mine') st.self = null; st.view = v; render(); $('#main h1')?.setAttribute('tabindex', '-1'); $('#main h1')?.focus(); } };
 $('#main').addEventListener('click', e => {
   const md = e.target.closest('[data-mday]');
   if (md && !e.target.closest('button')) { st.mday = md.dataset.mday; render(); return $('#mdet')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
@@ -1740,10 +1744,13 @@ $('#main').addEventListener('click', e => {
     const name = $('#sn').value.trim(); if (!name) throw new Error('Inserisci il nome del negozio.');
     const code = ($('#sc').value.trim() || name.replace(/[^A-Za-z]/g, '').slice(0, 3) || 'NEG').toUpperCase();
     if (c.stores.some(x => x.code === code)) throw new Error('Codice già usato in questa azienda.');
-    c.stores.push({ id: newId(), code, name, address: $('#sa').value.trim(), active: true, opening: {}, exceptions: {}, overlapDays: {}, templateIds: null });
+    const nid = newId(); st.storeSel = nid; st.addStore = false;
+    c.stores.push({ id: nid, code, name, address: $('#sa').value.trim(), active: true, opening: {}, exceptions: {}, overlapDays: {}, templateIds: null });
     audit(`Negozio aggiunto: ${name}`);
   });
   if (d.sact) return guard(() => { const s = c.stores.find(x => x.id === d.sact); s.active = s.active === false; audit(`${s.name}: ${s.active ? 'riattivato' : 'disattivato'}`); });
+  if (b.id === 'snew') { st.addStore = !st.addStore; render(); return $('#sn')?.focus(); }
+  if (b.id === 'scancel') { st.addStore = false; return render(); }
   if (b.id === 'pnew') { st.addPerson = !st.addPerson; render(); return $('#pf')?.focus(); }
   if (b.id === 'pcancel') { st.addPerson = false; return render(); }
   if (b.id === 'padd') return guard(() => {
@@ -2022,6 +2029,7 @@ $('#main').addEventListener('change', e => {
   const t = e.target, d = t.dataset, c = co();
   if (t.id === 'fstore') { st.store = t.value; return render(); }
   if (t.id === 'psel') { st.person = t.value; return render(); }
+  if (t.id === 'ssel') { st.storeSel = t.value; return render(); }
   if (t.id === 'hl') { st.hl = t.value; return render(); }
   if (t.id === 'rest') { st.rest = t.checked; return render(); }
   if (t.id === 'mnotes') { try { localStorage.setItem(NOTES_KEY, t.checked ? 'si' : 'no'); } catch { /* memoria non disponibile */ } return render(); }
