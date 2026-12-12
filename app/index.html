@@ -406,7 +406,9 @@ button.danger:not(.pri){color:var(--red);border-color:#f3b8bc}
 .auth .row button{flex:1 1 auto}
 dialog{border:0;border-radius:18px;padding:0;width:min(520px,94vw);background:var(--bg);color:var(--ink);box-shadow:0 20px 60px rgb(23 23 31/.25)}
 .pubpanel{display:grid;gap:8px}.pubissues{margin:0}.pubissues li{font-size:14px}button.link{background:none;border:0;padding:0;min-height:0;color:var(--brand);text-decoration:underline;font-weight:600;cursor:pointer}
-dialog{max-height:92vh;overflow:auto}
+dialog{max-height:92vh;max-height:calc(100dvh - 24px);overflow:auto;overscroll-behavior:contain}
+dialog[open]{display:flex;flex-direction:column}dialog form{padding-bottom:calc(22px + env(safe-area-inset-bottom))}
+.dlgx{position:sticky;top:8px;align-self:flex-end;flex:0 0 auto;margin:8px 8px -48px 0;width:40px;height:40px;min-height:0;padding:0;border-radius:50%;border:1px solid var(--line);background:#fff;font-size:26px;line-height:1;color:var(--ink);z-index:3;box-shadow:0 2px 8px rgb(23 23 31/.15)}dialog h2{padding-right:44px}
 dialog::backdrop{background:rgb(23 23 31/.45)}
 dialog form{padding:22px;display:grid;gap:12px}
 dialog label{display:grid;gap:4px;font-size:14px;font-weight:600}
@@ -456,7 +458,7 @@ dialog label{display:grid;gap:4px;font-size:14px;font-weight:600}
 <main id="main"></main>
 <div id="live" class="note" aria-live="polite" style="position:absolute;left:-9999px"></div>
 <div id="toast" class="toast" hidden></div>
-<dialog id="dlg" aria-labelledby="dlgT"><form id="dlgF" method="dialog"></form></dialog>
+<dialog id="dlg" aria-labelledby="dlgT"><button type="button" id="dlgX" class="dlgx" aria-label="Chiudi">×</button><form id="dlgF" method="dialog"></form></dialog>
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="engine.js"></script>
@@ -2204,6 +2206,9 @@ $('#main').addEventListener('submit', async e => {
 });
 $('#nav').onclick = e => { const v = e.target.closest('button')?.dataset.v; if (v) { st.addPerson = false; st.addStore = false; st.rulePv = null; if (v === 'mine') st.self = null; st.view = v; render(); $('#main h1')?.setAttribute('tabindex', '-1'); $('#main h1')?.focus(); } };
 $('#bell').onclick = () => openBell();
+// Ogni finestra si chiude con la × in alto; le finestre senza campi da compilare anche toccando fuori.
+$('#dlgX').onclick = () => $('#dlg').close();
+$('#dlg').addEventListener('click', e => { if (e.target === e.currentTarget && !$('#dlgF').querySelector('input:not([type=checkbox]):not([type=radio]), textarea, select')) e.currentTarget.close(); });
 $('#main').addEventListener('input', e => { if (st.view === 'setup') setupInput(e); });
 $('#main').addEventListener('click', e => {
   if (st.view === 'setup') return setupClick(e);
