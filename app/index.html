@@ -954,12 +954,6 @@ function monthHoursToMin(v) {
   return Math.round(h * 4) * 15;
 }
 /** Ore della settimana di una persona: qualsiasi valore; se coincide con quelle abituali si torna a «ereditato». */
-function setWeekTarget(empId, minutes) {
-  const c = co(), em = c.employees.find(x => x.id === empId); if (!em) return;
-  const w = em.weeks[st.week] = em.weeks[st.week] || {}, usual = E.employeeTarget(c, { profile: em.profile }, st.week).value;
-  if (minutes === usual) delete w.target; else w.target = minutes;
-  audit(`${(em.firstName + ' ' + (em.lastName || '')).trim()}: ore della settimana ${st.week} = ${minutes / 60}${minutes === usual ? ' (come le abituali)' : ''}`);
-}
 function setColor(empId, hex) {
   const e = co().employees.find(x => x.id === empId); if (!e || !isAdmin()) return;
   if (hex && !HEXC.test(hex)) return;
@@ -1000,7 +994,12 @@ function viewPeople() {
   return `<section class="band"><div class="page"><div class="intro"><h1>Persone</h1><p class="note">Target, disponibilità e limiti per la settimana ${dlabel(st.week)}. I valori vuoti ereditano dal livello superiore. Disponibilità: «09:00–15:00», più intervalli separati da virgola, «no» per non disponibile.</p></div>${picker}${add}` + (c.employees.length ? '' : '<p class="note">Nessuna persona: aggiungine una con «+ Nuova persona».</p>') + c.employees.filter(e => e.id === st.person).map(e => {
     const t = E.employeeTarget(c, e, st.week), exc = E.exceptionFor(c, e.id, st.week), s = sum.find(x => x.empId === e.id) || { assigned: 0 };
     const usual = E.employeeTarget(c, { profile: e.profile }, st.week);
-    const quick = E.allowedTargets(c).map(v => `<button type="button" class="chipbtn${v === t.value ? ' on' : ''}" data-tq="${esc(e.id)}|${v}">${v / 60}</button>`).join('');
+    // Una riga sola, da leggere: le ore si scrivono nella scheda «Ore» del mese (proroga), non qui.
+    const mname = monthName(E.monthOfWeek(st.week)), hv = E.hours(t.value).replace(' ore', ' h'), goOre = `<button type="button" class="linklike" data-gohours="${E.monthOfWeek(st.week)}">Cambia nella scheda Ore</button>`;
+    const hrsLine = exc ? `Eccezione per questa settimana: <b>${E.hours(exc.targetMinutes).replace(' ore', ' h')}</b> (si revoca da Storico).`
+      : t.source === 'settimana' ? `Questa settimana: <b>${hv}</b>, modificata a mano. ${adm ? `<button type="button" class="linklike" data-wkreset="${esc(e.id)}">Ripristina</button>` : ''}`
+      : t.source === 'proroga' ? `Ore a settimana di ${mname}: <b>${hv}</b> (proroga). ${goOre}`
+      : `Ore a settimana: <b>${hv}</b> (contratto base). ${goOre}`;
     const tplIds = (e.profile.templateIds) || null;
     const days = [0, 1, 2, 3, 4, 5, 6];
     const wk = (e.weeks[st.week] || {}).avail || {};
@@ -1010,13 +1009,11 @@ function viewPeople() {
         ${adm ? `<label>Nome <input type="text" data-pnm="${esc(e.id)}|f" value="${esc(e.firstName)}" maxlength="40" autocomplete="off" style="width:9em"></label>
         <label>Cognome <input type="text" data-pnm="${esc(e.id)}|l" value="${esc(e.lastName || '')}" maxlength="40" autocomplete="off" style="width:9em"></label>` : ''}
         <label>Negozio abituale <select data-pbase="${esc(e.id)}"${adm ? '' : ' disabled'}><option value="">Nessuno (jolly: ovunque)</option>${c.stores.filter(x => x.active !== false || x.id === e.baseStoreId).map(x => `<option value="${esc(x.id)}"${x.id === e.baseStoreId ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
-        <div class="tgt"><label>Ore questa settimana <input type="number" inputmode="decimal" min="1" max="60" step="0.5" data-target="${esc(e.id)}" value="${t.value / 60}" style="width:6em"></label>
-          <span class="quick" role="group" aria-label="Scorciatoie, in ore">${quick}</span>${inh(t.source)}
-          <label>Ore abituali <input type="number" inputmode="decimal" min="1" max="60" step="0.5" data-tdef="${esc(e.id)}" value="${usual.value / 60}" style="width:6em"${adm ? '' : ' disabled'}></label>${e.profile.defaultTarget == null ? '<span class="note">(quelle dell\'azienda)</span>' : ''}</div>
+        <div class="tgt"><span class="hrsline">${hrsLine}</span>
+          <label>Ore abituali (contratto base) <input type="number" inputmode="decimal" min="1" max="60" step="0.5" data-tdef="${esc(e.id)}" value="${usual.value / 60}" style="width:6em"${adm ? '' : ' disabled'}></label>${e.profile.defaultTarget == null ? '<span class="note">(quelle dell\'azienda)</span>' : ''}</div>
         <div class="colrow" role="group" aria-label="Colore di ${esc(e.firstName)}"><span class="note">Colore</span>${COLOR_CHOICES.map(([n, h]) => `<button type="button" class="sw${(e.color || '').toLowerCase() === h ? ' on' : ''}" style="--sw:${h}" data-pcol="${esc(e.id)}|${h}" aria-label="${n}" aria-pressed="${(e.color || '').toLowerCase() === h}"${adm ? '' : ' disabled'}></button>`).join('')}
           <button type="button" class="linklike pickmore" data-pcpick="${esc(e.id)}"${adm ? '' : ' disabled'}>Altro colore…</button>
           ${e.color ? `<button type="button" class="linklike" data-pcol="${esc(e.id)}|"${adm ? '' : ' disabled'}>Predefinito</button>` : ''}</div>
-        ${adm || exc ? `<button type="button" data-exc="${esc(e.id)}"${adm ? '' : ' disabled title="Solo amministratore"'}>${exc ? 'Eccezione: ' + E.hours(exc.targetMinutes) + ' — modifica…' : 'Eccezione della settimana…'}</button>` : ''}
       </div>
       <h3 style="margin-top:14px">Assenze (ferie, permessi…)</h3>${absencesHtml(e)}
       <h3 style="margin-top:14px">Preferenze</h3>${prefsHtml(e)}
@@ -2315,7 +2312,7 @@ $('#main').addEventListener('click', e => {
   if (b.id === 'pdfm') return printMonth(true);
   if (d.preview) return startPreview(d.preview).catch(err => setSync(err.message, true));
   if (b.id === 'unlock') { if (!isAdmin()) return; editable().unlocked = true; render(); say('Turni sbloccati: nuova bozza aperta'); return toast('Turni sbloccati: puoi modificarli. Ripubblica il mese quando hai finito.'); }
-  if (d.tq) { const [eid, v] = d.tq.split('|'); return guard(() => setWeekTarget(eid, Number(v))); }
+  if (d.wkreset) return guard(() => { const em = c.employees.find(x => x.id === d.wkreset); if (em && em.weeks[st.week]) { delete em.weeks[st.week].target; audit(`${em.firstName} ${em.lastName || ''}: ore della settimana ${st.week} ripristinate`.replace('  ', ' ')); } });
   if (d.pref) return guard(() => {
     const [eid, dd, part] = d.pref.split('|'), em = c.employees.find(x => x.id === eid), cur = ((em.preferences || {})[dd] || {})[part] || null;
     const next = cur === null ? 'si' : cur === 'si' ? 'no' : null;
@@ -2366,7 +2363,6 @@ $('#main').addEventListener('click', e => {
   if (d.pal) { st.brush = st.brush === d.pal ? null : d.pal; render(); const n = $(`[data-pal="${CSS.escape(d.pal)}"]`); if (n) n.focus(); return; }
   if (d.new && st.brush && st.view === 'plan') { const [storeId, date, templateId] = d.new.split('|'); return addFromPalette(st.brush, storeId, date, templateId); }
   if (d.new) { const [storeId, date, templateId, kind] = d.new.split('|'); if (lockedAt(plan(), storeId, date)) return toast(lockMsg()); const t = c.templates.find(x => x.id === templateId); return openShift({ id: newId(), empId: (c.employees.find(x => x.active !== false) || {}).id, storeId, date, templateId, start: t.start, end: t.end, kind: kind === 'required' && t.type === 'overlap' ? 'overlap' : kind, locked: true }, true); }
-  if (d.exc) return openException(d.exc, st.week);
   if (d.revoke) { if (isAdmin()) { revokeException(d.revoke); render(); toast('Eccezione revocata.'); } return; }
   if (!isAdmin()) return; // la UI nasconde o disabilita; il server verifica comunque
   if (b.id === 'sadd') return guard(() => {
@@ -2667,7 +2663,6 @@ $('#main').addEventListener('change', e => {
   if (staffMode()) return;
   if (t.id === 'dnd') { try { localStorage.setItem(DND_KEY, t.checked ? 'si' : 'no'); } catch { /* memoria non disponibile */ } say(t.checked ? 'Trascinamento attivato' : 'Trascinamento disattivato'); render(); return $('#dnd')?.focus(); }
   const empOf = k => c.employees.find(x => x.id === k.split('|')[0]);
-  if (d.target) return guardReset(() => setWeekTarget(d.target, hoursToMin(t.value)));
   if (d.avr) return guard(() => { const em = empOf(d.avr), day = d.avr.split('|')[1], r = parseRanges(t.value); if (r === null) delete em.availability[day]; else em.availability[day] = r; });
   if (d.mh !== undefined) return guard(() => {
     const [id, mm] = d.mh.split('|'), em = c.employees.find(x => x.id === id), v = t.value.trim(); if (!em) return;
