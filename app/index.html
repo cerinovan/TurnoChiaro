@@ -286,6 +286,7 @@ fieldset.optset{border:1px solid var(--line, #e3e6ee);border-radius:12px;padding
 fieldset.optset label.selrow{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}fieldset.optset label.selrow select{min-width:14em}
 .rulepv{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;background:var(--okbg);color:var(--ink);border-radius:12px;padding:8px 12px;margin:8px 0;font-size:14px}
 details.adv{margin-top:12px}
+table.hours{border-collapse:collapse;width:100%;font-size:14px}table.hours th,table.hours td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}table.hours thead th{color:var(--mute);font-weight:600;font-size:13px}table.hours tfoot th,table.hours tfoot td{border-top:2px solid var(--line);font-weight:700}table.hours tbody th{position:sticky;left:0;background:#fff}.mtabs{flex:0 0 auto;max-width:none}.mtabs button{flex:0 0 auto;padding:0 18px}.okt{color:var(--ok);font-weight:600}.warnt{color:#8a5200;font-weight:600}
 .wkstatus{white-space:normal!important;flex:1 1 100%;text-align:left;border-radius:12px!important;line-height:1.35;padding:8px 12px!important}.toolbar .row{align-items:center}
 .pubcard{display:grid;gap:10px;margin-top:14px}.wkrows{list-style:none;margin:0;padding:0;display:grid;gap:6px}.wkrow{width:100%;display:flex;gap:10px;align-items:center;justify-content:space-between;text-align:left;border:1px solid var(--line);border-radius:12px;background:#fff;padding:10px 12px;min-height:44px}.wkrow .wkd{font-weight:700;color:var(--ink)}.wkrow .wkc{flex:1;text-align:right}.wkrow small{color:var(--mute)}.wkrow.bad{border-color:#f3b6bc;background:var(--redbg)}.wkrow.bad .wkc{color:var(--red);font-weight:600}.wkrow.warn{border-color:#f1d79a;background:#fff8e6}.wkrow.warn .wkc{color:#8a5200;font-weight:600}.wkrow.ok .wkc{color:var(--ok)}.wkrow.cur{outline:2px solid var(--brand)}
 .ptabs{display:flex;gap:6px;margin:6px 0}.ptabs button{flex:1;border-radius:99px}.ptabs button[aria-selected=true]{background:var(--brand);color:#fff;border-color:var(--brand)}.wkh{margin:12px 0 4px;font-size:15px}
@@ -724,11 +725,13 @@ function pubPanel(m, scope) {
     const pubd = x.p && x.p.status === 'pubblicato' && !x.needs;
     return `<li><button type="button" class="wkrow ${e ? 'bad' : g ? 'warn' : 'ok'}${x.w === st.week && st.view === 'plan' ? ' cur' : ''}" data-wkgo="${x.w}" aria-label="Vai alla settimana ${wk(x.w)}: ${esc(txt)}"><span class="wkd">${wk(x.w)}</span><span class="wkc">${esc(txt)}</span>${pubd ? '<small>pubblicata</small>' : ''}</button></li>`;
   }).join('');
+  const sheet = E.monthSheet(c, m), bad = sheet.people.filter(p => p.diff !== 0).length + sheet.stores.filter(x => x.budget != null && x.planned !== x.budget).length;
+  const hrow = `<li><button type="button" class="wkrow ${bad ? 'warn' : 'ok'}" data-gohours="${m}"><span class="wkd">Ore del mese</span><span class="wkc">${bad ? `${bad} ${bad === 1 ? 'da controllare' : 'da controllare'}` : '✓ il conto torna'}</span><small>vedi</small></button></li>`;
   const link = nb || chk.warn.length ? `<button type="button" class="linklike" data-probs="${m}|${esc(scope || '')}" aria-haspopup="dialog">Vedi l'elenco di ${esc(name)}</button>` : '';
   const btn = done ? `<button class="pri" disabled>Pubblicato</button>` : `<button class="pri" data-pub="${m}|${esc(scope || '')}" aria-haspopup="dialog">Pubblica…</button>`;
   const err = st.pubError ? `<ul class="issues"><li class="bloccante"><b>Pubblicazione respinta dal server</b>${esc(st.pubError.message)}${(st.pubError.issues || []).map(i => `<span class="act">${esc(i.msg)}</span>`).join('')}</li></ul>` : '';
   return `<section class="card pubcard" aria-labelledby="tpub"><div class="row" style="justify-content:space-between;align-items:center"><h2 id="tpub" style="margin:0">Pubblicazione di ${what}</h2>${chip}</div>
-    ${err}<ul class="wkrows">${rows}</ul>
+    ${err}<ul class="wkrows">${rows}${hrow}</ul>
     <div class="row" style="justify-content:space-between;align-items:center">${link || '<span></span>'}${btn}</div>
     <p class="note" style="margin:0">Si pubblica un mese alla volta: contano solo i giorni di ${esc(name)}${scope ? ' e il negozio scelto' : ''}. «Da sistemare» = turni scoperti o ore da completare (si può pubblicare come «da completare»); gli errori veri bloccano.</p></section>`;
 }
@@ -874,7 +877,7 @@ function viewPlan() {
   </div></div>`;
 }
 
-function inh(src) { return src === 'settimana' || src === 'eccezione' || src === 'negozio' || src === 'persona' || src === 'ricorrente' ? `<span class="ovr">sovrascritto: ${src}</span>` : `<span class="inh">ereditato: ${src}</span>`; }
+function inh(src) { return src === 'settimana' || src === 'proroga' || src === 'eccezione' || src === 'negozio' || src === 'persona' || src === 'ricorrente' ? `<span class="ovr">sovrascritto: ${src}</span>` : `<span class="inh">ereditato: ${src}</span>`; }
 
 const ACCESS = { '': 'Nessun accesso', dipendente: 'Dipendente (vede i turni pubblicati)', pianificatore: 'Pianificatore', amministratore: 'Amministratore' };
 /** Stato dell'accesso di una persona: collegata a un account, in attesa di registrazione, o nessuno. */
@@ -942,6 +945,12 @@ function openColorPicker(empId) {
 function hoursToMin(v) {
   const h = Number(String(v).trim().replace(',', '.'));
   if (!Number.isFinite(h) || h < 1 || h > 60) throw new Error('Indica le ore a settimana, da 1 a 60 (anche con la virgola, per esempio 29,5).');
+  return Math.round(h * 4) * 15;
+}
+/** Ore del mese (monte ore di un negozio): da 1 a 5000, al quarto d'ora. */
+function monthHoursToMin(v) {
+  const h = Number(String(v).trim().replace(',', '.'));
+  if (!Number.isFinite(h) || h < 1 || h > 5000) throw new Error('Indica le ore del mese, da 1 a 5000 (anche con la virgola).');
   return Math.round(h * 4) * 15;
 }
 /** Ore della settimana di una persona: qualsiasi valore; se coincide con quelle abituali si torna a «ereditato». */
@@ -1204,16 +1213,16 @@ function limRow(label, unit, checked, chkAttr, valAttr, value, note, dis) {
     <span class="note ln">${note}</span></div>`;
 }
 // ---------- Regole dei turni: profili, anteprima dell'effetto, ripristino ----------
-const RULE_KEYS = ['oneShiftPerDay', 'generatorBaseStoreOnly', 'generatorExtras', 'generatorWeekendRotation', 'generatorUnitedRests', 'alternation'];
+const RULE_KEYS = ['hoursCheck', 'oneShiftPerDay', 'generatorBaseStoreOnly', 'generatorExtras', 'generatorWeekendRotation', 'generatorUnitedRests', 'alternation'];
 const RULE_PRESETS = {
   semplice: { label: 'Semplice', hint: 'Copre i turni richiesti e basta: nessuna regola di equità.',
-    v: { oneShiftPerDay: true, generatorBaseStoreOnly: true, generatorExtras: false, generatorWeekendRotation: false, generatorUnitedRests: false, alternation: 'off' } },
+    v: { hoursCheck: 'mese', oneShiftPerDay: true, generatorBaseStoreOnly: true, generatorExtras: false, generatorWeekendRotation: false, generatorUnitedRests: false, alternation: 'off' } },
   consigliata: { label: 'Con alternanza (consigliata)', hint: 'Copre i turni richiesti e segnala chi fa solo mattine o solo pomeriggi.',
-    v: { oneShiftPerDay: true, generatorBaseStoreOnly: true, generatorExtras: false, generatorWeekendRotation: false, generatorUnitedRests: false, alternation: 'avviso' } },
+    v: { hoursCheck: 'mese', oneShiftPerDay: true, generatorBaseStoreOnly: true, generatorExtras: false, generatorWeekendRotation: false, generatorUnitedRests: false, alternation: 'avviso' } },
   equa: { label: 'Equa', hint: 'Come «Con alternanza», e in più alterna i weekend e tiene i riposi di seguito.',
-    v: { oneShiftPerDay: true, generatorBaseStoreOnly: true, generatorExtras: false, generatorWeekendRotation: true, generatorUnitedRests: true, alternation: 'avviso' } }
+    v: { hoursCheck: 'mese', oneShiftPerDay: true, generatorBaseStoreOnly: true, generatorExtras: false, generatorWeekendRotation: true, generatorUnitedRests: true, alternation: 'avviso' } }
 };
-const rulesOf = c => ({ oneShiftPerDay: c.settings.oneShiftPerDay !== false, generatorBaseStoreOnly: c.settings.generatorBaseStoreOnly !== false, generatorExtras: !!c.settings.generatorExtras,
+const rulesOf = c => ({ hoursCheck: c.settings.hoursCheck === 'settimana' ? 'settimana' : 'mese', oneShiftPerDay: c.settings.oneShiftPerDay !== false, generatorBaseStoreOnly: c.settings.generatorBaseStoreOnly !== false, generatorExtras: !!c.settings.generatorExtras,
   generatorWeekendRotation: !!c.settings.generatorWeekendRotation, generatorUnitedRests: !!c.settings.generatorUnitedRests, alternation: (c.settings.alternation || {}).level || 'avviso' });
 const presetKey = c => { const r = rulesOf(c); return Object.keys(RULE_PRESETS).find(k => RULE_KEYS.every(x => RULE_PRESETS[k].v[x] === r[x])) || 'personalizzato'; };
 function applyRules(c, v) {
@@ -1611,6 +1620,8 @@ function viewSettings() {
     </fieldset>
 
     <fieldset class="optset"><legend>Equità e riposi</legend>
+      <label class="selrow"><span><b>Controllo delle ore</b><span class="note"> Sul mese: una settimana con più o meno ore non è un problema se il totale del mese torna (si vede nella scheda <em>Ore</em> del mese). Sulla settimana: ogni settimana deve avere le sue ore.</span></span>
+        <select id="hchk" aria-label="Controllo delle ore"${adm ? '' : ' disabled'}><option value="mese"${c.settings.hoursCheck === 'settimana' ? '' : ' selected'}>Sul mese</option><option value="settimana"${c.settings.hoursCheck === 'settimana' ? ' selected' : ''}>Sulla settimana</option></select></label>
       <label class="selrow"><span><b>Mattine e pomeriggi</b><span class="note"> Nessuno fa solo mattine o solo pomeriggi in una settimana (non vale con un solo turno o con disponibilità in una sola parte del giorno).</span></span>
         <select id="altl" aria-label="Alternanza mattina e pomeriggio"${adm ? '' : ' disabled'}>${[['avviso', 'Avviso (non blocca)'], ['bloccante', 'Obbligatoria (blocca la pubblicazione)'], ['off', 'Disattivata']].map(([k, v]) => `<option value="${k}"${((c.settings.alternation || {}).level || 'avviso') === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
       <label><input type="checkbox" id="gwk"${c.settings.generatorWeekendRotation ? ' checked' : ''}${adm ? '' : ' disabled'}><span><b>Weekend alternati</b><span class="note"> Chi ha lavorato più sabati e domeniche nelle ultime settimane riposa per primo.</span></span></label>
@@ -1996,9 +2007,54 @@ function viewMine() {
   </div></div>`;
 }
 
+// ---------- Ore del mese: monte ore dei negozi, proroghe, ore di ognuno ----------
+const monthTabs = () => staffMode() ? '' : `<div class="ptabs mtabs" role="tablist" aria-label="Calendario o ore"><button type="button" role="tab" data-mtab="cal" aria-selected="${st.mtab !== 'ore'}">Calendario</button><button type="button" role="tab" data-mtab="ore" aria-selected="${st.mtab === 'ore'}">Ore</button></div>`;
+const hh = x => E.hours(x).replace(' ore', ' h');
+const diffTxt = d => d === 0 ? '<span class="okt">torna ✓</span>' : d < 0 ? `<span class="warnt">mancano ${hh(-d)}</span>` : `<span class="warnt">${hh(d)} in più</span>`;
+function viewHours() {
+  const c = co(), m = st.month, [y, mo] = m.split('-').map(Number), canEdit = !staffMode() && c.status === 'attiva';
+  const title = new Date(Date.UTC(y, mo - 1, 15)).toLocaleDateString('it-IT', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const sh = E.monthSheet(c, m), nW = sh.weeks.length, dl = w => `${Number(w.slice(8))}/${Number(w.slice(5, 7))}`;
+  const inp = (attr, val, ph) => `<input type="number" inputmode="decimal" min="0" max="${attr.startsWith('data-mb') ? 5000 : 60}" step="0.5" ${attr} value="${val ? val / 60 : ''}" placeholder="${ph || ''}" style="width:5.5em"${canEdit ? '' : ' disabled'}>`;
+  const storeRows = sh.stores.map(r => `<tr><th scope="row">${esc(r.name)}</th><td>${inp(`data-mb="${esc(r.id)}|${m}" aria-label="Monte ore di ${esc(r.name)}"`, r.budget, '—')} h</td><td>${hh(r.planned)}</td>
+    <td>${r.budget == null ? '<span class="note">scrivi il monte ore</span>' : diffTxt(r.planned - r.budget)}</td><td>${hh(r.due)}${r.budget != null && r.due !== r.budget ? ` <span class="note">(${r.due < r.budget ? 'mancano ' + hh(r.budget - r.due) : hh(r.due - r.budget) + ' in più'} rispetto al monte ore)</span>` : ''}</td>
+    <td>${canEdit ? `<button type="button" data-mprop="${esc(r.id)}|${m}">Proponi le ore</button>` : ''}</td></tr>`).join('');
+  const order = sh.people.slice().sort((a, b) => (c.stores.findIndex(s => s.id === a.baseStoreId) + 1 || 99) - (c.stores.findIndex(s => s.id === b.baseStoreId) + 1 || 99) || a.name.localeCompare(b.name));
+  const rows = order.map(p => `<tr><th scope="row">${esc(p.name)}${p.baseStoreId ? `<small class="note"> ${esc((c.stores.find(s => s.id === p.baseStoreId) || {}).name || '')}</small>` : ''}</th>
+    <td>${hh(p.base)}</td><td>${inp(`data-mh="${esc(p.id)}|${m}" aria-label="Ore a settimana di ${esc(p.name)} in ${esc(title)}"`, p.prorogated ? p.weekly : 0, hh(p.base).replace(' h', ''))} h${p.prorogated ? ` <span class="pill warn">proroga +${hh(p.weekly - p.base).replace(' h', '')}</span>` : ''}</td>
+    ${p.cells.map(x => `<td>${x.counted ? hh(x.counted) : '—'}${x.credit ? `<small class="note" title="Ferie e permessi contano come ore pagate"> (${hh(x.credit)} ferie)</small>` : ''}</td>`).join('')}
+    <td><b>${hh(p.total)}</b></td><td>${hh(p.due)}</td><td>${diffTxt(p.diff)}</td></tr>`).join('');
+  const totDue = sh.people.reduce((n, p) => n + p.due, 0), totTot = sh.people.reduce((n, p) => n + p.total, 0);
+  return `<div class="band toolbar noprint"><div class="page"><div class="row">${monthTabs()}
+      <div class="week"><button id="mprev" aria-label="Mese precedente">‹</button><strong class="cap">${esc(title)}</strong><button id="mnext" aria-label="Mese successivo">›</button></div></div></div></div>
+  <div class="band" style="padding-top:0"><div class="page">
+    <section class="card" aria-labelledby="hb"><h2 id="hb">Monte ore dei negozi · ${esc(title)}</h2>
+      <p class="note" style="margin-top:0">Il monte ore lo dà l'azienda: è il totale delle ore dei turni del negozio (compresenze comprese). L'obiettivo è che a fine mese il conto torni. «Proponi le ore» parte dai contratti base e distribuisce le ore in più alle persone del negozio, un turno intero a settimana alla volta.</p>
+      <div class="scroll"><table class="hours"><thead><tr><th>Negozio</th><th>Monte ore</th><th>Pianificate</th><th>Differenza</th><th>Ore dovute dalle persone</th><th></th></tr></thead><tbody>${storeRows || '<tr><td colspan="6">Nessun negozio.</td></tr>'}</tbody></table></div></section>
+    <section class="card" aria-labelledby="hp"><h2 id="hp">Ore delle persone · ${nW} settimane</h2>
+      <p class="note" style="margin-top:0">«Ore a settimana del mese» è la proroga firmata: se è vuota vale il contratto base. Le ore dovute sono quelle × ${nW} settimane. Le ore di ogni settimana possono differire, conta il totale. Ferie e permessi contano come ore pagate.</p>
+      <div class="scroll"><table class="hours"><thead><tr><th>Persona</th><th>Base</th><th>Ore a settimana del mese</th>${sh.weeks.map(w => `<th>${dl(w)}</th>`).join('')}<th>Totale</th><th>Dovute</th><th>Differenza</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="9">Nessuna persona.</td></tr>'}</tbody>
+      <tfoot><tr><th scope="row">Totale</th><td></td><td></td>${sh.weeks.map((w, i) => `<td>${hh(sh.people.reduce((n, p) => n + p.cells[i].counted, 0))}</td>`).join('')}<td><b>${hh(totTot)}</b></td><td>${hh(totDue)}</td><td>${diffTxt(totTot - totDue)}</td></tr></tfoot></table></div></section>
+  </div></div>`;
+}
+/** Proposta delle ore del mese per un negozio: si applica subito, con «Annulla». */
+function proposeHours(storeId, m) {
+  const c = co(), r = E.proposeMonthHours(c, m, storeId), name = (c.stores.find(x => x.id === storeId) || {}).name || '';
+  if (r.error === 'monte') return toast(`Scrivi prima il monte ore di ${name}.`, null, true);
+  if (r.error === 'persone') return toast(`Nessuna persona ha ${name} come negozio abituale.`, null, true);
+  const emps = c.employees.filter(e => r.weekly[e.id] != null), prev = emps.map(e => [e, (e.monthHours || {})[m]]);
+  emps.forEach(e => { e.monthHours = Object.assign({}, e.monthHours, { [m]: r.weekly[e.id] }); });
+  audit(`${name}: proposte le ore di ${monthName(m)} (${emps.map(e => e.firstName + ' ' + hh(r.weekly[e.id])).join(', ')})`);
+  render();
+  toast(`${name}: ${emps.map(e => e.firstName + ' ' + hh(r.weekly[e.id])).join(', ')} a settimana. ${r.left > 0 ? `Restano ${hh(r.left)} che non si distribuiscono in turni interi: saranno ore da recuperare.` : r.left < 0 ? `I contratti base superano il monte ore di ${hh(-r.left)}.` : 'Il conto torna con il monte ore.'}`,
+    () => { prev.forEach(([e, v]) => { const mh = Object.assign({}, e.monthHours); if (v == null) delete mh[m]; else mh[m] = v; e.monthHours = mh; }); render(); }, r.left < 0);
+}
+
 function viewMonth() {
   const c = src(), staff = staffMode(), me = meId();
   if (!st.month) st.month = (st.week > today() ? st.week : today()).slice(0, 7);
+  if (!staff && st.mtab === 'ore') return viewHours();
   const [y, m] = st.month.split('-').map(Number);
   const first = st.month + '-01', last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
   const start = E.weekStartOf(first, 0), stores = c.stores.filter(s => s.active !== false), only = stores.find(s => s.id === st.store);
@@ -2060,6 +2116,7 @@ function viewMonth() {
   const oneOffNote = oneOffs.length ? `<p class="note mfoot">* Eccezione della settimana: ${oneOffs.map(x => `${esc(names[x.e.id])}, settimana del ${dlabel(x.w)}: ${E.hours(x.a.targetMinutes)} invece di ${E.hours(E.employeeTarget(c, x.e, x.w).value)} («${esc(x.a.reason)}»)`).join('; ')}.</p>` : '';
   return `
   <div class="band toolbar noprint"><div class="page">
+    ${monthTabs() ? `<div class="row">${monthTabs()}</div>` : ''}
     <div class="row">
       <div class="week"><button id="mprev" aria-label="Mese precedente">‹</button><strong class="cap">${esc(title)}</strong><button id="mnext" aria-label="Mese successivo">›</button></div>
       ${stores.length > 1 ? `<select id="fstore" aria-label="Negozio"><option value="">Tutti i negozi</option>${stores.map(s => `<option value="${esc(s.id)}"${st.store === s.id ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}
@@ -2221,6 +2278,9 @@ $('#main').addEventListener('click', e => {
   if (d.authMode) return showAuth(d.authMode);
   if (b.id === 'retry') return boot();
   if (b.id === 'cancelNew') return boot(st.cid);
+  if (d.mtab) { st.mtab = d.mtab; return render(); }
+  if (d.mprop) { const [sid, mm] = d.mprop.split('|'); return proposeHours(sid, mm); }
+  if (d.gohours) { st.view = 'month'; st.month = d.gohours; st.mtab = 'ore'; return render(); }
   if (d.wkgo) { st.view = 'plan'; st.week = d.wkgo; st.preview = null; st.mday = null; render(); return window.scrollTo({ top: 0, behavior: 'smooth' }); }
   if (b.id === 'mkexample') return createExample().catch(ex => { setSync(ex.message, true); });
   if (!c) return;
@@ -2609,6 +2669,16 @@ $('#main').addEventListener('change', e => {
   const empOf = k => c.employees.find(x => x.id === k.split('|')[0]);
   if (d.target) return guardReset(() => setWeekTarget(d.target, hoursToMin(t.value)));
   if (d.avr) return guard(() => { const em = empOf(d.avr), day = d.avr.split('|')[1], r = parseRanges(t.value); if (r === null) delete em.availability[day]; else em.availability[day] = r; });
+  if (d.mh !== undefined) return guard(() => {
+    const [id, mm] = d.mh.split('|'), em = c.employees.find(x => x.id === id), v = t.value.trim(); if (!em) return;
+    const mh = Object.assign({}, em.monthHours); if (!v) delete mh[mm]; else mh[mm] = hoursToMin(v); em.monthHours = mh;
+    audit(`${em.firstName} ${em.lastName || ''}: ore a settimana di ${monthName(mm)} ${v ? '= ' + hh(mh[mm]) : '(contratto base)'}`.replace('  ', ' '));
+  });
+  if (d.mb !== undefined) return guard(() => {
+    const [id, mm] = d.mb.split('|'), s = c.stores.find(x => x.id === id), v = t.value.trim(); if (!s) return;
+    const mb = Object.assign({}, s.monthBudgets); if (!v) delete mb[mm]; else mb[mm] = monthHoursToMin(v); s.monthBudgets = mb;
+    audit(`${s.name}: monte ore di ${monthName(mm)} ${v ? '= ' + hh(mb[mm]) : 'tolto'}`);
+  });
   if (d.avw) return guard(() => { const em = empOf(d.avw), day = d.avw.split('|')[1], r = parseRanges(t.value), w = em.weeks[st.week] = em.weeks[st.week] || {}; w.avail = w.avail || {}; if (r === null) delete w.avail[day]; else w.avail[day] = r; });
   if (d.ovl) return guard(() => { const s = c.stores.find(x => x.id === d.ovl.split('|')[0]); s.overlapDays[d.ovl.split('|')[1]] = t.checked; audit(`${s.name}: compresenza ${E.GIORNI[d.ovl.split('|')[1]]} ${t.checked ? 'attivata' : 'tolta'}`); });
   if (!isAdmin()) return;
@@ -2660,6 +2730,7 @@ $('#main').addEventListener('change', e => {
   if (t.id === 'gext') return guard(() => setRules({ generatorExtras: t.checked }, 'turni extra automatici ' + (t.checked ? 'attivati' : 'spenti')));
   if (t.name === 'gbase') return guard(() => setRules({ generatorBaseStoreOnly: t.value === '1' }, t.value === '1' ? 'solo nel negozio abituale' : 'preferisce il negozio abituale, ma può coprire anche altri'));
   if (t.id === 'ospd') return guard(() => setRules({ oneShiftPerDay: t.checked }, 'doppi turni nello stesso giorno ' + (t.checked ? 'vietati' : 'ammessi')));
+  if (t.id === 'hchk') return guard(() => setRules({ hoursCheck: t.value }, 'controllo delle ore ' + (t.value === 'mese' ? 'sul mese' : 'sulla settimana')));
   if (t.id === 'rprof') return guard(() => { const p = RULE_PRESETS[t.value]; if (p) setRules(p.v, 'profilo «' + p.label + '»'); });
   if (t.id === 'altl') return guard(() => setRules({ alternation: t.value }, 'alternanza mattina/pomeriggio ' + { bloccante: 'obbligatoria', avviso: 'solo avviso', off: 'disattivata' }[t.value]));
   if (t.id === 'alts') return guard(() => { const a = c.settings.alternation = Object.assign({}, c.settings.alternation); a.split = E.toMin(t.value); audit('Il pomeriggio inizia dalle ' + t.value); });

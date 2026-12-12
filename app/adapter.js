@@ -32,7 +32,7 @@
   function toCompany(rows) {
     const c = rows.company;
     const emps = rows.employees.map(r => ({ id: r.id, code: r.code, firstName: r.first_name, lastName: r.last_name, baseStoreId: r.base_store_id,
-      role: r.role, active: r.active, color: r.color || '', absences: Array.isArray(r.absences) ? r.absences : [], preferences: r.preferences && typeof r.preferences === 'object' && !Array.isArray(r.preferences) ? r.preferences : {}, email: r.email || '', accessRole: r.access_role || '', profile: r.profile || {}, availability: r.availability || {}, weeks: r.weeks || {}, limits: r.limits || {} }));
+      role: r.role, active: r.active, color: r.color || '', monthHours: r.month_hours && typeof r.month_hours === 'object' && !Array.isArray(r.month_hours) ? r.month_hours : {}, absences: Array.isArray(r.absences) ? r.absences : [], preferences: r.preferences && typeof r.preferences === 'object' && !Array.isArray(r.preferences) ? r.preferences : {}, email: r.email || '', accessRole: r.access_role || '', profile: r.profile || {}, availability: r.availability || {}, weeks: r.weeks || {}, limits: r.limits || {} }));
     const name = id => { const e = emps.find(x => x.id === id); return e ? e.firstName + ' ' + e.lastName : ''; };
     const byWeek = {};
     rows.schedules.forEach(s => { (byWeek[s.week_start] = byWeek[s.week_start] || []).push(s); });
@@ -64,7 +64,7 @@
       templates: rows.shift_templates.map(r => ({ id: r.id, storeId: r.store_id, name: r.name, start: r.start_min, end: r.end_min, type: r.type,
         enabled: r.enabled, enabledBy: r.enabled_by || '', enabledAt: fmtAt(r.enabled_at) })),
       stores: rows.stores.map(r => ({ id: r.id, code: r.code, name: r.name, address: r.address, active: r.active, opening: r.opening || {},
-        exceptions: r.exceptions || {}, overlapDays: weekOv(r.overlap_days), overlapDates: (r.overlap_days || {}).dates || {}, templateIds: r.template_ids, staffPerSlot: r.staff_per_slot })),
+        exceptions: r.exceptions || {}, overlapDays: weekOv(r.overlap_days), overlapDates: (r.overlap_days || {}).dates || {}, monthBudgets: r.month_budgets && typeof r.month_budgets === 'object' && !Array.isArray(r.month_budgets) ? r.month_budgets : {}, templateIds: r.template_ids, staffPerSlot: r.staff_per_slot })),
       employees: emps,
       authorizations: rows.authorizations.slice().sort((a, b) => (a.approved_at < b.approved_at ? -1 : 1)).map(r => ({ id: r.id, empId: r.employee_id, empName: name(r.employee_id), weekKey: r.week_start,
         status: r.status, exceptionType: r.exception_type, targetMinutes: r.target_minutes, templateIds: r.template_ids || [], reason: r.reason,
@@ -97,10 +97,10 @@
   // Righe scrivibili dal client (solo i campi che l'utente può impostare).
   const companyRow = c => ({ id: c.id, name: c.name, legal_name: c.legalName || '', code: c.code || '', timezone: c.timezone, settings: c.settings });
   const storeRow = (cid, s) => ({ id: s.id, company_id: cid, code: s.code, name: s.name, address: s.address || '', active: s.active !== false,
-    opening: s.opening || {}, exceptions: s.exceptions || {}, overlap_days: Object.assign({}, weekOv(s.overlapDays), Object.keys(s.overlapDates || {}).length ? { dates: s.overlapDates } : {}), template_ids: s.templateIds || null, staff_per_slot: s.staffPerSlot || null });
+    opening: s.opening || {}, exceptions: s.exceptions || {}, overlap_days: Object.assign({}, weekOv(s.overlapDays), Object.keys(s.overlapDates || {}).length ? { dates: s.overlapDates } : {}), template_ids: s.templateIds || null, staff_per_slot: s.staffPerSlot || null, month_budgets: s.monthBudgets && typeof s.monthBudgets === 'object' ? s.monthBudgets : {} });
   const employeeRow = (cid, e) => ({ id: e.id, company_id: cid, code: e.code, first_name: e.firstName, last_name: e.lastName || '',
     base_store_id: e.baseStoreId || null, role: e.role || '', color: /^#[0-9a-f]{6}$/i.test(e.color || '') ? e.color : null, active: e.active !== false, email: (e.email || '').trim().toLowerCase() || null, access_role: e.accessRole || null, profile: e.profile || {}, availability: e.availability || {},
-    weeks: e.weeks || {}, limits: e.limits || {}, absences: Array.isArray(e.absences) ? e.absences : [], preferences: e.preferences && typeof e.preferences === 'object' && !Array.isArray(e.preferences) ? e.preferences : {} });
+    weeks: e.weeks || {}, month_hours: e.monthHours && typeof e.monthHours === 'object' ? e.monthHours : {}, limits: e.limits || {}, absences: Array.isArray(e.absences) ? e.absences : [], preferences: e.preferences && typeof e.preferences === 'object' && !Array.isArray(e.preferences) ? e.preferences : {} });
   const templateRow = (cid, t) => ({ id: t.id, company_id: cid, store_id: t.storeId || null, name: t.name, start_min: t.start, end_min: t.end,
     type: t.type, enabled: t.enabled, enabled_by: t.enabledBy || null });
   const authorizationRow = (cid, a) => ({ id: a.id, company_id: cid, employee_id: a.empId, week_start: a.weekKey, exception_type: a.exceptionType || 'turno parziale',

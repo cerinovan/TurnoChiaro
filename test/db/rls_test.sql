@@ -586,4 +586,22 @@ select pg_temp.ok(month_list_text('["2027-01"]') = 'di gennaio' and month_list_t
 select pg_temp.ok((publication_text('{"updated": true, "added": 2, "removed": 1, "total": 17, "months": ["2026-12"]}'))[1] = 'Il tuo orario di dicembre è cambiato', 'titolo della ripubblicazione con il mese');
 select pg_temp.ok(merge_pub_ref('{"months": ["2026-12"], "total": 1}', '{"months": ["2027-01","2026-12"], "total": 2}') -> 'months' = '["2026-12","2027-01"]', 'unendo due settimane i mesi non si ripetono');
 
+-- ---------- Ore del mese: proroghe per persona e monte ore per negozio ----------
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+update employees set month_hours = '{"2027-02": 1800}' where code = 'E1' and company_id = (select v from ids where k = 'A');
+select pg_temp.ok((select month_hours ->> '2027-02' from employees where code = 'E1' and company_id = (select v from ids where k = 'A')) = '1800', 'il pianificatore scrive le ore del mese di una persona');
+update stores set month_budgets = '{"2027-02": 28800}' where code = 'CEN' and company_id = (select v from ids where k = 'A');
+select pg_temp.ok((select month_budgets ->> '2027-02' from stores where code = 'CEN' and company_id = (select v from ids where k = 'A')) = '28800', 'il pianificatore scrive il monte ore di un negozio');
+select pg_temp.fails('update employees set month_hours = ''[1]'' where code = ''E1''', 'ore del mese che non sono un oggetto');
+select pg_temp.fails('update stores set month_budgets = ''5'' where code = ''CEN''', 'monte ore che non è un oggetto');
+select pg_temp.fails('update stores set name = ''X'' where code = ''CEN''', 'il pianificatore rinomina il negozio');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+update employees set month_hours = '{"2027-02": 3600}';
+reset role;
+select pg_temp.ok((select month_hours ->> '2027-02' from employees where code = 'E1' and company_id = (select v from ids where k = 'A')) = '1800', 'la dipendente non cambia le ore del mese');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.ok((select count(*) from employees where month_hours <> '{}') = 0, 'un''altra azienda non vede le ore del mese');
+reset role;
+
 \echo 'Tutti i test del database sono passati.'

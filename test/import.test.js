@@ -45,6 +45,7 @@ test('pubblicazione di un solo negozio: contano solo i controlli di quel negozio
 
 test('pubblicazione mensile: contano solo i giorni del mese; ore delle settimane a cavallo come avviso', () => {
   const c = company();
+  c.settings.hoursCheck = 'settimana';
   I.apply(c, { storeId: c.stores[0].id, by: 'Test', fullDay: true, retireStores: [c.stores[1].id] });
   // 28/12–3/1: il 2 e 3 gennaio sono scoperti, ma per dicembre non contano.
   const w = '2026-12-28', inp = E.resolveInput(c, w), sh = c.plans[w].shifts;

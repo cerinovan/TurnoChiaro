@@ -84,9 +84,65 @@
     return !!(store.overlapDays || {})[dow(date)];
   }
   function weekOf(emp, weekKey) { return (emp.weeks || {})[weekKey] || {}; }
+  // ---------- Ore del mese ----------
+  /** Ogni settimana conta nel mese del suo giovedì: così le ore non si contano mai due volte. */
+  const monthOfWeek = w => addDays(w, 3).slice(0, 7);
+  function weeksOfMonth(m) {
+    const out = []; let w = weekStartOf(m + '-01', 0);
+    for (let i = 0; i < 7; i++, w = addDays(w, 7)) if (monthOfWeek(w) === m) out.push(w);
+    return out;
+  }
+  /** Ore a settimana del contratto base: quelle della persona, oppure quelle dell'azienda. */
+  function baseHours(company, emp) {
+    if (emp.profile && emp.profile.defaultTarget != null) return emp.profile.defaultTarget;
+    const d = company.settings.defaultTarget;
+    return Number.isFinite(d) && d > 0 ? d : company.settings.allowedTargets[0];
+  }
+  /** Foglio ore di un mese: per ogni persona, le ore di ogni settimana (turni + ferie e permessi, che contano come ore pagate),
+   *  le ore dovute (ore a settimana del mese × settimane) e la differenza; per ogni negozio, monte ore e ore pianificate. */
+  function monthSheet(company, m) {
+    const weeks = weeksOfMonth(m), inputs = weeks.map(w => resolveInput(company, w)), stores = company.stores.filter(s => s.active !== false);
+    const live = new Set(stores.map(s => s.id)), minutes = l => l.reduce((n, x) => n + x.end - x.start, 0);
+    const shiftsOf = w => (company.plans[w] ? company.plans[w].shifts : []).filter(x => live.has(x.storeId));
+    const people = company.employees.filter(e => e.active !== false).map(e => {
+      const base = baseHours(company, e), weekly = e.monthHours && e.monthHours[m] > 0 ? e.monthHours[m] : base;
+      const cells = weeks.map((w, i) => {
+        const planned = minutes(shiftsOf(w).filter(x => x.empId === e.id)), ie = inputs[i].employees.find(x => x.id === e.id);
+        const credit = ie && !ie.exception && ie.targetSource === 'ridotto per assenza' ? Math.max(0, ie.baseTarget - ie.target) : 0;
+        return { w, planned, credit, counted: planned + credit };
+      });
+      const total = cells.reduce((n, c) => n + c.counted, 0), due = weekly * weeks.length;
+      return { id: e.id, name: (e.firstName + ' ' + (e.lastName || '')).trim(), baseStoreId: e.baseStoreId || null, base, weekly, prorogated: weekly !== base, due, cells,
+        planned: cells.reduce((n, c) => n + c.planned, 0), credit: cells.reduce((n, c) => n + c.credit, 0), total, diff: total - due };
+    });
+    const storeRows = stores.map(s => {
+      const planned = weeks.reduce((n, w) => n + minutes(shiftsOf(w).filter(x => x.storeId === s.id)), 0), budget = s.monthBudgets && s.monthBudgets[m] > 0 ? s.monthBudgets[m] : null;
+      const mine = people.filter(p => p.baseStoreId === s.id);
+      return { id: s.id, name: s.name, budget, planned, diff: budget == null ? null : planned - budget, due: mine.reduce((n, p) => n + p.due, 0), people: mine.map(p => p.id) };
+    });
+    return { month: m, weeks, people, stores: storeRows };
+  }
+  /** Propone le ore a settimana del mese (le «proroghe») per le persone di un negozio, in modo che la somma delle ore del mese
+   *  torni con il monte ore: si parte dal contratto base e si aggiunge un turno intero (il più lungo) a settimana, a turno,
+   *  a chi ha meno ore. Quel che non si riesce a distribuire con numeri «firmabili» resta fuori (diventa ore da recuperare). */
+  function proposeMonthHours(company, m, storeId) {
+    const store = company.stores.find(s => s.id === storeId), budget = store && store.monthBudgets && store.monthBudgets[m];
+    const weeks = weeksOfMonth(m).length, people = company.employees.filter(e => e.active !== false && e.baseStoreId === storeId);
+    if (!budget) return { error: 'monte' };
+    if (!people.length) return { error: 'persone' };
+    const durs = company.templates.filter(t => t.enabled !== false && t.type === 'standard').map(t => t.end - t.start), step = durs.length ? Math.max(...durs) : 360;
+    const weekly = {}, order = people.map(e => e.id); people.forEach(e => { weekly[e.id] = baseHours(company, e); });
+    const baseSum = people.reduce((n, e) => n + weekly[e.id], 0);
+    let extra = Math.floor(budget / weeks) - baseSum;
+    while (extra >= step) { const id = order.slice().sort((a, b) => weekly[a] - weekly[b])[0]; weekly[id] += step; extra -= step; }
+    const total = Object.values(weekly).reduce((n, v) => n + v, 0) * weeks;
+    return { weekly, weeks, budget, step, baseWeekly: baseSum, total, left: budget - total };   // left > 0: ore non distribuibili; left < 0: i contratti base superano il monte ore
+  }
   function employeeTarget(company, emp, weekKey) {
     const w = weekOf(emp, weekKey);
     if (w.target != null) return { value: w.target, source: 'settimana' };
+    const mh = emp.monthHours && emp.monthHours[monthOfWeek(weekKey)];
+    if (mh > 0) return { value: mh, source: 'proroga' };
     if (emp.profile && emp.profile.defaultTarget != null) return { value: emp.profile.defaultTarget, source: 'persona' };
     const d = company.settings.defaultTarget;
     return { value: Number.isFinite(d) && d > 0 ? d : company.settings.allowedTargets[0], source: 'azienda' };
@@ -179,7 +235,7 @@
     // Alternanza mattina/pomeriggio: nessuno fa solo mattine o solo pomeriggi in una settimana (se può fare entrambi).
     const alt = (company.settings && company.settings.alternation) || {};
     // extras: il generatore può aggiungere turni EXTRA su fasce già coperte per completare le ore (predefinito: no).
-    const rules = { extras: !!(company.settings && company.settings.generatorExtras), alternation: ['bloccante', 'avviso', 'off'].includes(alt.level) ? alt.level : 'avviso', split: Number.isFinite(alt.split) ? alt.split : 720,
+    const rules = { hoursCheck: company.settings && company.settings.hoursCheck === 'settimana' ? 'settimana' : 'mese', extras: !!(company.settings && company.settings.generatorExtras), alternation: ['bloccante', 'avviso', 'off'].includes(alt.level) ? alt.level : 'avviso', split: Number.isFinite(alt.split) ? alt.split : 720,
       // Un solo turno al giorno per persona (predefinito sì): niente doppi turni, nemmeno in negozi diversi.
       oneShiftPerDay: !company.settings || company.settings.oneShiftPerDay !== false,
       // Negozio abituale: il generatore mette ognuno solo nel suo (predefinito); senza negozio abituale la persona è «jolly» e va ovunque. Altrove la assegna chi pianifica, a mano.
@@ -607,6 +663,7 @@
       const oneTxt = e.exception ? ' (eccezione della settimana)' : '';
       // Il target è libero (qualsiasi numero di ore). Se con le durate delle fasce non si raggiunge esattamente, è solo un avviso.
       const composable = e.exception || compose(e.target, durs);
+      const monthly = input.rules && input.rules.hoursCheck === 'mese' && !e.exception; // le ore si controllano sul mese: in settimana solo informazione
       if (!composable) {
         add('avviso', 'target-non-componibile', `${e.name}: il target di ${hours(e.target)} non è raggiungibile con turni da ${[...new Set(durs)].map(hours).join(', ') || 'nessuna durata'} (assegnate ${hours(tot)}).`, { empId: e.id },
           'Aggiungi a mano un turno di durata diversa, oppure accetta le ore effettive con «Accetta … ore», o cambia il target.');
@@ -618,11 +675,11 @@
         else {
           // Senza turni extra automatici le ore mancanti sono un avviso (salvo un'eccezione della settimana).
           const soft = input.rules && !input.rules.extras && !e.exception;
-          add(soft ? 'avviso' : 'bloccante', 'target-mancante', `${e.name}: target ${hours(e.target)}${oneTxt}, assegnate ${hours(tot)}; mancano ${hours(e.target - tot)}${explainDeficit(input, e, list)}`, { empId: e.id },
+          add(monthly ? 'info' : soft ? 'avviso' : 'bloccante', 'target-mancante', `${e.name}: target ${hours(e.target)}${oneTxt}, assegnate ${hours(tot)}; mancano ${hours(e.target - tot)}${explainDeficit(input, e, list)}`, { empId: e.id },
             soft ? 'Se servono, aggiungi a mano un turno extra (anche trascinando il nome dalla legenda); oppure cambia il target della settimana.' : 'Aggiungere un turno, ampliare la disponibilità o cambiare il target della settimana.');
         }
       } else if (tot > e.target) {
-        add('bloccante', 'target-superato', `${e.name}: target ${hours(e.target)}${oneTxt}, assegnate ${hours(tot)}; ${hours(tot - e.target)} in eccesso.`, { empId: e.id }, 'Rimuovere o accorciare un turno.');
+        add(monthly ? 'info' : 'bloccante', 'target-superato', `${e.name}: target ${hours(e.target)}${oneTxt}, assegnate ${hours(tot)}; ${hours(tot - e.target)} in eccesso.`, { empId: e.id }, 'Rimuovere o accorciare un turno.');
       }
       const md = limitOn(e, 'maxDays'); const nd = new Set(list.map(s => s.date)).size; if (md != null && nd > md) add('bloccante', 'limite', `${e.name}: ${nd} giorni lavorati oltre il limite di ${md}.`, { empId: e.id });
       // Riposo minimo tra due turni (anche rispetto alla settimana precedente) e giorni di fila.
@@ -713,7 +770,7 @@
     return out;
   }
 
-  return { GIORNI, toMin, fmt, fmtRange, hours, addDays, dow, weekStartOf, weekDates, overlaps, within, compose,
+  return { monthOfWeek, weeksOfMonth, baseHours, monthSheet, proposeMonthHours, GIORNI, toMin, fmt, fmtRange, hours, addDays, dow, weekStartOf, weekDates, overlaps, within, compose,
     resolveOpening, resolveInput, employeeTarget, employeeAvailability, allowedTargets, exceptionFor, ABSENCE_KINDS, absenceOn, prefFor, overlapRequired, isGap, openSlots, GAP_CODES, restsUnited,
     reasonCannot, generate, validate, summary, validateConfig };
 });

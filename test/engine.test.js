@@ -358,6 +358,7 @@ test('settimana a cavallo: i giorni già pubblicati restano, gli altri si genera
 
 test('eccezione con sole ore: accettata dall\'amministratore per una settimana, i controlli tornano se le ore cambiano', () => {
   const c = A(), w = WEEK, inp = () => E.resolveInput(c, w);
+  c.settings.hoursCheck = 'settimana';
   const mat = c.templates.find(t => t.start === m('09:00') && t.end === m('15:00')), pom = c.templates.find(t => t.start === m('15:00') && t.end === m('21:00'));
   const d = E.weekDates(w), sh = (i, t) => ({ id: 's' + i, empId: 'e-giu', storeId: 'st-cen', date: d[i], templateId: t.id, start: t.start, end: t.end, kind: 'required' });
   const six = [0, 1, 2, 3, 4, 5].map(i => sh(i, i % 2 ? pom : mat)); // 36 ore, target di Giulia 30
@@ -377,6 +378,7 @@ test('eccezione con sole ore: accettata dall\'amministratore per una settimana, 
 
 test('senza extra automatici (predefinito): nessuna fascia raddoppiata, ore mancanti come avviso', () => {
   for (const co of fresh().companies) {
+    co.settings.hoursCheck = 'settimana';
     const inp = E.resolveInput(co, WEEK), g = E.generate(inp);
     assert.equal(inp.rules.extras, false);
     assert.ok(!g.shifts.some(s => s.kind === 'extra'), 'nessun extra generato in ' + co.name);
@@ -545,4 +547,49 @@ test('preferenze nella disponibilità: il generatore le tiene conto, i controlli
   assert.ok(wk(g2, 'e-mar') >= wk(gB, 'e-mar'), 'chi preferisce il weekend ne fa almeno quanti prima');
   // senza preferenze il piano non cambia
   assert.deepEqual(E.generate(E.resolveInput(A(), WEEK)).shifts.map(s => s.empId + s.date + s.templateId).sort(), gB.shifts.map(s => s.empId + s.date + s.templateId).sort());
+});
+
+test('ore del mese: la proroga diventa il target delle settimane, le ferie contano come ore pagate, il foglio dice se il conto torna', () => {
+  const c = A(), M = '2026-12';
+  assert.deepEqual(E.weeksOfMonth(M), ['2026-11-30', '2026-12-07', '2026-12-14', '2026-12-21', '2026-12-28'], 'dicembre ha 5 settimane (conta il giovedì)');
+  assert.deepEqual(E.weeksOfMonth('2027-02'), ['2027-02-01', '2027-02-08', '2027-02-15', '2027-02-22']);
+  const giu = c.employees.find(e => e.id === 'e-giu');
+  assert.equal(E.employeeTarget(c, giu, WEEK).source, 'persona');
+  giu.monthHours = { [M]: 2160 };
+  assert.deepEqual(E.employeeTarget(c, giu, WEEK), { value: 2160, source: 'proroga' }, 'la proroga del mese vale per ogni settimana');
+  assert.equal(E.employeeTarget(c, giu, '2027-01-04').source, 'persona', 'un altro mese non cambia');
+  giu.weeks[WEEK] = { target: 1440 };
+  assert.equal(E.employeeTarget(c, giu, WEEK).source, 'settimana', 'la settimana singola vince sul mese');
+  delete giu.weeks[WEEK];
+  const sh = E.monthSheet(c, M), g = sh.people.find(p => p.id === 'e-giu');
+  assert.equal(g.weekly, 2160); assert.equal(g.due, 2160 * 5); assert.equal(g.prorogated, true);
+  assert.equal(g.cells.length, 5);
+  assert.equal(g.total, g.cells.reduce((n, x) => n + x.planned + x.credit, 0));
+  assert.equal(g.diff, g.total - g.due);
+  // Ferie: una settimana intera di assenza vale le ore a settimana, non va oltre.
+  giu.absences = [{ id: 'a', from: '2026-12-14', to: '2026-12-20', kind: 'ferie', note: '' }];
+  const wk = E.monthSheet(c, M).people.find(p => p.id === 'e-giu').cells.find(x => x.w === '2026-12-14');
+  assert.ok(wk.credit > 0 && wk.counted === wk.planned + wk.credit, 'le ferie contano come ore pagate');
+  assert.ok(wk.credit <= 2160, 'ma al massimo le ore della settimana');
+  // Controllo sul mese: le settimane sopra o sotto non sono un problema in sé.
+  const inp = E.resolveInput(c, WEEK), v = E.validate(inp, []);
+  assert.ok(!v.some(i => i.code === 'target-mancante' && i.level !== 'info'), 'sul mese le ore della settimana sono solo informazioni');
+  c.settings.hoursCheck = 'settimana';
+  assert.ok(E.validate(E.resolveInput(c, WEEK), []).some(i => i.code === 'target-mancante' && i.level !== 'info'), 'sulla settimana tornano un avviso o un errore');
+});
+
+test('proposta delle ore del mese: parte dal contratto base e aggiunge un turno a settimana a chi ha meno ore, fino al monte ore', () => {
+  const c = A(), M = '2026-12', cen = c.stores.find(s => s.id === 'st-cen');
+  const people = c.employees.filter(e => e.active !== false && e.baseStoreId === 'st-cen');
+  const base = people.reduce((n, e) => n + E.baseHours(c, e), 0);
+  assert.deepEqual(E.proposeMonthHours(c, M, 'st-cen'), { error: 'monte' }, 'senza monte ore non si propone nulla');
+  cen.monthBudgets = { [M]: (base + 2 * 360) * 5 };   // due turni a settimana in più rispetto ai contratti base
+  const r = E.proposeMonthHours(c, M, 'st-cen');
+  assert.equal(r.total, cen.monthBudgets[M]); assert.equal(r.left, 0);
+  const added = people.map(e => r.weekly[e.id] - E.baseHours(c, e));
+  assert.equal(added.reduce((n, x) => n + x, 0), 720); assert.ok(added.every(x => x === 0 || x === 360), 'si aggiunge un turno intero a settimana');
+  cen.monthBudgets = { [M]: (base + 2 * 360) * 5 + 600 };   // 10 ore del mese non distribuibili
+  assert.equal(E.proposeMonthHours(c, M, 'st-cen').left, 600, 'il resto non si inventa: diventa ore da recuperare');
+  cen.monthBudgets = { [M]: (base - 360) * 5 };
+  assert.ok(E.proposeMonthHours(c, M, 'st-cen').left < 0, 'se i contratti base superano il monte ore lo dice');
 });
