@@ -110,16 +110,7 @@ function openDiscard() {
     const drafts = pick(), allWeeks = (f.querySelector('input[name=ddw]:checked') || {}).value === 'all';
     $('#ddOk').disabled = true;
     try {
-      if (cloud) { await D.save(c); await D.discardDrafts(c.id, allWeeks ? null : from); $('#dlg').close(); await openCompany(c.id); }
-      else {
-        drafts.forEach(([w, p]) => {
-          if (!hasPub(p)) { delete c.plans[w]; return; }
-          // si torna ai turni pubblicati (per negozio e giorno, come li vedono i dipendenti)
-          p.shifts = Object.values(p.pubShiftsByKey || {}).flat().map(x => ({ ...x, id: newId() }));
-          p.status = 'pubblicato'; p.version = p.pubVersion || p.version; p.unlocked = false;
-        });
-        audit(`Scartate le bozze${allWeeks ? '' : ' dalla settimana del ' + dlabel(from)} (${drafts.length})`); $('#dlg').close(); render();
-      }
+      await D.save(c); await D.discardDrafts(c.id, allWeeks ? null : from); $('#dlg').close(); await openCompany(c.id);
       toast(`Bozze scartate: ${drafts.length} ${drafts.length === 1 ? 'settimana' : 'settimane'}.`);
     } catch (err) { $('#ddOk').disabled = false; toast('Non riuscito: ' + err.message, null, true); }
   };
@@ -334,23 +325,12 @@ addEventListener('visibilitychange', () => { if (document.visibilityState === 'h
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').catch(() => { /* non disponibile in questo contesto */ });
 }
-if (cloud) {
+if (D) {
   D.init(cfg);
   D.onAuth(ev => { if (ev === 'PASSWORD_RECOVERY') showAuth('newpass'); });
+  if (!cloud) $('#mode').textContent = 'Modalità dimostrativa: dati di esempio, nessun salvataggio né accesso reale.';
   if (!/type=recovery/.test(location.hash)) boot();
-} else if (wantsCloud) {
+} else {
   showApp(false);
   $('#main').innerHTML = `<section class="band"><div class="empty"><h1>Sei offline</h1><p>Turnochiaro ha bisogno della connessione per leggere e salvare i turni.</p><button class="pri" onclick="location.reload()">Riprova</button></div></section>`;
-} else {
-  // Modalità dimostrativa: apre a metà lavoro, con proposta già generata per entrambe le aziende demo.
-  $('#mode').textContent = 'Modalità dimostrativa: dati di esempio, nessun salvataggio né accesso reale.';
-  // Le tre settimane prima di quella demo sono già pubblicate, così calendario del mese e vista dipendente hanno dati.
-  const demoWeek = st.week;
-  data.companies.forEach(c => {
-    st.cid = c.id;
-    [-14, -7].forEach(k => { st.week = E.addDays(demoWeek, k); doGenerate(); publishPlans([{ w: st.week, p: plan() }], {}, 'settimana', { notify: false }); });
-    st.week = demoWeek; doGenerate(); c.audit = c.audit.slice(0, 1);
-  });
-  st.cid = 'az-a'; st.week = demoWeek;
-  render();
 }

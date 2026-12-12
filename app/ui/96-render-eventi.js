@@ -8,7 +8,7 @@ function render() {
   if (!co()) return;
   showApp(true);
   const sel = $('#company');
-  const list = cloud ? data.list.map(m => ({ id: m.companyId, name: m.name })) : data.companies;
+  const list = data.list.map(m => ({ id: m.companyId, name: m.name }));
   sel.innerHTML = list.map(c => `<option value="${esc(c.id)}"${c.id === st.cid ? ' selected' : ''}>${esc(c.name)}</option>`).join('') + (cloud ? '<option value="__new">+ Nuova azienda…</option>' : '');
   const staff = staffMode(), views = staff ? STAFF_VIEWS : teamViews();
   const inSetup = st.view === 'setup' && isAdmin() && !staff;

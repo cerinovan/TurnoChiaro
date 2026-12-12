@@ -2,17 +2,14 @@
 const LEAVE_KINDS = { ferie: 'Ferie', permesso: 'Permesso', recupero: 'Recupero ore', altro: 'Altro' };
 const LEAVE_STATUS = { richiesta: ['In attesa', 'warn'], approvata: ['Approvata', 'ok'], rifiutata: ['Non accolta', 'bad'], annullata: ['Annullata', ''] };
 st.inbox = st.inbox || { leaves: [], notifs: [], loaded: false };
-const leavesAll = () => cloud ? st.inbox.leaves : (co().leaves = co().leaves || []);
-/** Avvisi di chi guarda. Nell'app dimostrativa ogni avviso ha un destinatario: «managers» oppure l'id di una persona. */
-const viewerKey = () => st.preview ? st.preview.empId : role() === 'dipendente' ? meId() : 'managers';
-const myNotifs = () => cloud ? st.inbox.notifs : (co().notifs = co().notifs || []).filter(n => n.to === viewerKey() || (n.to === 'managers' && viewerKey() === 'managers'));
+const leavesAll = () => st.inbox.leaves;
+const myNotifs = () => st.inbox.notifs;
 const unreadN = () => myNotifs().filter(n => !n.read).length;
-const pendingN = () => !cloud || !staffMode() ? leavesAll().filter(r => r.status === 'richiesta').length : 0;
+const pendingN = () => !staffMode() ? leavesAll().filter(r => r.status === 'richiesta').length : 0;
 const rangeTxt = (a, b) => a === b ? longDate(a) : 'dal ' + longDate(a) + ' al ' + longDate(b);
 const empName = id => { const e = (co().employees || []).find(x => x.id === id) || (src().employees || []).find(x => x.id === id); return e ? (e.firstName + ' ' + (e.lastName || '')).trim() : '—'; };
-function demoNotify(to, kind, title, body, ref) { (co().notifs = co().notifs || []).unshift({ id: newId(), to, kind, title, body, ref: ref || {}, at: now(), ts: new Date().toISOString(), read: false }); }
 async function loadInbox() {
-  if (!cloud || !st.cid || st.preview) return;
+  if (!st.cid || (st.preview && !D.actAs)) return;
   try {
     const [l, n] = await Promise.all([D.leaves(st.cid), D.notifications(st.cid)]);
     st.inbox = { leaves: l, notifs: n, loaded: true };
@@ -21,7 +18,7 @@ async function loadInbox() {
 }
 function refreshBell() {
   const b = $('#bell'); if (!b) return;
-  const show = !!co() && (cloud || !!co());
+  const show = !!co();
   b.hidden = !show; const n = show ? unreadN() : 0, el = $('#bellN');
   el.hidden = !n; el.textContent = n > 99 ? '99+' : String(n); b.setAttribute('aria-label', n ? `Avvisi: ${n} da leggere` : 'Avvisi');
   const nav = document.querySelector('#nav [data-v="requests"]');
@@ -37,47 +34,23 @@ function checkLeave(o, mine) {
 }
 async function submitLeave(o) {
   const me = meId(); if (!me) throw new Error('Il tuo account non è collegato a una persona.');
-  if (cloud) { if (st.preview) throw new Error('In anteprima le richieste non si possono inviare.'); await D.requestLeave(st.cid, o); await loadInbox(); return; }
-  const c = co(), mine = leavesAll().filter(r => r.empId === me); checkLeave(o, mine);
-  const rid = newId();
-  leavesAll().unshift({ id: rid, empId: me, from: o.from, to: o.to, kind: o.kind, note: o.note || '', status: 'richiesta', createdAt: now() });
-  demoNotify('managers', 'richiesta-nuova', 'Nuova richiesta', `${empName(me)} chiede ${(LEAVE_KINDS[o.kind] || 'assenza').toLowerCase()} dal ${o.from.slice(8)}/${o.from.slice(5, 7)} al ${o.to.slice(8)}/${o.to.slice(5, 7)}.`, { requestId: rid });
+  if (st.preview && !D.actAs) throw new Error('In anteprima le richieste non si possono inviare.');
+  await D.requestLeave(st.cid, Object.assign({ empId: me }, o)); await loadInbox();
 }
-async function cancelLeaveReq(id) {
-  if (cloud) { await D.cancelLeave(id); return loadInbox(); }
-  const r = leavesAll().find(x => x.id === id); if (!r || r.status !== 'richiesta') throw new Error('Si può annullare solo una richiesta in attesa.'); r.status = 'annullata';
-}
+async function cancelLeaveReq(id) { await D.cancelLeave(id); return loadInbox(); }
 async function decideLeaveReq(id, approve, note) {
   const r0 = leavesAll().find(x => x.id === id); if (!r0) return { conflicts: 0 };
-  if (cloud) {
-    const res = await D.decideLeave(id, approve, note);
-    if (approve && res && res.absence) { const em = co().employees.find(x => x.id === r0.empId); if (em) (em.absences = em.absences || []).push(res.absence); }
-    await loadInbox(); return res || { conflicts: 0 };
-  }
-  const c = co(), r = r0; if (r.status !== 'richiesta') throw new Error('La richiesta è già stata decisa.');
-  r.status = approve ? 'approvata' : 'rifiutata'; r.decidedByName = data.user.name; r.decidedAt = now(); r.decisionNote = note || '';
-  let n = 0;
-  if (approve) {
-    const em = c.employees.find(x => x.id === r.empId); (em.absences = em.absences || []).push({ id: newId(), from: r.from, to: r.to, kind: r.kind, note: r.note || '', requestId: r.id });
-    n = Object.values(c.plans).reduce((k, p) => k + p.shifts.filter(x => x.empId === r.empId && x.date >= r.from && x.date <= r.to).length, 0);
-  }
-  demoNotify(r.empId, 'richiesta-decisa', approve ? 'Richiesta approvata' : 'Richiesta rifiutata', `Dal ${r.from.slice(8)}/${r.from.slice(5, 7)} al ${r.to.slice(8)}/${r.to.slice(5, 7)}: ${approve ? 'approvata' : 'non accolta'}.${note ? ' «' + note + '»' : ''}`, { requestId: r.id });
-  audit(`Richiesta di ${empName(r.empId)} (${r.from} – ${r.to}): ${approve ? 'approvata' : 'rifiutata'}`);
-  return { conflicts: n };
+  const res = await D.decideLeave(id, approve, note);
+  if (approve && res && res.absence) { const em = co().employees.find(x => x.id === r0.empId); if (em) (em.absences = em.absences || []).push(res.absence); }
+  await loadInbox(); return res || { conflicts: 0 };
 }
 /** Cancella del tutto una richiesta (solo amministratore). Se era approvata, toglie anche l'assenza che aveva creato. */
 async function deleteLeaveReq(id) {
   const r = leavesAll().find(x => x.id === id); if (!r) return;
   const em = (co().employees || []).find(x => x.id === r.empId);
-  if (cloud) {
-    const res = await D.deleteLeave(id), gone = new Set((res && res.removedAbsences) || []);
-    if (em && gone.size) em.absences = (em.absences || []).filter(a => !gone.has(a.id));
-    await loadInbox(); return;
-  }
-  const c = co(); c.leaves = leavesAll().filter(x => x.id !== id);
-  if (r.status === 'approvata' && em) em.absences = (em.absences || []).filter(a => !(a.requestId === id || (!a.requestId && a.from === r.from && a.to === r.to && a.kind === r.kind)));
-  c.notifs = (c.notifs || []).filter(n => !(n.ref && n.ref.requestId === id));
-  audit(`Richiesta di ${empName(r.empId)} (${r.from} – ${r.to}) cancellata`);
+  const res = await D.deleteLeave(id), gone = new Set((res && res.removedAbsences) || []);
+  if (em && gone.size) em.absences = (em.absences || []).filter(a => !gone.has(a.id));
+  await loadInbox();
 }
 /** Conferma con una finestra (senza il «confirm» del browser, che sul telefono è brutto). Restituisce true se si conferma. */
 function askConfirm(title, text, okLabel) {
@@ -113,12 +86,12 @@ function viewRequests() {
     <p class="note" style="margin:0">Le richieste sono per giorni interi. Per un permesso di poche ore scrivi l'orario nella nota.</p></div>` : '';
   const pending = adm ? all.filter(r => r.status === 'richiesta' && r.empId !== me) : [];
   const decided = adm ? all.filter(r => r.status !== 'richiesta' && r.empId !== me).slice(0, 30) : [];
-  const note = st.preview && cloud ? '<p class="note">Anteprima: stai vedendo le richieste come le vede la persona. Non si possono inviare da qui.</p>' : '';
+  const note = st.preview && !D.actAs ? '<p class="note">Anteprima: stai vedendo le richieste come le vede la persona. Non si possono inviare da qui.</p>' : '';
   return `<div id="pushbarHost">${pushBar()}</div><section class="band"><div class="page"><div class="intro"><h1>${adm ? 'Richieste di ferie e permessi' : 'Ferie e permessi'}</h1>
     <p class="note">${adm ? 'Le colleghe chiedono qui ferie, permessi e recuperi. Quando approvi, diventano un\'assenza nella loro scheda e il generatore non le mette di turno.' : 'Chiedi ferie, un permesso o un recupero ore: la pianificatrice risponde qui e ti arriva un avviso.'}</p></div>${note}
     ${adm ? `<div class="panel"><h2>Da decidere${pending.length ? ` <span class="pill warn">${pending.length}</span>` : ''}</h2>${pending.length ? `<ul class="lvlist">${pending.map(r => leaveCard(r, 'mgr')).join('')}</ul>` : '<p class="note">Nessuna richiesta in attesa.</p>'}</div>` : ''}
     ${form}
-    ${canAsk ? `<div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Le mie richieste</h2>${st.lvForm ? '' : '<button class="pri" id="lvnew"' + (st.preview && cloud ? ' disabled' : '') + '>Nuova richiesta</button>'}</div>
+    ${canAsk ? `<div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Le mie richieste</h2>${st.lvForm ? '' : '<button class="pri" id="lvnew"' + (st.preview && !D.actAs ? ' disabled' : '') + '>Nuova richiesta</button>'}</div>
       ${mine.length ? `<ul class="lvlist">${mine.map(r => leaveCard(r, 'mine')).join('')}</ul>` : '<p class="note">Non hai ancora fatto richieste.</p>'}</div>` : ''}
     ${adm && decided.length ? `<div class="panel"><h2>Già decise</h2><ul class="lvlist">${decided.map(r => leaveCard(r, 'dec')).join('')}</ul></div>` : ''}
     ${!canAsk && !adm ? '<div class="empty card"><h1>Account non collegato</h1><p>Il tuo account non è collegato a una persona: chiedi all\'amministratore di collegarlo.</p></div>' : ''}
@@ -155,8 +128,8 @@ function openBell() {
 }
 async function markNotifs(ids) {
   if (!ids.length) return;
-  if (cloud) { st.inbox.notifs.forEach(n => { if (ids.includes(n.id)) n.read = true; }); refreshBell(); try { await D.markRead(ids); } catch (e) { /* si riprova al prossimo caricamento */ } }
-  else { (co().notifs || []).forEach(n => { if (ids.includes(n.id)) n.read = true; }); refreshBell(); }
+  st.inbox.notifs.forEach(n => { if (ids.includes(n.id)) n.read = true; }); refreshBell();
+  try { await D.markRead(ids); } catch (e) { /* si riprova al prossimo caricamento */ }
 }
 setInterval(() => { if (cloud && document.visibilityState === 'visible' && co()) loadInbox(); }, 60000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && cloud && co()) loadInbox(); });

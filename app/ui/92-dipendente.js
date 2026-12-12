@@ -5,7 +5,6 @@ const staffMode = () => role() === 'dipendente' || !!st.preview;
 /** Persona collegata all'account di un pianificatore o amministratore (per «I miei turni»). */
 function myEmp() {
   if (st.preview) return null;
-  if (!cloud) return (data.user.links || {})[st.cid] || null;
   const m = data.list.find(x => x.companyId === st.cid);
   return m && m.role !== 'dipendente' ? m.employeeId || null : null;
 }
@@ -18,30 +17,19 @@ async function loadSelf() {
   if (st.selfLoading) return;
   st.selfLoading = true;
   try {
-    if (cloud) { await D.save(co()).catch(() => {}); st.self = await D.loadRoster(st.cid); } else st.self = demoRoster(co());
+    await D.save(co()).catch(() => {}); st.self = await D.loadRoster(st.cid);
   } catch (err) { setSync(err.message, true); st.self = null; st.view = 'plan'; }
   st.selfLoading = false;
   if (st.view === 'mine') render();
 }
-function demoRoster(c) {
-  const plans = {};
-  Object.entries(c.plans).forEach(([w, p]) => {
-    const sh = Object.values(p.pubShiftsByKey || {}).flat();
-    const open = Object.values(p.pubOpenByKey || {}).flat();
-    if (sh.length || open.length) plans[w] = { status: 'pubblicato', version: p.pubVersion, shifts: sh.map(x => ({ ...x })), versions: [], provisional: !!p.provisional, open: open.map(o => ({ ...o })) };
-  });
-  return { ...c, readOnly: true, plans, authorizations: [], audit: [],
-    employees: c.employees.map(e => ({ ...e, weeks: {}, limits: {}, availability: {}, profile: {} })) };
-}
 async function startPreview(empId) {
-  let d;
-  if (cloud) { setSync('Caricamento…'); await D.save(co()).catch(() => {}); d = await D.loadRoster(st.cid); setSync('Aggiornato'); }
-  else d = demoRoster(co());
+  setSync('Caricamento…'); await D.save(co()).catch(() => {}); const d = await D.loadRoster(st.cid); setSync('Aggiornato');
   st.preview = { empId, data: d, back: st.view };
-  st.view = 'mine'; render(); scrollTo(0, 0); $('#pvExit')?.focus();
+  if (D.actAs) D.actAs(empId);   // versione dimostrativa: si agisce davvero come quella persona (richieste e avvisi)
+  st.view = 'mine'; render(); loadInbox(); scrollTo(0, 0); $('#pvExit')?.focus();
   say('Anteprima: stai vedendo l\'app come ' + empLabel(d, empId));
 }
-function stopPreview() { const back = st.preview ? st.preview.back : 'plan'; st.preview = null; st.view = back; render(); say('Anteprima chiusa'); }
+function stopPreview() { const back = st.preview ? st.preview.back : 'plan'; st.preview = null; if (D.actAs) D.actAs(null); st.view = back; render(); loadInbox(); say('Anteprima chiusa'); }
 const empLabel = (c, id) => { const e = c.employees.find(x => x.id === id); return e ? (e.firstName + ' ' + e.lastName).trim() : '—'; };
 const short = m => { const h = Math.floor(m / 60), mm = m % 60; return h + (mm ? ':' + String(mm).padStart(2, '0') : ''); };
 const shortRange = x => short(x.start) + '-' + short(x.end);
@@ -66,7 +54,6 @@ function weekCache(c) {
 /** Avviso per orari pubblicati come provvisori (con caselle ancora da assegnare). */
 const provBanner = (open) => `<div class="provbar" role="status"><b>Orari provvisori</b>Alcuni turni non sono ancora assegnati${open && open.length ? ' (' + open.length + ')' : ''}: potrebbero cambiare. Ricontrolla quando vengono completati.</div>`;
 function viewMine() {
-  if (!staffMode() && !st.self && !cloud) st.self = demoRoster(co());
   if (!staffMode() && !st.self) { setTimeout(loadSelf); return '<section class="band"><div class="page"><p class="note" role="status">Caricamento dei tuoi turni pubblicati…</p></div></section>'; }
   const c = src(), me = meId(), e = c.employees.find(x => x.id === me);
   if (!e) return `<section class="band"><div class="page"><div class="empty card"><h1>Account non collegato</h1><p>Il tuo account non è collegato a nessuna persona dell'azienda. Chiedi all'amministratore di collegarlo.</p></div></div></section>`;

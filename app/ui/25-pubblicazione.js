@@ -41,58 +41,11 @@ async function publishMonth(m, storeId, opts) {
     monthName(m) + (storeId ? ' · ' + (c.stores.find(x => x.id === storeId) || {}).name : ''),
     { provisional: prov, force: chk.errs.length > 0, reason: chk.errs.length ? opts.reason : '', open, notify: opts.notify !== false });
 }
-/** App dimostrativa: gli stessi avvisi del server (prima pubblicazione o turni cambiati), uno per persona anche per più settimane. */
-const monthsTxt = ms => { const n = (ms || []).slice().sort().map(m => monthName(m)); return !n.length ? 'del periodo' : 'di ' + (n.length === 1 ? n[0] : n.slice(0, -1).join(', ') + ' e ' + n[n.length - 1]); };
-const pubText = r => r.updated ? [`Il tuo orario ${monthsTxt(r.months)} è cambiato`, `${r.added} turni nuovi o spostati, ${r.removed} tolti rispetto alla versione precedente. Ora hai ${r.total} turni.${r.provisional ? ' Gli orari sono ancora provvisori.' : ''}`]
-  : [`Orari ${monthsTxt(r.months)} pubblicati`, `Hai ${r.total} turni.${r.provisional ? ' Gli orari sono ancora provvisori.' : ''}`];
-function demoPubNotify(c, p, w, days, sc, provisional, batch, month) {
-  const prevKeys = p.pubShiftsByKey || {}, stores = c.stores.filter(x => !sc || sc.includes(x.id)), sig = x => x.storeId + '|' + x.date + '|' + x.templateId;
-  const had = stores.some(x => days.some(d => prevKeys[x.id + '|' + d]));
-  const oldL = had ? stores.flatMap(x => days.flatMap(d => prevKeys[x.id + '|' + d] || [])) : [];
-  const newL = p.shifts.filter(y => (!sc || sc.includes(y.storeId)) && days.includes(y.date));
-  c.employees.filter(e => e.active !== false).forEach(e => {
-    const nw = newL.filter(x => x.empId === e.id), od = oldL.filter(x => x.empId === e.id);
-    const oldS = new Set(od.map(sig)), newS = new Set(nw.map(sig));
-    const add = nw.filter(x => !oldS.has(sig(x))).length, rem = od.filter(x => !newS.has(sig(x))).length;
-    if (had ? add + rem === 0 : nw.length === 0) return;
-    const part = { updated: had, provisional, total: nw.length, added: add, removed: rem, week: w, months: [month] };
-    const prev = (c.notifs = c.notifs || []).find(n => n.batch === batch && n.to === e.id);
-    if (prev) { const r = prev.ref; r.updated = r.updated || part.updated; r.provisional = r.provisional || part.provisional; r.total += part.total; r.added += part.added; r.removed += part.removed; r.week = r.week < part.week ? r.week : part.week; r.months = [...new Set([...(r.months || []), month])].sort();
-      [prev.title, prev.body] = pubText(r); prev.kind = r.updated ? 'orari-aggiornati' : 'orari-pubblicati'; prev.read = false; prev.at = now(); return; }
-    const [title, body] = pubText(part);
-    c.notifs.unshift({ id: newId(), to: e.id, batch, kind: had ? 'orari-aggiornati' : 'orari-pubblicati', title, body, ref: part, at: now(), ts: new Date().toISOString(), read: false });
-  });
-}
 async function publishPlans(items, scope, label, opts) {
   opts = opts || {};
-  const c = co(), sc = scope.storeIds || null;
-  if (cloud) {
-    st.pubError = null; setSync('Pubblicazione…');
-    try { await D.publish(c, items.map(x => x.p), scope, opts); await openCompany(st.cid); say('Pubblicato: ' + label); setSync('Pubblicato'); toast((opts.provisional ? 'Pubblicato come provvisorio: ' : 'Pubblicato: ') + label); }
-    catch (err) { st.pubError = err; setSync('Pubblicazione respinta', true); render(); }
-    return;
-  }
-  const batch = newId();
-  for (const { w, p } of items) {
-    const days = E.weekDates(w).filter(d => (!scope.from || d >= scope.from) && (!scope.to || d <= scope.to));
-    const whole = days.length === 7;
-    p.versions.forEach(x => { if (x.state === 'pubblicato' && (!sc || (x.stores && x.stores.every(id => sc.includes(id)))) && days[0] <= (x.from || w) && days[days.length - 1] >= (x.to || E.addDays(w, 6))) x.state = 'sostituito'; });
-    p.versions.unshift({ n: p.version, state: 'pubblicato', at: now(), by: data.user.name, shifts: p.shifts.length, stores: sc,
-      from: whole ? null : days[0], to: whole ? null : days[days.length - 1], summary: E.summary(E.resolveInput(c, w), p.shifts),
-      provisional: !!opts.provisional, forced: opts.force ? opts.reason || '' : '',
-      snapshot: JSON.stringify({ templates: c.templates, settings: c.settings }) });
-    if (opts.notify !== false) demoPubNotify(c, p, w, days, sc, !!opts.provisional, batch, whole ? E.addDays(w, 3).slice(0, 7) : days[0].slice(0, 7));
-    p.provisional = !!opts.provisional; p.pubOpenByKey = p.pubOpenByKey || {};
-    p.status = 'pubblicato'; p.unlocked = false; p.pubStores = sc; p.pubFrom = whole ? null : days[0]; p.pubTo = whole ? null : days[days.length - 1]; p.pubVersion = p.version;
-    p.pubByStore = p.pubByStore || {}; p.pubShiftsByKey = p.pubShiftsByKey || {};
-    c.stores.filter(x => !sc || sc.includes(x.id)).forEach(x => days.forEach(d => {
-      (p.pubByStore[x.id] = p.pubByStore[x.id] || {})[d] = p.version;
-      p.pubShiftsByKey[x.id + '|' + d] = p.shifts.filter(y => y.storeId === x.id && y.date === d).map(y => ({ ...y }));
-      p.pubOpenByKey[x.id + '|' + d] = opts.provisional ? ((opts.open || {})[w] || []).filter(o => o.storeId === x.id && o.date === d) : [];
-    }));
-    audit(`Settimana ${w}: pubblicata v${p.version}${opts.provisional ? ' — PROVVISORIA' : ''}${opts.force ? ' — forzata: ' + opts.reason : ''}${whole ? '' : ` (giorni ${days[0].slice(8)}/${days[0].slice(5, 7)} – ${days[days.length - 1].slice(8)}/${days[days.length - 1].slice(5, 7)})`}${sc ? ' (solo ' + sc.map(id => (c.stores.find(x => x.id === id) || {}).name).join(', ') + ')' : ''}`);
-  }
-  say('Pubblicato: ' + label); toast((opts.provisional ? 'Pubblicato come provvisorio: ' : 'Pubblicato: ') + label);
-  render();
+  const c = co();
+  st.pubError = null; setSync('Pubblicazione…');
+  try { await D.publish(c, items.map(x => x.p), scope, opts, items.map(x => x.w)); await openCompany(st.cid); say('Pubblicato: ' + label); setSync('Pubblicato'); toast((opts.provisional ? 'Pubblicato come provvisorio: ' : 'Pubblicato: ') + label); }
+  catch (err) { st.pubError = err; setSync('Pubblicazione respinta', true); render(); }
 }
 

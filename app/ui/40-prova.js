@@ -40,16 +40,6 @@ async function createExample() {
 async function createTestCopy(withShifts) {
   const c = co(), name = c.name.replace(/\s*\(prova\)$/, '') + ' (prova)', settings = Object.assign(clone(c.settings), { isTest: true });
   const parts = copyParts(c, withShifts);
-  if (!cloud) {
-    const tMap = {}, templates = c.templates.map(t => { const y = clone(t); y.id = newId(); tMap[t.id] = y.id; return y; });
-    const b = parts.build(tMap);
-    templates.forEach(y => { if (y.storeId) y.storeId = parts.sMap[y.storeId] || null; });
-    const n = Object.assign(clone({ legalName: c.legalName, code: c.code, timezone: c.timezone, locale: c.locale, weekStartDay: c.weekStartDay }),
-      { id: newId(), name, status: 'attiva', settings, templates, stores: b.stores, employees: b.employees, plans: b.plans, authorizations: [], audit: [] });
-    data.companies.push(n); data.user.memberships[n.id] = 'amministratore';
-    st.cid = n.id; st.store = ''; st.self = null; st.view = 'plan'; st.rulePv = null;
-    audit(`Azienda di prova creata copiando «${c.name}»`); render(); return toast(`Creata «${name}»: ora sei nell'azienda di prova.`);
-  }
   setSync('Creo l\'azienda di prova…');
   await D.save(c);
   const id = await D.createCompany(name, settings, c.templates.map(({ name, start, end, type }) => ({ name, start, end, type })));
@@ -83,12 +73,10 @@ function openWipe(all) {
     $('#wOk').disabled = true;
     try {
       if (all) {
-        if (cloud) { await D.deleteTestCompany(c.id); $('#dlg').close(); st.store = ''; await boot(); }
-        else { data.companies = data.companies.filter(x => x.id !== c.id); delete data.user.memberships[c.id]; st.cid = data.companies[0].id; st.store = ''; $('#dlg').close(); render(); }
+        await D.deleteTestCompany(c.id); $('#dlg').close(); st.store = ''; await boot();
         toast(`Azienda di prova «${c.name}» eliminata.`);
       } else {
-        if (cloud) { await D.save(c); await D.clearCalendar(c.id); $('#dlg').close(); await openCompany(c.id); }
-        else { c.plans = {}; c.authorizations = []; audit(real ? 'Calendario svuotato: tutti i turni, anche pubblicati' : 'Calendario dell\'azienda di prova svuotato'); $('#dlg').close(); render(); }
+        await D.save(c); await D.clearCalendar(c.id); $('#dlg').close(); await openCompany(c.id);
         toast(real ? 'Calendario svuotato.' : 'Calendario dell\'azienda di prova svuotato.');
       }
     } catch (err) { $('#wOk').disabled = false; toast('Non riuscito: ' + err.message, null, true); }

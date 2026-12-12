@@ -33,8 +33,9 @@ async function openCompany(id) {
   const dip = data.user.memberships[id] === 'dipendente';
   const c = dip ? await D.loadRoster(id) : await D.loadCompany(id);
   if (dip) st.view = 'mine';
+  if (D.actAs) D.actAs(null);
   data.companies = [c]; st.cid = id; st.preview = null; st.members = null; st.pubError = null; st.self = null;
-  try { localStorage.setItem('tc-company', id); } catch (e) { /* non disponibile */ }
+  if (cloud) try { localStorage.setItem('tc-company', id); } catch (e) { /* non disponibile */ }
   st.inbox = { leaves: [], notifs: [], loaded: false }; st.lvForm = false;
   applyGo(location.search);
   render(); setSync('Aggiornato'); loadInbox(); refreshPush();
@@ -49,7 +50,7 @@ async function boot(prefer) {
     data.user.memberships = Object.fromEntries(data.list.map(m => [m.companyId, m.role]));
     if (!data.list.length) return (await D.canCreateCompany().catch(() => true)) ? showOnboarding(false) : showNoAccess(u.email);
     let id = prefer;
-    if (!id) try { id = localStorage.getItem('tc-company'); } catch (e) { /* non disponibile */ }
+    if (!id && cloud) try { id = localStorage.getItem('tc-company'); } catch (e) { /* non disponibile */ }
     if (!data.list.some(m => m.companyId === id)) id = data.list[0].companyId;
     await openCompany(id);
   } catch (err) {
@@ -64,8 +65,8 @@ function guard(fn) { try { fn(); render(); } catch (err) { say(err.message); con
 
 $('#company').onchange = e => {
   const v = e.target.value; st.store = ''; st.preview = null;
-  if (cloud) { if (v === '__new') return showOnboarding(true); return D.save(co()).catch(() => {}).then(() => openCompany(v)).then(() => say('Azienda attiva: ' + co().name)); }
-  st.cid = v; st.self = null; say('Azienda attiva: ' + co().name); render();
+  if (v === '__new') return showOnboarding(true);
+  return D.save(co()).catch(() => {}).then(() => openCompany(v)).then(() => say('Azienda attiva: ' + co().name));
 };
 $('#pv').onclick = e => { if (e.target.closest('#pvExit')) stopPreview(); };
 $('#logout').onclick = () => D.signOut().then(() => { try { localStorage.removeItem('tc-company'); } catch (e) { /* */ } location.reload(); });
