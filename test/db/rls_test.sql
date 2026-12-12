@@ -375,6 +375,10 @@ select pg_temp.ok((select jsonb_array_length(absences) from employees where code
 select pg_temp.fails('update employees set absences = ''{"x":1}'' where code = ''E1''', 'assenze che non sono un elenco');
 select pg_temp.fails('update employees set first_name = ''Altro'' where code = ''E1''', 'il pianificatore cambia l''anagrafica insieme alle assenze');
 reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+update employees set first_name = 'Rinominata', last_name = 'Di Prova' where code = 'E1' and company_id = (select v from ids where k = 'A');
+select pg_temp.ok((select first_name || ' ' || last_name from employees where code = 'E1' and company_id = (select v from ids where k = 'A')) = 'Rinominata Di Prova', 'l''amministratore cambia nome e cognome');
+reset role;
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
 select pg_temp.ok((select count(*) from employees where absences <> '[]') = 0, 'un''altra azienda non vede le assenze');
 reset role;

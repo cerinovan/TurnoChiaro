@@ -945,6 +945,8 @@ function viewPeople() {
     if (e.active === false) return `<div class="panel inactive"><div class="phead"><h2>${avatar(e.id, e.firstName + ' ' + e.lastName)}${esc(e.firstName + ' ' + e.lastName)}</h2><span class="note">Non attiva</span>${adm ? `<button data-pact="${esc(e.id)}">Riattiva</button>` : ''}</div></div>`;
     return `<div class="panel"><div class="phead"><h2>${avatar(e.id, e.firstName + ' ' + e.lastName)}${esc(e.firstName + ' ' + e.lastName)}</h2><span class="note">${E.hours(s.assigned)} / ${E.hours(t.value)}</span><span class="row"><button data-preview="${esc(e.id)}" title="Anteprima dell'app vista da questa persona">Vedi come ${esc(e.firstName)}</button>${adm ? `<button data-pact="${esc(e.id)}">Disattiva</button>` : ''}</span></div>
       <div class="row" style="margin-top:10px">
+        ${adm ? `<label>Nome <input type="text" data-pnm="${esc(e.id)}|f" value="${esc(e.firstName)}" maxlength="40" autocomplete="off" style="width:9em"></label>
+        <label>Cognome <input type="text" data-pnm="${esc(e.id)}|l" value="${esc(e.lastName || '')}" maxlength="40" autocomplete="off" style="width:9em"></label>` : ''}
         <label>Negozio base <select data-pbase="${esc(e.id)}"${adm ? '' : ' disabled'}><option value="">Nessuno</option>${c.stores.filter(x => x.active !== false || x.id === e.baseStoreId).map(x => `<option value="${esc(x.id)}"${x.id === e.baseStoreId ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
         <div class="tgt"><label>Ore questa settimana <input type="number" inputmode="decimal" min="1" max="60" step="0.5" data-target="${esc(e.id)}" value="${t.value / 60}" style="width:6em"></label>
           <span class="quick" role="group" aria-label="Scorciatoie, in ore">${quick}</span>${inh(t.source)}
@@ -2070,6 +2072,23 @@ $('#main').addEventListener('change', e => {
     const em = c.employees.find(x => x.id === d.tdef), v = hoursToMin(t.value);
     em.profile.defaultTarget = v; audit(`${em.firstName} ${em.lastName}: ore abituali = ${v / 60} ore`);
   });
+  if (d.pnm !== undefined) {
+    // Il nome si aggiorna sul posto, senza ridisegnare la pagina: così passando da Nome a Cognome non si perde quanto scritto.
+    const [id, which] = d.pnm.split('|'), em = c.employees.find(x => x.id === id), v = t.value.trim().replace(/\s+/g, ' ');
+    if (!em) return;
+    if (which === 'f' && !v) { t.value = em.firstName; say('Il nome non può essere vuoto'); return; }
+    const before = (em.firstName + ' ' + (em.lastName || '')).trim();
+    if (which === 'f') em.firstName = v; else em.lastName = v;
+    t.value = v;
+    const after = (em.firstName + ' ' + (em.lastName || '')).trim();
+    if (after === before) return;
+    audit(`Nome cambiato: «${before}» → «${after}»`);
+    const h = t.closest('.panel') && t.closest('.panel').querySelector('.phead h2');
+    if (h && h.lastChild && h.lastChild.nodeType === 3) h.lastChild.textContent = after;
+    const o = $('#psel') && $('#psel').querySelector(`option[value="${CSS.escape(id)}"]`); if (o) o.textContent = after;
+    say('Nome aggiornato');
+    return;
+  }
   if (d.pbase !== undefined) return guard(() => { const em = c.employees.find(x => x.id === d.pbase); em.baseStoreId = t.value || null; audit(`${em.firstName} ${em.lastName}: negozio base ${(c.stores.find(x => x.id === t.value) || {}).name || 'nessuno'}`); say('Negozio base aggiornato'); });
   if (d.pmail || d.pacc) return guard(() => {
     const em = c.employees.find(x => x.id === (d.pmail || d.pacc));
