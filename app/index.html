@@ -283,6 +283,9 @@ body.brushmode .boardwrap [data-new],body.brushmode .agenda [data-new]{outline:2
 .chip.dragghost.trash{background:var(--redbg)!important;outline:2px solid var(--red);opacity:.9}
 .chip.dragghost.trash::after{content:"Rimuovi";position:absolute;top:-22px;left:0;background:var(--red);color:#fff;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px}
 fieldset.optset{border:1px solid var(--line, #e3e6ee);border-radius:12px;padding:10px 12px;margin:10px 0;display:grid;gap:8px}fieldset.optset legend{font-weight:700;font-size:14px;padding:0 6px}fieldset.optset label{display:flex;gap:8px;align-items:flex-start;font-size:14px}fieldset.optset .note{display:block}
+fieldset.optset label.selrow{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}fieldset.optset label.selrow select{min-width:14em}
+.rulepv{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;background:var(--okbg);color:var(--ink);border-radius:12px;padding:8px 12px;margin:8px 0;font-size:14px}
+details.adv{margin-top:12px}details.adv>summary{cursor:pointer;font-weight:600;color:var(--brand)}
 fieldset.clr{border:0;padding:0;margin:4px 0;display:grid;gap:8px}fieldset.clr label{display:flex;gap:8px;align-items:flex-start;font-size:14px}
 .chip.dragghost{position:fixed;left:0;top:0;z-index:60;pointer-events:none;margin:0;box-shadow:0 14px 34px rgb(20 20 60/.28);cursor:grabbing}
 .dragmode,.dragmode *{cursor:grabbing!important}
@@ -1017,7 +1020,7 @@ async function createTestCopy(withShifts) {
     const n = Object.assign(clone({ legalName: c.legalName, code: c.code, timezone: c.timezone, locale: c.locale, weekStartDay: c.weekStartDay }),
       { id: newId(), name, status: 'attiva', settings, templates, stores: b.stores, employees: b.employees, plans: b.plans, authorizations: [], audit: [] });
     data.companies.push(n); data.user.memberships[n.id] = 'amministratore';
-    st.cid = n.id; st.store = ''; st.self = null; st.view = 'plan';
+    st.cid = n.id; st.store = ''; st.self = null; st.view = 'plan'; st.rulePv = null;
     audit(`Azienda di prova creata copiando «${c.name}»`); render(); return toast(`Creata «${name}»: ora sei nell'azienda di prova.`);
   }
   setSync('Creo l\'azienda di prova…');
@@ -1132,6 +1135,47 @@ function limRow(label, unit, checked, chkAttr, valAttr, value, note, dis) {
     <span class="lv"><input type="number" min="0" inputmode="decimal" ${valAttr} value="${value}" aria-label="${esc(label)} (${unit})"${dis ? ' disabled' : ''}><span class="unit">${unit}</span></span>
     <span class="note ln">${note}</span></div>`;
 }
+// ---------- Regole dei turni: profili, anteprima dell'effetto, ripristino ----------
+const RULE_KEYS = ['oneShiftPerDay', 'generatorBaseStoreOnly', 'generatorExtras', 'generatorWeekendRotation', 'generatorUnitedRests', 'alternation'];
+const RULE_PRESETS = {
+  semplice: { label: 'Semplice', hint: 'Copre i turni richiesti e basta: nessuna regola di equità.',
+    v: { oneShiftPerDay: true, generatorBaseStoreOnly: true, generatorExtras: false, generatorWeekendRotation: false, generatorUnitedRests: false, alternation: 'off' } },
+  consigliata: { label: 'Con alternanza (consigliata)', hint: 'Copre i turni richiesti e segnala chi fa solo mattine o solo pomeriggi.',
+    v: { oneShiftPerDay: true, generatorBaseStoreOnly: true, generatorExtras: false, generatorWeekendRotation: false, generatorUnitedRests: false, alternation: 'avviso' } },
+  equa: { label: 'Equa', hint: 'Come «Con alternanza», e in più alterna i weekend e tiene i riposi di seguito.',
+    v: { oneShiftPerDay: true, generatorBaseStoreOnly: true, generatorExtras: false, generatorWeekendRotation: true, generatorUnitedRests: true, alternation: 'avviso' } }
+};
+const rulesOf = c => ({ oneShiftPerDay: c.settings.oneShiftPerDay !== false, generatorBaseStoreOnly: c.settings.generatorBaseStoreOnly !== false, generatorExtras: !!c.settings.generatorExtras,
+  generatorWeekendRotation: !!c.settings.generatorWeekendRotation, generatorUnitedRests: !!c.settings.generatorUnitedRests, alternation: (c.settings.alternation || {}).level || 'avviso' });
+const presetKey = c => { const r = rulesOf(c); return Object.keys(RULE_PRESETS).find(k => RULE_KEYS.every(x => RULE_PRESETS[k].v[x] === r[x])) || 'personalizzato'; };
+function applyRules(c, v) {
+  RULE_KEYS.filter(k => k !== 'alternation').forEach(k => { if (k in v) c.settings[k] = v[k]; });
+  if ('alternation' in v) c.settings.alternation = Object.assign({}, c.settings.alternation, { level: v.alternation });
+}
+/** Effetto di una regola: genera da zero la settimana aperta e conta i punti che interessano. */
+function ruleMetrics(c, w) {
+  const inp = E.resolveInput(c, w), g = E.generate(inp), iss = E.validate(inp, g.shifts), n = codes => iss.filter(i => codes.includes(i.code)).length;
+  const mine = e => g.shifts.filter(x => x.empId === e.id), wkend = e => new Set(mine(e).filter(x => { const d = E.weekDates(w).indexOf(x.date); return d === 5 || d === 6; }).map(x => x.date)).size;
+  const sep = inp.employees.filter(e => { const l = mine(e), rest = inp.dates.length - new Set(l.map(x => x.date)).size; return l.length && rest > 1 && !E.restsUnited(inp, l); }).length;
+  const wk = inp.employees.filter(e => e.target > 0).map(wkend), spread = wk.length ? Math.max(...wk) - Math.min(...wk) : 0;
+  return { 'turni scoperti': n(['copertura-mancante', 'compresenza-scoperta']), 'persone con riposi separati': sep, 'differenza di giorni nel weekend tra le persone': spread,
+    'persone senza alternanza mattina/pomeriggio': n(['alternanza']), 'persone con ore diverse dal previsto': n(['target-mancante', 'target-superato']), 'turni extra': g.shifts.filter(x => x.kind === 'extra').length,
+    'turni fuori dal negozio abituale': g.shifts.filter(x => { const e = inp.employees.find(y => y.id === x.empId); return e && e.baseStoreId && e.baseStoreId !== x.storeId; }).length };
+}
+/** Cambia una o più regole, mostra l'effetto sulla settimana aperta (con «Annulla») e registra la modifica. */
+function setRules(patch, what) {
+  const c = co(), before = rulesOf(c);
+  let mb = null; try { mb = ruleMetrics(c, st.week); } catch (e) { mb = null; }
+  applyRules(c, patch);
+  let html = '';
+  try {
+    const ma = ruleMetrics(c, st.week), ch = Object.keys(ma).filter(k => mb && mb[k] !== ma[k]).map(k => `${k}: ${mb[k]} → ${ma[k]}`);
+    html = `<b>Fatto.</b> Sulla settimana ${dlabel(st.week)} – ${dlabel(E.addDays(st.week, 6))} (generata da zero): ${ch.length ? esc(ch.join('; ')) : 'nessuna differenza'}.`;
+  } catch (e) { html = '<b>Fatto.</b>'; }
+  st.rulePv = { html, undo: before };
+  audit('Regole dei turni: ' + what);
+}
+
 function viewSettings() {
   const c = co(), adm = isAdmin(), cfg = E.validateConfig(c), days = [0, 1, 2, 3, 4, 5, 6];
   const used = id => Object.values(c.plans).some(p => p.versions.length && p.shifts.some(s => s.templateId === id));
@@ -1150,23 +1194,41 @@ function viewSettings() {
     <div class="row"><button id="wipecal" class="danger">Svuota tutto il calendario</button></div></div>` : ''}
   ${adm && !c.settings.isTest ? `<div class="panel"><h2>Azienda di prova</h2><p class="note" style="margin-top:0">Crea una copia di «${esc(c.name)}» con le stesse impostazioni, fasce, negozi e persone, per provare senza toccare i dati veri. Gli accessi copiati sono solo quelli degli amministratori: altre persone le inviti dalla loro scheda nella copia.</p>
     <div class="row"><label><input type="checkbox" id="cpsh"> Copia anche i turni (come bozze)</label><button id="mkcopy" class="pri">Crea copia di prova</button></div></div>` : ''}
-  <div class="panel"><h2>Regole dei turni</h2><div class="row"><label><input type="checkbox" id="ospd"${c.settings.oneShiftPerDay === false ? '' : ' checked'}${adm ? '' : ' disabled'}>Un solo turno al giorno per persona (niente doppi turni, anche in negozi diversi)</label>
-    <fieldset class="optset"><legend>Dove il generatore mette le persone</legend>
+  <div class="panel rules"><h2>Regole dei turni</h2>
+    <p class="note" style="margin-top:0">Guidano la generazione automatica. Puoi sempre correggere i turni a mano. Quando cambi una regola vedi subito l'effetto sulla settimana aperta e puoi annullare.</p>
+    ${st.rulePv ? `<div class="rulepv" role="status"><span>${st.rulePv.html}</span>${adm ? '<button type="button" class="linklike" id="rulepvUndo">Annulla</button>' : ''}</div>` : ''}
+    <div class="row"><label>Profilo <select id="rprof"${adm ? '' : ' disabled'}>${Object.entries(RULE_PRESETS).map(([k, p]) => `<option value="${k}"${presetKey(c) === k ? ' selected' : ''}>${esc(p.label)}</option>`).join('')}${presetKey(c) === 'personalizzato' ? '<option value="personalizzato" selected>Personalizzato</option>' : ''}</select></label>
+      <button type="button" id="rreset"${adm ? '' : ' disabled'}>Ripristina consigliate</button></div>
+    <p class="note" id="rprofhint">${esc((RULE_PRESETS[presetKey(c)] || { hint: 'Hai scelto le regole una per una.' }).hint)}</p>
+
+    <fieldset class="optset"><legend>Chi copre i turni</legend>
+      <label><input type="checkbox" id="ospd"${c.settings.oneShiftPerDay === false ? '' : ' checked'}${adm ? '' : ' disabled'}><span><b>Un solo turno al giorno per persona</b><span class="note"> Niente doppi turni, nemmeno in negozi diversi. L'amministratore può forzarne uno a mano.</span></span></label>
       <label><input type="radio" name="gbase" value="1"${c.settings.generatorBaseStoreOnly === false ? '' : ' checked'}${adm ? '' : ' disabled'}><span><b>Solo nel suo negozio abituale</b><span class="note"> Negli altri negozi la metti tu, a mano: il turno resta bloccato quando rigeneri.</span></span></label>
-      <label><input type="radio" name="gbase" value="0"${c.settings.generatorBaseStoreOnly === false ? ' checked' : ''}${adm ? '' : ' disabled'}><span><b>Preferisci il suo negozio, ma può coprire anche altri</b><span class="note"> Il generatore parte dal negozio abituale e ricorre agli altri solo se serve a coprire un turno.</span></span></label>
-      <p class="note">Chi non ha un negozio abituale («jolly») può essere messo ovunque, in entrambi i casi.</p></fieldset>
-    <h3 style="margin:14px 0 2px">Limiti per tutti</h3>
+      <label><input type="radio" name="gbase" value="0"${c.settings.generatorBaseStoreOnly === false ? ' checked' : ''}${adm ? '' : ' disabled'}><span><b>Preferisci il suo negozio, ma può coprire anche altri</b><span class="note"> Il generatore ricorre agli altri negozi solo se serve a coprire un turno. Chi non ha un negozio abituale («jolly») va ovunque.</span></span></label>
+      <label><input type="checkbox" id="gext"${c.settings.generatorExtras ? ' checked' : ''}${adm ? '' : ' disabled'}><span><b>Turni extra automatici</b><span class="note"> Aggiunge turni su fasce già coperte per completare le ore. Spento: copre solo i turni richiesti e le ore mancanti sono un avviso.</span></span></label>
+    </fieldset>
+
+    <fieldset class="optset"><legend>Equità e riposi</legend>
+      <label class="selrow"><span><b>Mattine e pomeriggi</b><span class="note"> Nessuno fa solo mattine o solo pomeriggi in una settimana (non vale con un solo turno o con disponibilità in una sola parte del giorno).</span></span>
+        <select id="altl" aria-label="Alternanza mattina e pomeriggio"${adm ? '' : ' disabled'}>${[['avviso', 'Avviso (non blocca)'], ['bloccante', 'Obbligatoria (blocca la pubblicazione)'], ['off', 'Disattivata']].map(([k, v]) => `<option value="${k}"${((c.settings.alternation || {}).level || 'avviso') === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label><input type="checkbox" id="gwk"${c.settings.generatorWeekendRotation ? ' checked' : ''}${adm ? '' : ' disabled'}><span><b>Weekend alternati</b><span class="note"> Chi ha lavorato più sabati e domeniche nelle ultime settimane riposa per primo.</span></span></label>
+      <label><input type="checkbox" id="gur"${c.settings.generatorUnitedRests ? ' checked' : ''}${adm ? '' : ' disabled'}><span><b>Riposi di seguito</b><span class="note"> Chi riposa più di un giorno a settimana li ha attaccati (domenica e lunedì contano come di seguito).</span></span></label>
+    </fieldset>
+
+    <fieldset class="optset"><legend>Contratto</legend>
     <div class="limbox">${['minRestMinutes', 'maxConsecutiveDays'].map(k => { const l = (c.settings.limits || {})[k] || { enabled: false, value: LIMIT_DEFS[k][2] };
       return limRow(LIMIT_DEFS[k][0], LIMIT_DEFS[k][3], l.enabled, `data-clim="${k}"`, `data-climv="${k}"`, l.value / LIMIT_DEFS[k][1], l.enabled ? 'attivo, rigido' : 'disattivato', !adm); }).join('')}</div>
-    <p class="note" style="margin-top:0">Facoltativi, rigidi se attivi. Valgono per tutte le persone, salvo un limite diverso nella scheda della persona. Non sono consulenza legale: verificare con il consulente del lavoro.</p>
-    <label><input type="checkbox" id="gwk"${c.settings.generatorWeekendRotation ? ' checked' : ''}${adm ? '' : ' disabled'}>Il generatore alterna i riposi nel weekend: chi ha lavorato più sabati e domeniche nelle ultime settimane riposa per primo</label>
-    <label><input type="checkbox" id="gur"${c.settings.generatorUnitedRests ? ' checked' : ''}${adm ? '' : ' disabled'}>Chi riposa più di un giorno a settimana ha i riposi di seguito (domenica e lunedì contano come di seguito)</label>
-    <label><input type="checkbox" id="gext"${c.settings.generatorExtras ? ' checked' : ''}${adm ? '' : ' disabled'}>Il generatore aggiunge turni EXTRA su fasce già coperte per completare le ore (spento: copre solo i turni richiesti; le ore mancanti sono un avviso)</label></div>
-    <h3 style="margin-top:14px">Mattine e pomeriggi</h3><div class="row"><label>Alternanza <select id="altl"${adm ? '' : ' disabled'}>${[['avviso', 'Avviso (predefinito, non blocca)'], ['bloccante', 'Obbligatoria (blocca la pubblicazione)'], ['off', 'Disattivata']].map(([k, v]) => `<option value="${k}"${((c.settings.alternation || {}).level || 'avviso') === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
-    <label>Il pomeriggio inizia dalle <input type="time" id="alts" value="${E.fmt((c.settings.alternation || {}).split ?? 720)}"${adm ? '' : ' disabled'}></label></div>
-    <p class="note">In una settimana nessuno fa solo mattine o solo pomeriggi: almeno un turno di ciascuno. Non vale per chi ha un solo turno o è disponibile solo in una parte del giorno. Un turno è «pomeriggio» se inizia dall'orario indicato in poi.</p></div>
+    <p class="note" style="margin-top:6px">Facoltativi, rigidi se attivi. Valgono per tutte le persone, salvo un limite diverso nella scheda della persona. Non sono consulenza legale: verificare con il consulente del lavoro.</p>
+    </fieldset>
+
+    <details class="adv"><summary>Avanzate</summary>
+      <div class="row" style="margin-top:8px"><label>Il pomeriggio inizia dalle <input type="time" id="alts" value="${E.fmt((c.settings.alternation || {}).split ?? 720)}"${adm ? '' : ' disabled'}></label></div>
+      <p class="note">Un turno è «pomeriggio» se inizia da quest'ora in poi. Serve solo per la regola mattine e pomeriggi.</p>
+    </details>
+  </div>
   <div class="panel"><h2>Ore settimanali</h2><div class="row"><label>Ore predefinite <input type="number" inputmode="decimal" id="tdefault" min="1" max="60" step="0.5" value="${E.employeeTarget(c, { profile: {} }, st.week).value / 60}" style="width:6em" ${adm ? '' : 'disabled'}></label>
-    <label>Scorciatoie (ore, separate da virgola) <input type="text" id="targets" aria-label="Scorciatoie in ore, separate da virgola" value="${c.settings.allowedTargets.map(v => v / 60).join(', ')}" ${adm ? '' : 'disabled'}></label><button id="tsave" ${adm ? '' : 'disabled'}>Salva</button></div>
+  </div>
+    <details class="adv"><summary>Avanzate</summary><div class="row" style="margin-top:8px"><label>Scorciatoie (ore, separate da virgola) <input type="text" id="targets" aria-label="Scorciatoie in ore, separate da virgola" value="${c.settings.allowedTargets.map(v => v / 60).join(', ')}" ${adm ? '' : 'disabled'}></label><button id="tsave2" ${adm ? '' : 'disabled'}>Salva</button></div></details>
     <p class="note">Le ore a settimana di ogni persona sono libere (anche 29 o 34): le predefinite valgono per chi non ha ore sue; le scorciatoie sono i pulsanti rapidi nella scheda. Se con i turni di 6 ore non si arriva esattamente alle ore volute, compare solo un avviso.</p></div>
   <div class="panel"><h2>Orario di apertura predefinito</h2><div class="grid7">${days.map(d => `<label>${E.GIORNI[d].slice(0, 3)}<input type="text" data-dopen="${d}" value="${esc(rangesTxt(c.settings.opening[d]))}" ${adm ? '' : 'disabled'}></label>`).join('')}</div>
   <div class="row" style="margin-top:12px"><label>Persone per fascia <input type="number" min="1" id="spp" value="${c.settings.staffPerSlot}" style="width:5em" ${adm ? '' : 'disabled'}></label></div></div>
@@ -1728,7 +1790,7 @@ $('#main').addEventListener('submit', async e => {
     btn.disabled = false;
   }
 });
-$('#nav').onclick = e => { const v = e.target.closest('button')?.dataset.v; if (v) { st.addPerson = false; st.addStore = false; if (v === 'mine') st.self = null; st.view = v; render(); $('#main h1')?.setAttribute('tabindex', '-1'); $('#main h1')?.focus(); } };
+$('#nav').onclick = e => { const v = e.target.closest('button')?.dataset.v; if (v) { st.addPerson = false; st.addStore = false; st.rulePv = null; if (v === 'mine') st.self = null; st.view = v; render(); $('#main h1')?.setAttribute('tabindex', '-1'); $('#main h1')?.focus(); } };
 $('#main').addEventListener('click', e => {
   const md = e.target.closest('[data-mday]');
   if (md && !e.target.closest('button')) { st.mday = md.dataset.mday; render(); return $('#mdet')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
@@ -1828,7 +1890,9 @@ $('#main').addEventListener('click', e => {
   if (d.toggle) return guard(() => { const t = c.templates.find(x => x.id === d.toggle); t.enabled = !t.enabled; t.enabledBy = data.user.name; t.enabledAt = now(); audit(`Fascia ${t.name} ${t.enabled ? 'riattivata' : 'disattivata'}`); });
   if (d.del) return guard(() => { c.templates = c.templates.filter(x => x.id !== d.del); audit('Fascia eliminata'); });
   if (b.id === 'tadd') return guard(() => { const s = E.toMin($('#ts').value), en = E.toMin($('#te').value); if (en <= s) throw new Error('La fine deve seguire l\'inizio.'); const name = $('#tn').value.trim() || E.fmtRange(s, en); c.templates.push({ id: newId(), name, start: s, end: en, type: $('#tt').value, enabled: true, enabledBy: data.user.name, enabledAt: now() }); audit(`Fascia aggiunta: ${name} ${E.fmtRange(s, en)}`); });
-  if (b.id === 'tsave') return guard(() => { const v = $('#targets').value.split(',').map(x => Math.round(Number(x.trim().replace(',', '.')) * 60)).filter(x => x > 0); if (!v.length) throw new Error('Indica almeno una scorciatoia.'); c.settings.allowedTargets = v; c.settings.defaultTarget = hoursToMin($('#tdefault').value); audit('Ore predefinite: ' + c.settings.defaultTarget / 60 + '; scorciatoie: ' + v.map(x => x / 60).join(', ') + ' ore'); });
+  if (b.id === 'rreset') return guard(() => setRules(RULE_PRESETS.consigliata.v, 'ripristinate le impostazioni consigliate'));
+  if (b.id === 'rulepvUndo') return guard(() => { const u = st.rulePv && st.rulePv.undo; if (u) { applyRules(co(), u); audit('Regole dei turni: modifica annullata'); } st.rulePv = null; });
+  if (b.id === 'tsave2') return guard(() => { const v = $('#targets').value.split(',').map(x => Math.round(Number(x.trim().replace(',', '.')) * 60)).filter(x => x > 0); if (!v.length) throw new Error('Indica almeno una scorciatoia.'); c.settings.allowedTargets = v; c.settings.defaultTarget = hoursToMin($('#tdefault').value); audit('Ore predefinite: ' + c.settings.defaultTarget / 60 + '; scorciatoie: ' + v.map(x => x / 60).join(', ') + ' ore'); });
   if (d.addex) return guard(() => { const s = c.stores.find(x => x.id === d.addex), date = $('#exd-' + s.id).value.trim(); if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Data nel formato AAAA-MM-GG.'); const r = parseRanges($('#exr-' + s.id).value) || []; s.exceptions[date] = { ranges: r, reason: $('#exm-' + s.id).value.trim() || 'Eccezione' }; audit(`${s.name}: eccezione ${date} ${rangesTxt(r)}`); });
   if (d.rmex) return guard(() => { const [sid, date] = d.rmex.split('|'); delete c.stores.find(x => x.id === sid).exceptions[date]; audit('Eccezione rimossa ' + date); });
 });
@@ -2142,16 +2206,14 @@ $('#main').addEventListener('change', e => {
   if (d.dopen) return guard(() => { const r = parseRanges(t.value); c.settings.opening[d.dopen] = r || []; audit(`Orario aziendale ${E.GIORNI[d.dopen]}: ${rangesTxt(r || [])}`); });
   if (d.clim !== undefined) return guard(() => { const L = c.settings.limits = Object.assign({}, c.settings.limits); L[d.clim] = Object.assign({ value: LIMIT_DEFS[d.clim][2] }, L[d.clim], { enabled: t.checked }); audit(`Limite per tutti: ${LIMIT_DEFS[d.clim][0]} ${t.checked ? 'attivato' : 'disattivato'}`); });
   if (d.climv !== undefined) return guard(() => { const L = c.settings.limits = Object.assign({}, c.settings.limits), v = Number(String(t.value).replace(',', '.')); if (!(v > 0)) throw new Error('Indica un valore maggiore di zero.'); L[d.climv] = Object.assign({ enabled: false }, L[d.climv], { value: Math.round(v * LIMIT_DEFS[d.climv][1]) }); });
-  if (t.id === 'gwk') return guard(() => { c.settings.generatorWeekendRotation = t.checked; audit('Generatore: riposi nel weekend alternati ' + (t.checked ? 'attivati' : 'spenti')); });
-  if (t.id === 'gur') return guard(() => { c.settings.generatorUnitedRests = t.checked; audit('Generatore: riposi di seguito ' + (t.checked ? 'attivati' : 'spenti')); });
-  if (t.id === 'gext') return guard(() => { c.settings.generatorExtras = t.checked; audit('Generatore: turni extra automatici ' + (t.checked ? 'attivati' : 'spenti')); });
-  if (t.name === 'gbase') return guard(() => { c.settings.generatorBaseStoreOnly = t.value === '1'; audit('Generatore: ' + (t.value === '1' ? 'solo nel negozio abituale' : 'preferisce il negozio abituale, ma può coprire anche altri')); });
-  if (t.id === 'ospd') return guard(() => { c.settings.oneShiftPerDay = t.checked; audit('Doppi turni nello stesso giorno: ' + (t.checked ? 'vietati' : 'ammessi')); });
-  if (t.id === 'altl' || t.id === 'alts') return guard(() => {
-    const a = c.settings.alternation = Object.assign({}, c.settings.alternation);
-    if (t.id === 'altl') { a.level = t.value; audit('Alternanza mattina/pomeriggio: ' + { bloccante: 'obbligatoria', avviso: 'solo avviso', off: 'disattivata' }[t.value]); }
-    else { a.split = E.toMin(t.value); audit('Il pomeriggio inizia dalle ' + t.value); }
-  });
+  if (t.id === 'gwk') return guard(() => setRules({ generatorWeekendRotation: t.checked }, 'riposi nel weekend alternati ' + (t.checked ? 'attivati' : 'spenti')));
+  if (t.id === 'gur') return guard(() => setRules({ generatorUnitedRests: t.checked }, 'riposi di seguito ' + (t.checked ? 'attivati' : 'spenti')));
+  if (t.id === 'gext') return guard(() => setRules({ generatorExtras: t.checked }, 'turni extra automatici ' + (t.checked ? 'attivati' : 'spenti')));
+  if (t.name === 'gbase') return guard(() => setRules({ generatorBaseStoreOnly: t.value === '1' }, t.value === '1' ? 'solo nel negozio abituale' : 'preferisce il negozio abituale, ma può coprire anche altri'));
+  if (t.id === 'ospd') return guard(() => setRules({ oneShiftPerDay: t.checked }, 'doppi turni nello stesso giorno ' + (t.checked ? 'vietati' : 'ammessi')));
+  if (t.id === 'rprof') return guard(() => { const p = RULE_PRESETS[t.value]; if (p) setRules(p.v, 'profilo «' + p.label + '»'); });
+  if (t.id === 'altl') return guard(() => setRules({ alternation: t.value }, 'alternanza mattina/pomeriggio ' + { bloccante: 'obbligatoria', avviso: 'solo avviso', off: 'disattivata' }[t.value]));
+  if (t.id === 'alts') return guard(() => { const a = c.settings.alternation = Object.assign({}, c.settings.alternation); a.split = E.toMin(t.value); audit('Il pomeriggio inizia dalle ' + t.value); });
   if (t.id === 'spp') return guard(() => { c.settings.staffPerSlot = Math.max(1, Number(t.value) || 1); });
 });
 
