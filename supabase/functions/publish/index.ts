@@ -77,12 +77,15 @@ Deno.serve(async (req) => {
     const provisional = blocking.length > 0;
 
     const service = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+    // Un solo avviso per persona anche se si pubblicano più settimane insieme: stessa «batch».
+    const batch = crypto.randomUUID();
     for (const j of jobs) {
       const { error } = await service.rpc('finalize_publish', {
         p_schedule: j.sched.id, p_user: user.id, p_user_name: user.email ?? '',
         p_snapshot: { settings: company.settings, templates: company.templates, stores: company.stores, employees: company.employees, authorizations: company.authorizations },
         p_summary: E.summary(j.input, j.shifts), p_stores: scope, p_from: from, p_to: to,
-        p_provisional: provisional, p_open: provisional ? j.open : [], p_forced_reason: errs.length ? reason : null
+        p_provisional: provisional, p_open: provisional ? j.open : [], p_forced_reason: errs.length ? reason : null,
+        p_notify: body.notify !== false, p_batch: batch
       });
       if (error) return reply(409, { error: error.message });
     }

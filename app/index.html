@@ -286,6 +286,11 @@ fieldset.optset{border:1px solid var(--line, #e3e6ee);border-radius:12px;padding
 fieldset.optset label.selrow{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}fieldset.optset label.selrow select{min-width:14em}
 .rulepv{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;background:var(--okbg);color:var(--ink);border-radius:12px;padding:8px 12px;margin:8px 0;font-size:14px}
 details.adv{margin-top:12px}
+button.bell{position:relative;min-height:40px;min-width:40px;padding:0 8px;display:inline-grid;place-items:center}button.bell svg{width:20px;height:20px}.bn{position:absolute;top:2px;right:0;min-width:18px;height:18px;border-radius:9px;background:var(--red);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;padding:0 4px}
+.nb{position:absolute;top:-2px;right:-2px;min-width:17px;height:17px;border-radius:9px;background:var(--red);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;padding:0 4px}.tabs button{position:relative}
+.lvform .row:first-of-type{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:end}@media(max-width:700px){.lvform .row:first-of-type{grid-template-columns:1fr}}.lvform label{margin:0}.lvform label{display:grid;gap:4px;margin-bottom:8px}.lvform input,.lvform select{width:100%}
+.lvlist,.notifs{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}.lvcard{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:grid;gap:6px}.lvact{align-items:center}.lvact input{flex:1;min-width:10em}
+.notifs li button{width:100%;text-align:left;display:grid;gap:2px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:#fff}.notifs li.new button{background:#eef0ff;border-color:#c7c2ff}.notifs li small{color:var(--mute)}
 .steps{list-style:none;display:flex;gap:6px;flex-wrap:wrap;padding:0;margin:0 0 14px;font-size:13px}.steps li{display:flex;align-items:center;gap:6px;color:var(--mute);padding:4px 10px 4px 4px;border-radius:99px;background:var(--soft)}.steps li>span{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:12px;background:#fff}.steps li.on{background:var(--brand);color:#fff;font-weight:700}.steps li.on>span{color:var(--brand)}.steps li.done>span{background:var(--okbg);color:var(--ok)}
 .auth.setup{max-width:640px}.auth.setup .grid7{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}.auth.setup .grid7 label{display:grid;gap:2px}.auth.setup .grid7 input{width:100%}.auth.setup textarea{width:100%;font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px}
 .checklist{list-style:none;margin:0;padding:0;display:grid;gap:6px}.checklist li{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}.checklist li.ok{color:var(--mute)}.checklist li.ok>span:first-child{color:var(--ok)}details.adv>summary{cursor:pointer;font-weight:600;color:var(--brand)}
@@ -437,8 +442,8 @@ dialog label{display:grid;gap:4px;font-size:14px;font-weight:600}
   <a class="logo" href="./" aria-label="Turnochiaro, inizio"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#4338ca"/><rect x="13" y="17" width="38" height="32" rx="6" fill="#fff"/><rect x="13" y="17" width="38" height="8" rx="4" fill="#c7c2ff"/><rect x="18" y="30" width="8" height="6" rx="2" fill="#4338ca"/><rect x="28" y="30" width="8" height="6" rx="2" fill="#f0c43a"/><rect x="38" y="30" width="8" height="6" rx="2" fill="#4338ca"/><rect x="18" y="39" width="8" height="6" rx="2" fill="#4338ca"/><rect x="28" y="39" width="8" height="6" rx="2" fill="#c7c2ff"/></svg><span>Turnochiaro</span></a>
   <div class="cosel" id="cobar"><label for="company" class="note" hidden>Azienda</label><select id="company" aria-label="Azienda"></select><span id="role" class="pill role"></span></div>
   <span class="grow"></span>
-  <nav id="nav" class="tabs" aria-label="Sezioni"><button data-v="mine" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.2-6 8-6s7 2 8 6"/></svg><span><span class="lf">I miei turni</span><span class="ls">I miei</span></span></button><button data-v="plan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Turni</span></button><button data-v="month"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M7.5 14h2M11 14h2M14.5 14h2M7.5 17.5h2M11 17.5h2"/></svg><span>Mese</span></button><button data-v="people"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18.5 14.8c1.6.8 2.6 2.5 3 5.2"/></svg><span>Persone</span></button><button data-v="stores"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 9l1.5-5h13L20 9M4 9v11h16V9M4 9c0 1.7 1.3 3 3 3s3-1.3 3-3c0 1.7 1.3 3 2 3s2-1.3 2-3c0 1.7 1.3 3 3 3s3-1.3 3-3M10 20v-5h4v5"/></svg><span>Negozi</span></button><button data-v="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2.2"/><circle cx="10" cy="17" r="2.2"/></svg><span><span class="lf">Impostazioni</span><span class="ls">Opzioni</span></span></button><button data-v="history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6L3.5 8.5M3.5 4v4.5H8M12 7.5V12l3 2"/></svg><span>Storico</span></button></nav>
-  <div class="who" id="who" hidden><span class="sync" id="sync" role="status"></span><span class="note email" id="email"></span><a class="help" href="guida.html" aria-label="Guida" title="Guida">?</a><button id="logout" class="ghost">Esci</button></div>
+  <nav id="nav" class="tabs" aria-label="Sezioni"><button data-v="mine" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.2-6 8-6s7 2 8 6"/></svg><span><span class="lf">I miei turni</span><span class="ls">I miei</span></span></button><button data-v="plan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Turni</span></button><button data-v="month"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M7.5 14h2M11 14h2M14.5 14h2M7.5 17.5h2M11 17.5h2"/></svg><span>Mese</span></button><button data-v="requests"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v16H5z"/><path d="M9 9h6M9 13h6M9 17h3"/></svg><span><span class="lf">Richieste</span><span class="ls">Ferie</span></span></button><button data-v="people"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18.5 14.8c1.6.8 2.6 2.5 3 5.2"/></svg><span>Persone</span></button><button data-v="stores"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 9l1.5-5h13L20 9M4 9v11h16V9M4 9c0 1.7 1.3 3 3 3s3-1.3 3-3c0 1.7 1.3 3 2 3s2-1.3 2-3c0 1.7 1.3 3 3 3s3-1.3 3-3M10 20v-5h4v5"/></svg><span>Negozi</span></button><button data-v="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2.2"/><circle cx="10" cy="17" r="2.2"/></svg><span><span class="lf">Impostazioni</span><span class="ls">Opzioni</span></span></button><button data-v="history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6L3.5 8.5M3.5 4v4.5H8M12 7.5V12l3 2"/></svg><span>Storico</span></button></nav>
+  <div class="who" id="who" hidden><span class="sync" id="sync" role="status"></span><span class="note email" id="email"></span><button id="bell" class="ghost bell" aria-label="Avvisi" aria-haspopup="dialog" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 21a2 2 0 0 0 4 0"/></svg><span class="bn" id="bellN" hidden></span></button><a class="help" href="guida.html" aria-label="Guida" title="Guida">?</a><button id="logout" class="ghost">Esci</button></div>
   <span class="demo" id="mode"></span>
   <div class="preview" id="pv" hidden></div>
   <div class="testbar" id="tb" role="note" hidden><b>Azienda di prova</b> · qui puoi provare tutto: i dati dell'azienda vera non cambiano.</div>
@@ -584,6 +589,27 @@ async function publishMonth(m, storeId, opts) {
     monthName(m) + (storeId ? ' · ' + (c.stores.find(x => x.id === storeId) || {}).name : ''),
     { provisional: prov, force: chk.errs.length > 0, reason: chk.errs.length ? opts.reason : '', open, notify: opts.notify !== false });
 }
+/** App dimostrativa: gli stessi avvisi del server (prima pubblicazione o turni cambiati), uno per persona anche per più settimane. */
+const pubText = r => r.updated ? ['Il tuo orario è cambiato', `${r.added} turni nuovi o spostati, ${r.removed} tolti rispetto alla versione precedente. Ora hai ${r.total} turni nel periodo.${r.provisional ? ' Gli orari sono ancora provvisori.' : ''}`]
+  : ['Orari pubblicati', `Hai ${r.total} turni nel periodo pubblicato.${r.provisional ? ' Gli orari sono ancora provvisori.' : ''}`];
+function demoPubNotify(c, p, w, days, sc, provisional, batch) {
+  const prevKeys = p.pubShiftsByKey || {}, stores = c.stores.filter(x => !sc || sc.includes(x.id)), sig = x => x.storeId + '|' + x.date + '|' + x.templateId;
+  const had = stores.some(x => days.some(d => prevKeys[x.id + '|' + d]));
+  const oldL = had ? stores.flatMap(x => days.flatMap(d => prevKeys[x.id + '|' + d] || [])) : [];
+  const newL = p.shifts.filter(y => (!sc || sc.includes(y.storeId)) && days.includes(y.date));
+  c.employees.filter(e => e.active !== false).forEach(e => {
+    const nw = newL.filter(x => x.empId === e.id), od = oldL.filter(x => x.empId === e.id);
+    const oldS = new Set(od.map(sig)), newS = new Set(nw.map(sig));
+    const add = nw.filter(x => !oldS.has(sig(x))).length, rem = od.filter(x => !newS.has(sig(x))).length;
+    if (had ? add + rem === 0 : nw.length === 0) return;
+    const part = { updated: had, provisional, total: nw.length, added: add, removed: rem, week: w };
+    const prev = (c.notifs = c.notifs || []).find(n => n.batch === batch && n.to === e.id);
+    if (prev) { const r = prev.ref; r.updated = r.updated || part.updated; r.provisional = r.provisional || part.provisional; r.total += part.total; r.added += part.added; r.removed += part.removed; r.week = r.week < part.week ? r.week : part.week;
+      [prev.title, prev.body] = pubText(r); prev.kind = r.updated ? 'orari-aggiornati' : 'orari-pubblicati'; prev.read = false; prev.at = now(); return; }
+    const [title, body] = pubText(part);
+    c.notifs.unshift({ id: newId(), to: e.id, batch, kind: had ? 'orari-aggiornati' : 'orari-pubblicati', title, body, ref: part, at: now(), ts: new Date().toISOString(), read: false });
+  });
+}
 async function publishPlans(items, scope, label, opts) {
   opts = opts || {};
   const c = co(), sc = scope.storeIds || null;
@@ -593,6 +619,7 @@ async function publishPlans(items, scope, label, opts) {
     catch (err) { st.pubError = err; setSync('Pubblicazione respinta', true); render(); }
     return;
   }
+  const batch = newId();
   for (const { w, p } of items) {
     const days = E.weekDates(w).filter(d => (!scope.from || d >= scope.from) && (!scope.to || d <= scope.to));
     const whole = days.length === 7;
@@ -601,6 +628,7 @@ async function publishPlans(items, scope, label, opts) {
       from: whole ? null : days[0], to: whole ? null : days[days.length - 1], summary: E.summary(E.resolveInput(c, w), p.shifts),
       provisional: !!opts.provisional, forced: opts.force ? opts.reason || '' : '',
       snapshot: JSON.stringify({ templates: c.templates, settings: c.settings }) });
+    if (opts.notify !== false) demoPubNotify(c, p, w, days, sc, !!opts.provisional, batch);
     p.provisional = !!opts.provisional; p.pubOpenByKey = p.pubOpenByKey || {};
     p.status = 'pubblicato'; p.unlocked = false; p.pubStores = sc; p.pubFrom = whole ? null : days[0]; p.pubTo = whole ? null : days[days.length - 1]; p.pubVersion = p.version;
     p.pubByStore = p.pubByStore || {}; p.pubShiftsByKey = p.pubShiftsByKey || {};
@@ -1194,6 +1222,132 @@ function setRules(patch, what) {
   audit('Regole dei turni: ' + what);
 }
 
+// ---------- Richieste di ferie e permessi, avvisi ----------
+const LEAVE_KINDS = { ferie: 'Ferie', permesso: 'Permesso', recupero: 'Recupero ore', altro: 'Altro' };
+const LEAVE_STATUS = { richiesta: ['In attesa', 'warn'], approvata: ['Approvata', 'ok'], rifiutata: ['Non accolta', 'bad'], annullata: ['Annullata', ''] };
+st.inbox = st.inbox || { leaves: [], notifs: [], loaded: false };
+const leavesAll = () => cloud ? st.inbox.leaves : (co().leaves = co().leaves || []);
+/** Avvisi di chi guarda. Nell'app dimostrativa ogni avviso ha un destinatario: «managers» oppure l'id di una persona. */
+const viewerKey = () => st.preview ? st.preview.empId : role() === 'dipendente' ? meId() : 'managers';
+const myNotifs = () => cloud ? st.inbox.notifs : (co().notifs = co().notifs || []).filter(n => n.to === viewerKey() || (n.to === 'managers' && viewerKey() === 'managers'));
+const unreadN = () => myNotifs().filter(n => !n.read).length;
+const pendingN = () => !cloud || !staffMode() ? leavesAll().filter(r => r.status === 'richiesta').length : 0;
+const rangeTxt = (a, b) => a === b ? longDate(a) : 'dal ' + longDate(a) + ' al ' + longDate(b);
+const empName = id => { const e = (co().employees || []).find(x => x.id === id) || (src().employees || []).find(x => x.id === id); return e ? (e.firstName + ' ' + (e.lastName || '')).trim() : '—'; };
+function demoNotify(to, kind, title, body, ref) { (co().notifs = co().notifs || []).unshift({ id: newId(), to, kind, title, body, ref: ref || {}, at: now(), ts: new Date().toISOString(), read: false }); }
+async function loadInbox() {
+  if (!cloud || !st.cid || st.preview) return;
+  try {
+    const [l, n] = await Promise.all([D.leaves(st.cid), D.notifications(st.cid)]);
+    st.inbox = { leaves: l, notifs: n, loaded: true };
+    refreshBell(); if (st.view === 'requests' && !st.lvBusy) render();
+  } catch (e) { /* server non ancora aggiornato: le richieste e gli avvisi restano vuoti */ }
+}
+function refreshBell() {
+  const b = $('#bell'); if (!b) return;
+  const show = !!co() && (cloud || !!co());
+  b.hidden = !show; const n = show ? unreadN() : 0, el = $('#bellN');
+  el.hidden = !n; el.textContent = n > 99 ? '99+' : String(n); b.setAttribute('aria-label', n ? `Avvisi: ${n} da leggere` : 'Avvisi');
+  const nav = document.querySelector('#nav [data-v="requests"]');
+  if (nav) { let nb = nav.querySelector('.nb'); const p = pendingN(); if (!nb) { nb = document.createElement('span'); nb.className = 'nb'; nav.appendChild(nb); } nb.hidden = !p; nb.textContent = p; }
+}
+/** Controlli uguali a quelli del server. */
+function checkLeave(o, mine) {
+  if (!o.from || !o.to) throw new Error('Scegli le date.');
+  if (o.to < o.from) throw new Error('La data di fine è prima di quella di inizio.');
+  if ((new Date(o.to) - new Date(o.from)) / 864e5 > 120) throw new Error('Periodo troppo lungo (massimo 120 giorni).');
+  if (mine.some(r => (r.status === 'richiesta' || r.status === 'approvata') && r.from <= o.to && o.from <= r.to)) throw new Error('Hai già una richiesta in quei giorni.');
+  if (mine.filter(r => r.status === 'richiesta').length >= 10) throw new Error('Hai troppe richieste in attesa: aspetta una risposta.');
+}
+async function submitLeave(o) {
+  const me = meId(); if (!me) throw new Error('Il tuo account non è collegato a una persona.');
+  if (cloud) { if (st.preview) throw new Error('In anteprima le richieste non si possono inviare.'); await D.requestLeave(st.cid, o); await loadInbox(); return; }
+  const c = co(), mine = leavesAll().filter(r => r.empId === me); checkLeave(o, mine);
+  leavesAll().unshift({ id: newId(), empId: me, from: o.from, to: o.to, kind: o.kind, note: o.note || '', status: 'richiesta', createdAt: now() });
+  demoNotify('managers', 'richiesta-nuova', 'Nuova richiesta', `${empName(me)} chiede ${(LEAVE_KINDS[o.kind] || 'assenza').toLowerCase()} dal ${o.from.slice(8)}/${o.from.slice(5, 7)} al ${o.to.slice(8)}/${o.to.slice(5, 7)}.`);
+}
+async function cancelLeaveReq(id) {
+  if (cloud) { await D.cancelLeave(id); return loadInbox(); }
+  const r = leavesAll().find(x => x.id === id); if (!r || r.status !== 'richiesta') throw new Error('Si può annullare solo una richiesta in attesa.'); r.status = 'annullata';
+}
+async function decideLeaveReq(id, approve, note) {
+  const r0 = leavesAll().find(x => x.id === id); if (!r0) return { conflicts: 0 };
+  if (cloud) {
+    const res = await D.decideLeave(id, approve, note);
+    if (approve && res && res.absence) { const em = co().employees.find(x => x.id === r0.empId); if (em) (em.absences = em.absences || []).push(res.absence); }
+    await loadInbox(); return res || { conflicts: 0 };
+  }
+  const c = co(), r = r0; if (r.status !== 'richiesta') throw new Error('La richiesta è già stata decisa.');
+  r.status = approve ? 'approvata' : 'rifiutata'; r.decidedByName = data.user.name; r.decidedAt = now(); r.decisionNote = note || '';
+  let n = 0;
+  if (approve) {
+    const em = c.employees.find(x => x.id === r.empId); (em.absences = em.absences || []).push({ id: newId(), from: r.from, to: r.to, kind: r.kind, note: r.note || '' });
+    n = Object.values(c.plans).reduce((k, p) => k + p.shifts.filter(x => x.empId === r.empId && x.date >= r.from && x.date <= r.to).length, 0);
+  }
+  demoNotify(r.empId, 'richiesta-decisa', approve ? 'Richiesta approvata' : 'Richiesta rifiutata', `Dal ${r.from.slice(8)}/${r.from.slice(5, 7)} al ${r.to.slice(8)}/${r.to.slice(5, 7)}: ${approve ? 'approvata' : 'non accolta'}.${note ? ' «' + note + '»' : ''}`);
+  audit(`Richiesta di ${empName(r.empId)} (${r.from} – ${r.to}): ${approve ? 'approvata' : 'rifiutata'}`);
+  return { conflicts: n };
+}
+function leaveCard(r, mode) {
+  const [lbl, cls] = LEAVE_STATUS[r.status] || [r.status, ''];
+  const who = mode === 'mgr' ? `<b>${esc(empName(r.empId))}</b> · ` : '';
+  const decided = r.status === 'approvata' || r.status === 'rifiutata' ? `<span class="note">${esc(r.status === 'approvata' ? 'Approvata' : 'Non accolta')}${r.decidedByName ? ' da ' + esc(r.decidedByName) : ''}${r.decidedAt ? ' · ' + esc(r.decidedAt) : ''}${r.decisionNote ? ' — «' + esc(r.decisionNote) + '»' : ''}</span>` : '';
+  const act = mode === 'mgr' && r.status === 'richiesta' ? `<div class="row lvact"><input type="text" data-lvnote="${esc(r.id)}" placeholder="Nota (facoltativa)" aria-label="Nota per ${esc(empName(r.empId))}" maxlength="300"><button class="pri" data-lvok="${esc(r.id)}">Approva</button><button data-lvno="${esc(r.id)}">Rifiuta</button></div>`
+    : mode === 'mine' && r.status === 'richiesta' ? `<div class="row"><button data-lvcancel="${esc(r.id)}">Annulla la richiesta</button></div>` : '';
+  return `<li class="lvcard"><div class="row" style="justify-content:space-between"><span>${who}<b>${esc(LEAVE_KINDS[r.kind] || r.kind)}</b> · ${esc(rangeTxt(r.from, r.to))}</span><span class="pill ${cls}">${esc(lbl)}</span></div>
+    ${r.note ? `<p class="note" style="margin:2px 0">«${esc(r.note)}»</p>` : ''}${decided}${act}</li>`;
+}
+function viewRequests() {
+  const me = meId(), all = leavesAll(), staff = staffMode(), adm = !staff, canAsk = !!me;
+  const mine = me ? all.filter(r => r.empId === me) : [];
+  const td = today();
+  const form = st.lvForm && canAsk ? `<div class="panel lvform"><h2>Nuova richiesta</h2>
+    <div class="row"><label>Tipo <select id="lvk">${Object.entries(LEAVE_KINDS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
+      <label>Dal <input type="date" id="lvf" value="${td}" min="${td}"></label><label>Al <input type="date" id="lvt" value="${td}" min="${td}"></label></div>
+    <label>Nota (facoltativa)<input type="text" id="lvn" maxlength="300" placeholder="Es. viaggio già prenotato"></label>
+    <p class="warn" id="lverr" role="alert"></p>
+    <div class="row"><button class="pri" id="lvsend">Invia la richiesta</button><button id="lvcancel">Chiudi</button></div>
+    <p class="note" style="margin:0">Le richieste sono per giorni interi. Per un permesso di poche ore scrivi l'orario nella nota.</p></div>` : '';
+  const pending = adm ? all.filter(r => r.status === 'richiesta' && r.empId !== me) : [];
+  const decided = adm ? all.filter(r => r.status !== 'richiesta' && r.empId !== me).slice(0, 30) : [];
+  const note = st.preview && cloud ? '<p class="note">Anteprima: stai vedendo le richieste come le vede la persona. Non si possono inviare da qui.</p>' : '';
+  return `<section class="band"><div class="page"><div class="intro"><h1>${adm ? 'Richieste di ferie e permessi' : 'Ferie e permessi'}</h1>
+    <p class="note">${adm ? 'Le colleghe chiedono qui ferie, permessi e recuperi. Quando approvi, diventano un\'assenza nella loro scheda e il generatore non le mette di turno.' : 'Chiedi ferie, un permesso o un recupero ore: la pianificatrice risponde qui e ti arriva un avviso.'}</p></div>${note}
+    ${adm ? `<div class="panel"><h2>Da decidere${pending.length ? ` <span class="pill warn">${pending.length}</span>` : ''}</h2>${pending.length ? `<ul class="lvlist">${pending.map(r => leaveCard(r, 'mgr')).join('')}</ul>` : '<p class="note">Nessuna richiesta in attesa.</p>'}</div>` : ''}
+    ${form}
+    ${canAsk ? `<div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Le mie richieste</h2>${st.lvForm ? '' : '<button class="pri" id="lvnew"' + (st.preview && cloud ? ' disabled' : '') + '>Nuova richiesta</button>'}</div>
+      ${mine.length ? `<ul class="lvlist">${mine.map(r => leaveCard(r, 'mine')).join('')}</ul>` : '<p class="note">Non hai ancora fatto richieste.</p>'}</div>` : ''}
+    ${adm && decided.length ? `<div class="panel"><h2>Già decise</h2><ul class="lvlist">${decided.map(r => leaveCard(r, 'dec')).join('')}</ul></div>` : ''}
+    ${!canAsk && !adm ? '<div class="empty card"><h1>Account non collegato</h1><p>Il tuo account non è collegato a una persona: chiedi all\'amministratore di collegarlo.</p></div>' : ''}
+  </div></section>`;
+}
+/** Elenco degli avvisi, in una finestra. Toccandone uno si va alla pagina giusta. */
+function openBell() {
+  const f = $('#dlgF'), list = myNotifs().slice(0, 60);
+  f.oninput = null; f.onchange = null;
+  f.innerHTML = `<h2 id="dlgT">Avvisi</h2>${list.length ? `<ul class="notifs">${list.map(n => `<li class="${n.read ? '' : 'new'}"><button type="button" data-nid="${esc(n.id)}"><b>${esc(n.title)}</b><span>${esc(n.body)}</span><small>${esc(n.at)}</small></button></li>`).join('')}</ul>` : '<p class="note">Nessun avviso, per ora.</p>'}
+    <div class="row" style="justify-content:flex-end"><button type="button" id="nAll"${list.some(n => !n.read) ? '' : ' disabled'}>Segna tutti come letti</button><button value="cancel" formnovalidate>Chiudi</button></div>`;
+  f.onclick = async e => {
+    const all = e.target.closest('#nAll'), it = e.target.closest('[data-nid]');
+    if (all) { await markNotifs(list.filter(n => !n.read).map(n => n.id)); return openBell(); }
+    if (!it) return;
+    const n = list.find(x => x.id === it.dataset.nid); if (!n) return;
+    await markNotifs([n.id]); $('#dlg').close();
+    const w = n.ref && n.ref.week;
+    if (n.kind === 'richiesta-nuova' || n.kind === 'richiesta-decisa') st.view = 'requests';
+    else { st.view = staffMode() || myEmp() ? 'mine' : 'month'; if (w) { st.week = w; st.month = w.slice(0, 7); } }
+    render();
+  };
+  $('#dlg').showModal();
+}
+async function markNotifs(ids) {
+  if (!ids.length) return;
+  if (cloud) { st.inbox.notifs.forEach(n => { if (ids.includes(n.id)) n.read = true; }); refreshBell(); try { await D.markRead(ids); } catch (e) { /* si riprova al prossimo caricamento */ } }
+  else { (co().notifs || []).forEach(n => { if (ids.includes(n.id)) n.read = true; }); refreshBell(); }
+}
+setInterval(() => { if (cloud && document.visibilityState === 'visible' && co()) loadInbox(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && cloud && co()) loadInbox(); });
+
 // ---------- Configurazione guidata (primo accesso) e scheda «Per iniziare» ----------
 const SETUP_STEPS = ['Azienda', 'Negozio', 'Persone', 'Regole'];
 const setupHeader = n => `<ol class="steps" aria-label="Passi della configurazione">${SETUP_STEPS.map((t, i) => `<li class="${i + 1 === n ? 'on' : i + 1 < n ? 'done' : ''}"${i + 1 === n ? ' aria-current="step"' : ''}><span aria-hidden="true">${i + 1 < n ? '✓' : i + 1}</span>${t}</li>`).join('')}</ol>`;
@@ -1515,6 +1669,7 @@ function openPublish(m, scope0) {
         ${radio('prov', 'Pubblica come da completare', 'Le colleghe vedono l\'avviso «Orari provvisori» e i turni scoperti come «da assegnare». Potrai ripubblicare quando li completi.')}
         ${adm ? radio('force', 'Pubblica comunque, anche con errori', 'Solo amministratore. Resta nello Storico, con la motivazione.') : ''}
       </fieldset>
+      <label class="inl" style="margin:6px 0 0"><input type="checkbox" id="pbN"${notify ? ' checked' : ''}> Avvisa le colleghe che hanno un account</label>
       ${ne && !adm ? '<p class="note" style="margin:0">Gli errori veri vanno sistemati, oppure li forza un amministratore.</p>' : ''}
       ${mode === 'force' ? `<div class="dblbox"><strong>Attenzione: stai pubblicando con ${ne} ${ne === 1 ? 'errore vero' : 'errori veri'}</strong>
         <ul style="margin:6px 0 0;padding-left:18px">${chk.errs.slice(0, 5).map(i => `<li>${esc(i.msg)}</li>`).join('')}${ne > 5 ? `<li>… e altri ${ne - 5}</li>` : ''}</ul>
@@ -1529,6 +1684,7 @@ function openPublish(m, scope0) {
     if (t.id === 'pbS') { scope = t.value; mode = ''; reason = ''; sure = false; return draw(); }
     if (t.name === 'pbm') { mode = t.value; return draw(); }
     if (t.id === 'pbC') { sure = t.checked; $('#pbOk').disabled = !ready(); }
+    if (t.id === 'pbN') notify = t.checked;
   };
   f.oninput = e => { if (e.target.id === 'pbR') { reason = e.target.value; $('#pbOk').disabled = !ready(); } };
   f.onclick = e => {
@@ -1624,7 +1780,7 @@ function myEmp() {
 // In «I miei turni» anche pianificatori e amministratori vedono solo i turni pubblicati, come un dipendente.
 const src = () => st.preview ? st.preview.data : st.view === 'mine' && st.self ? st.self : co();
 const meId = () => st.preview ? st.preview.empId : role() === 'dipendente' ? co().me : myEmp();
-const STAFF_VIEWS = ['mine', 'month'], TEAM_BASE = ['plan', 'month', 'people', 'stores', 'settings', 'history'];
+const STAFF_VIEWS = ['mine', 'month', 'requests'], TEAM_BASE = ['plan', 'month', 'requests', 'people', 'stores', 'settings', 'history'];
 const teamViews = () => myEmp() ? ['mine', ...TEAM_BASE] : TEAM_BASE;
 async function loadSelf() {
   if (st.selfLoading) return;
@@ -1709,6 +1865,7 @@ function viewMine() {
     <span class="pill ${p ? 'pub' : ''}" role="status">${p ? 'Pubblicato · v' + p.version : 'Non ancora pubblicato'}</span></div>
     <div class="row"><button data-goto="month">Calendario del mese</button></div>
     ${p && p.provisional ? provBanner(p.open) : ''}
+    ${p && (p.publishedAt || (p.versions && p.versions[0] && p.versions[0].at)) ? `<p class="note" style="margin:4px 0 0">Orari aggiornati il ${esc(p.publishedAt || p.versions[0].at)}</p>` : ''}
   </div></div>
   <div class="band" style="padding-top:0"><div class="page">
     ${p ? `<ul class="mylist card">${rows}</ul>` : `<div class="empty card"><h2>Turni non ancora pubblicati</h2><p>Quando i turni di questa settimana saranno pubblicati li troverai qui.</p></div>`}
@@ -1824,10 +1981,11 @@ function render() {
   if (st.preview) pv.innerHTML = `<span>Anteprima: stai vedendo l'app come la vede <b>${esc(empLabel(st.preview.data, st.preview.empId))}</b> (dipendente). Solo turni pubblicati, nessuna modifica.</span><button type="button" id="pvExit">Esci dall'anteprima</button>`;
   document.querySelectorAll('#nav button').forEach(b => { b.hidden = !views.includes(b.dataset.v); if (b.dataset.v === st.view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   document.body.classList.toggle('staff', staff);
-  $('#main').innerHTML = { mine: viewMine, month: viewMonth, plan: viewPlan, people: viewPeople, stores: viewStores, settings: viewSettings, history: viewHistory, setup: viewSetup }[st.view]();
+  $('#main').innerHTML = { mine: viewMine, month: viewMonth, plan: viewPlan, people: viewPeople, stores: viewStores, settings: viewSettings, history: viewHistory, setup: viewSetup, requests: viewRequests }[st.view]();
   $('#nav').hidden = inSetup; document.body.classList.toggle('setup', inSetup);
   document.body.classList.toggle('brushmode', st.view === 'plan' && !!st.brush && !!$('.palette.on'));
   const bar = $('.bar'); if (bar) document.documentElement.style.setProperty('--barh', bar.offsetHeight + 'px');
+  refreshBell();
   persist();
 }
 
@@ -1868,7 +2026,8 @@ async function openCompany(id) {
   if (dip) st.view = 'mine';
   data.companies = [c]; st.cid = id; st.preview = null; st.members = null; st.pubError = null; st.self = null;
   try { localStorage.setItem('tc-company', id); } catch (e) { /* non disponibile */ }
-  render(); setSync('Aggiornato');
+  st.inbox = { leaves: [], notifs: [], loaded: false }; st.lvForm = false;
+  render(); setSync('Aggiornato'); loadInbox();
 }
 async function boot(prefer) {
   try {
@@ -1924,6 +2083,7 @@ $('#main').addEventListener('submit', async e => {
   }
 });
 $('#nav').onclick = e => { const v = e.target.closest('button')?.dataset.v; if (v) { st.addPerson = false; st.addStore = false; st.rulePv = null; if (v === 'mine') st.self = null; st.view = v; render(); $('#main h1')?.setAttribute('tabindex', '-1'); $('#main h1')?.focus(); } };
+$('#bell').onclick = () => openBell();
 $('#main').addEventListener('input', e => { if (st.view === 'setup') setupInput(e); });
 $('#main').addEventListener('click', e => {
   if (st.view === 'setup') return setupClick(e);
@@ -1936,6 +2096,21 @@ $('#main').addEventListener('click', e => {
   if (b.id === 'cancelNew') return boot(st.cid);
   if (b.id === 'mkexample') return createExample().catch(ex => { setSync(ex.message, true); });
   if (!c) return;
+  if (b.id === 'lvnew') { st.lvForm = true; return render(); }
+  if (b.id === 'lvcancel') { st.lvForm = false; return render(); }
+  if (b.id === 'lvsend') return (async () => {
+    const err = $('#lverr');
+    try { st.lvBusy = true; await submitLeave({ kind: $('#lvk').value, from: $('#lvf').value, to: $('#lvt').value, note: $('#lvn').value.trim() }); st.lvForm = false; st.lvBusy = false; render(); toast('Richiesta inviata: ti avviso appena risponde la pianificatrice.'); }
+    catch (ex) { st.lvBusy = false; if (err) err.textContent = ex.message; }
+  })();
+  if (d.lvcancel) return (async () => { try { await cancelLeaveReq(d.lvcancel); render(); toast('Richiesta annullata'); } catch (ex) { toast(ex.message, null, true); } })();
+  if (d.lvok || d.lvno) return (async () => {
+    const id = d.lvok || d.lvno, note = ((document.querySelector(`[data-lvnote="${CSS.escape(id)}"]`) || {}).value || '').trim();
+    try {
+      const res = await decideLeaveReq(id, !!d.lvok, note); render();
+      toast(d.lvok ? (res.conflicts ? `Approvata. Attenzione: ha già ${res.conflicts} ${res.conflicts === 1 ? 'turno' : 'turni'} in quei giorni: sistemali in Turni.` : 'Approvata: ora è un\'assenza nella sua scheda.') : 'Richiesta non accolta', null, !!(d.lvok && res.conflicts));
+    } catch (ex) { toast(ex.message, null, true); }
+  })();
   if (b.id === 'startSetup') { st.setup = { step: 2 }; st.view = 'setup'; return render(); }
   if (b.id === 'startX') return guard(() => { c.settings.onboardingDismissed = true; audit('Scheda «Per iniziare» nascosta'); });
   if (d.goto) { st.view = d.goto; return render(); }
@@ -2374,7 +2549,7 @@ if (cloud) {
   const demoWeek = st.week;
   data.companies.forEach(c => {
     st.cid = c.id;
-    [-14, -7].forEach(k => { st.week = E.addDays(demoWeek, k); doGenerate(); publishPlans([{ w: st.week, p: plan() }], {}, 'settimana'); });
+    [-14, -7].forEach(k => { st.week = E.addDays(demoWeek, k); doGenerate(); publishPlans([{ w: st.week, p: plan() }], {}, 'settimana', { notify: false }); });
     st.week = demoWeek; doGenerate(); c.audit = c.audit.slice(0, 1);
   });
   st.cid = 'az-a'; st.week = demoWeek;

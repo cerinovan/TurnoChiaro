@@ -426,4 +426,95 @@ select pg_temp.ok((select count(*) from stores where company_id = (select v from
 reset role;
 select pg_temp.ok((select count(*) from schedules where company_id = (select v from ids where k = 'B')) >= 0 and (select count(*) from companies where id = (select v from ids where k = 'A')) = 1, 'l''azienda resta');
 
+-- ---------- Richieste di ferie e permessi, notifiche ----------
+-- Bozza con un turno di Giulia il 2 febbraio: la richiesta approvata deve segnalare il conflitto.
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select save_draft((select v from ids where k = 'A'), '10000000-0000-0000-0000-000000000041', '2027-02-01', 1, null, jsonb_build_array(
+  jsonb_build_object('id', gen_random_uuid(), 'empId', :'emp_id', 'storeId', :'store_id', 'date', '2027-02-02', 'templateId', :'tpl_id', 'start', 540, 'end', 900, 'kind', 'required')));
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+select request_leave((select v from ids where k = 'A'), '2027-02-01', '2027-02-05', 'ferie', 'Vacanza') as lv \gset
+select pg_temp.ok((select count(*) from leave_requests where company_id = (select v from ids where k = 'A')) = 1, 'la dipendente vede la sua richiesta');
+select pg_temp.fails(format('select request_leave(%L, %L, %L, %L)', (select v from ids where k = 'A'), '2027-02-03', '2027-02-08', 'permesso'), 'richiesta che si sovrappone a un''altra');
+select pg_temp.fails(format('select request_leave(%L, %L, %L, %L)', (select v from ids where k = 'A'), '2027-03-05', '2027-03-01', 'ferie'), 'richiesta con le date al contrario');
+select pg_temp.fails(format('select request_leave(%L, %L, %L, %L)', (select v from ids where k = 'A'), '2027-03-01', '2027-03-05', 'malattia'), 'tipo di richiesta non valido');
+select pg_temp.fails(format('select request_leave(%L, %L, %L, %L)', (select v from ids where k = 'A'), '2027-03-01', '2028-03-05', 'ferie'), 'periodo troppo lungo');
+select pg_temp.fails(format('insert into leave_requests (company_id, employee_id, from_date, to_date, kind, requested_by) values (%L, %L, %L, %L, %L, %L)', (select v from ids where k = 'A'), :'emp_id', '2027-04-01', '2027-04-02', 'ferie', '00000000-0000-0000-0000-00000000000d'), 'scrivere una richiesta senza passare dalla funzione');
+select pg_temp.fails(format('update leave_requests set status = %L', 'approvata'), 'la dipendente approva da sola');
+select pg_temp.fails(format('select decide_leave(%L, true)', :'lv'), 'la dipendente decide una richiesta');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.ok((select count(*) from leave_requests where company_id = (select v from ids where k = 'A')) = 0, 'un''altra azienda non vede le richieste');
+select pg_temp.fails(format('select decide_leave(%L, true)', :'lv'), 'un''altra azienda decide la richiesta');
+select pg_temp.fails(format('select request_leave(%L, %L, %L, %L)', (select v from ids where k = 'A'), '2027-03-01', '2027-03-02', 'ferie'), 'un account non collegato chiede ferie in A');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select pg_temp.ok((select count(*) from leave_requests) = 1, 'il pianificatore vede la richiesta');
+select pg_temp.ok((select count(*) from notifications where kind = 'richiesta-nuova') = 1, 'il pianificatore riceve l''avviso di nuova richiesta');
+select decide_leave(:'lv', true, 'Buone vacanze') as dec \gset
+select pg_temp.ok((:'dec'::jsonb ->> 'conflicts')::int = 1, 'l''approvazione segnala il turno già presente in quei giorni');
+select pg_temp.ok((select absences from employees where id = :'emp_id') @> '[{"kind": "ferie", "from": "2027-02-01", "to": "2027-02-05"}]', 'la richiesta approvata diventa un''assenza della persona');
+select pg_temp.fails(format('select decide_leave(%L, false)', :'lv'), 'decidere due volte la stessa richiesta');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+select pg_temp.ok((select count(*) from notifications where kind = 'richiesta-decisa' and body like '%approvata%') = 1, 'la dipendente riceve l''esito');
+select pg_temp.ok((select count(*) from notifications where kind = 'richiesta-nuova') = 0, 'la dipendente non riceve gli avvisi dei pianificatori');
+select pg_temp.fails(format('select cancel_leave(%L)', :'lv'), 'annullare una richiesta già approvata');
+select request_leave((select v from ids where k = 'A'), '2027-03-01', '2027-03-03', 'permesso', '') as lv2 \gset
+select cancel_leave(:'lv2');
+select pg_temp.ok((select status from leave_requests where id = :'lv2') = 'annullata', 'la dipendente annulla una richiesta in attesa');
+select pg_temp.fails(format('select decide_leave(%L, true)', :'lv2'), 'decidere una richiesta annullata');
+select pg_temp.ok((select count(*) from employees) = 0, 'la dipendente non legge le persone');
+reset role;
+
+-- Avvisi: si segnano come letti, mai altro; ognuno vede solo i propri.
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+select pg_temp.fails('update notifications set title = ''x''', 'cambiare il testo di un avviso');
+select count(*) as unread from notifications where read_at is null \gset
+update notifications set read_at = now();
+select pg_temp.ok((select count(*) from notifications where read_at is null) = 0 and :unread > 0, 'la dipendente segna i suoi avvisi come letti');
+select pg_temp.fails('update notifications set read_at = null', 'tornare indietro da «letto» a «da leggere»');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+update notifications set read_at = now() where user_id = '00000000-0000-0000-0000-00000000000d';
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.ok((select count(*) from notifications) = 0, 'un''altra azienda non vede avvisi non suoi');
+reset role;
+
+-- Pubblicazione: avvisa chi ha turni nuovi; con la stessa «batch» le settimane si fondono in un solo avviso.
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select save_draft((select v from ids where k = 'A'), '10000000-0000-0000-0000-000000000051', '2027-01-04', 1, null, jsonb_build_array(
+  jsonb_build_object('id', gen_random_uuid(), 'empId', :'emp_id', 'storeId', :'store_id', 'date', '2027-01-04', 'templateId', :'tpl_id', 'start', 540, 'end', 900, 'kind', 'required'),
+  jsonb_build_object('id', gen_random_uuid(), 'empId', :'emp_id', 'storeId', :'store_id', 'date', '2027-01-05', 'templateId', :'tpl_id', 'start', 540, 'end', 900, 'kind', 'required')));
+select save_draft((select v from ids where k = 'A'), '10000000-0000-0000-0000-000000000052', '2027-01-11', 1, null, jsonb_build_array(
+  jsonb_build_object('id', gen_random_uuid(), 'empId', :'emp_id', 'storeId', :'store_id', 'date', '2027-01-12', 'templateId', :'tpl_id', 'start', 540, 'end', 900, 'kind', 'required')));
+select save_draft((select v from ids where k = 'A'), '10000000-0000-0000-0000-000000000053', '2027-01-18', 1, null, jsonb_build_array(
+  jsonb_build_object('id', gen_random_uuid(), 'empId', :'emp_id', 'storeId', :'store_id', 'date', '2027-01-18', 'templateId', :'tpl_id', 'start', 540, 'end', 900, 'kind', 'required')));
+reset role;
+select pg_temp.as_service();
+select finalize_publish('10000000-0000-0000-0000-000000000051', '00000000-0000-0000-0000-00000000000a', 'alice@example.com', '{}', '[]', null, null, null, false, '[]', null, true, 'batch-1');
+select finalize_publish('10000000-0000-0000-0000-000000000052', '00000000-0000-0000-0000-00000000000a', 'alice@example.com', '{}', '[]', null, null, null, true, '[]', null, true, 'batch-1');
+select finalize_publish('10000000-0000-0000-0000-000000000053', '00000000-0000-0000-0000-00000000000a', 'alice@example.com', '{}', '[]', null, null, null, false, '[]', null, false, null);
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+select pg_temp.ok((select count(*) from notifications where batch = 'batch-1') = 1, 'due settimane pubblicate insieme: un solo avviso');
+select pg_temp.ok((select kind || ':' || (ref ->> 'total') || ':' || (ref ->> 'provisional') from notifications where batch = 'batch-1') = 'orari-pubblicati:3:true', 'l''avviso somma i turni e segnala che gli orari sono provvisori');
+select pg_temp.ok((select read_at from notifications where batch = 'batch-1') is null, 'l''avviso nuovo è da leggere');
+select pg_temp.ok((select count(*) from notifications where ref ->> 'week' = '2027-01-18') = 0, 'con «non avvisare» non parte nessun avviso');
+reset role;
+-- Ripubblicazione della prima settimana con un turno spostato (5 gennaio tolto, 6 gennaio nuovo).
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select save_draft((select v from ids where k = 'A'), '10000000-0000-0000-0000-000000000054', '2027-01-04', 2, null, jsonb_build_array(
+  jsonb_build_object('id', gen_random_uuid(), 'empId', :'emp_id', 'storeId', :'store_id', 'date', '2027-01-04', 'templateId', :'tpl_id', 'start', 540, 'end', 900, 'kind', 'required'),
+  jsonb_build_object('id', gen_random_uuid(), 'empId', :'emp_id', 'storeId', :'store_id', 'date', '2027-01-06', 'templateId', :'tpl_id', 'start', 540, 'end', 900, 'kind', 'required')));
+reset role;
+select pg_temp.as_service();
+select finalize_publish('10000000-0000-0000-0000-000000000054', '00000000-0000-0000-0000-00000000000a', 'alice@example.com', '{}', '[]', null, null, null, false, '[]', null, true, 'batch-2');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+select pg_temp.ok((select kind || ':' || (ref ->> 'added') || ':' || (ref ->> 'removed') from notifications where batch = 'batch-2') = 'orari-aggiornati:1:1', 'la ripubblicazione avvisa di 1 turno nuovo e 1 tolto');
+reset role;
+select pg_temp.ok((select count(*) from notifications where company_id = (select v from ids where k = 'A') and user_id <> '00000000-0000-0000-0000-00000000000d' and kind like 'orari-%') = 0, 'gli avvisi di pubblicazione vanno solo a chi ha un account collegato');
+
 \echo 'Tutti i test del database sono passati.'

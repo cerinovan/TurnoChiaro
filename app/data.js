@@ -40,6 +40,18 @@
   /** Solo amministratore (il server lo verifica): svuota tutto il calendario, anche nell'azienda vera. */
   const clearCalendar = cid => client.rpc('clear_calendar', { p_company: cid }).then(must);
   /** Scarta tutte le bozze (pianificatore e amministratore): le versioni pubblicate restano. */
+  // ---------- Richieste di ferie e permessi, avvisi ----------
+  const fmtDT = x => x ? new Date(x).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }) : '';
+  const leaves = cid => client.from('leave_requests').select('*').eq('company_id', cid).order('created_at', { ascending: false }).limit(300).then(must)
+    .then(rows => rows.map(r => ({ id: r.id, empId: r.employee_id, from: r.from_date, to: r.to_date, kind: r.kind, note: r.note, status: r.status,
+      decidedByName: r.decided_by_name || '', decidedAt: fmtDT(r.decided_at), decisionNote: r.decision_note || '', createdAt: fmtDT(r.created_at) })));
+  const requestLeave = (cid, o) => client.rpc('request_leave', { p_company: cid, p_from: o.from, p_to: o.to, p_kind: o.kind, p_note: o.note || '' }).then(must);
+  const cancelLeave = id => client.rpc('cancel_leave', { p_id: id }).then(must);
+  const decideLeave = (id, approve, note) => client.rpc('decide_leave', { p_id: id, p_approve: !!approve, p_note: note || '' }).then(must);
+  const notifications = cid => client.from('notifications').select('id, kind, title, body, ref, created_at, read_at').eq('company_id', cid)
+    .order('created_at', { ascending: false }).limit(60).then(must)
+    .then(rows => rows.map(r => ({ id: r.id, kind: r.kind, title: r.title, body: r.body, ref: r.ref || {}, at: fmtDT(r.created_at), ts: r.created_at, read: !!r.read_at })));
+  const markRead = ids => client.from('notifications').update({ read_at: new Date().toISOString() }).in('id', ids).then(must);
   const discardDrafts = (cid, from) => client.rpc('discard_drafts', { p_company: cid, p_from: from || null }).then(must);
   const deleteTestCompany = cid => client.rpc('delete_test_company', { p_company: cid }).then(must);
   const setMember = (cid, uid, patch) => client.from('memberships').update(patch).eq('company_id', cid).eq('user_id', uid).select().then(must);
@@ -123,7 +135,7 @@
     const sc = scope || {};
     const { data, error } = await client.functions.invoke('publish', { body: { companyId: c.id, scheduleIds: [].concat(plans).map(p => p.scheduleId),
       storeIds: sc.storeIds || null, from: sc.from || null, to: sc.to || null,
-      provisional: !!(opts && opts.provisional), force: !!(opts && opts.force), reason: (opts && opts.reason) || '' } });
+      provisional: !!(opts && opts.provisional), force: !!(opts && opts.force), reason: (opts && opts.reason) || '', notify: !(opts && opts.notify === false) } });
     if (error) {
       let body = null;
       try { body = await error.context.json(); } catch (e) { /* risposta non JSON */ }
@@ -135,5 +147,5 @@
   }
 
   root.TurnoData = { init, user, signIn, signUp, signOut, resetPassword, updatePassword, onAuth, memberships, createCompany,
-    members, claimAccess, canCreateCompany, clearTestCalendar, clearCalendar, discardDrafts, deleteTestCompany, setMember, loadCompany, loadRoster, save, publish };
+    members, claimAccess, canCreateCompany, clearTestCalendar, clearCalendar, discardDrafts, leaves, requestLeave, cancelLeave, decideLeave, notifications, markRead, deleteTestCompany, setMember, loadCompany, loadRoster, save, publish };
 })(typeof self !== 'undefined' ? self : this);
