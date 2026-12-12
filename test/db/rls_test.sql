@@ -501,6 +501,8 @@ select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
 select pg_temp.ok((select count(*) from notifications where batch = 'batch-1') = 1, 'due settimane pubblicate insieme: un solo avviso');
 select pg_temp.ok((select kind || ':' || (ref ->> 'total') || ':' || (ref ->> 'provisional') from notifications where batch = 'batch-1') = 'orari-pubblicati:3:true', 'l''avviso somma i turni e segnala che gli orari sono provvisori');
 select pg_temp.ok((select read_at from notifications where batch = 'batch-1') is null, 'l''avviso nuovo è da leggere');
+select pg_temp.ok((select ref -> 'months' from notifications where batch = 'batch-1') = '["2027-01"]' and (select title from notifications where batch = 'batch-1') = 'Orari di gennaio pubblicati'
+  and (select body from notifications where batch = 'batch-1') like 'Hai 3 turni.%', 'l''avviso dice il mese: «Orari di gennaio pubblicati»');
 select pg_temp.ok((select count(*) from notifications where ref ->> 'week' = '2027-01-18') = 0, 'con «non avvisare» non parte nessun avviso');
 reset role;
 -- Ripubblicazione della prima settimana con un turno spostato (5 gennaio tolto, 6 gennaio nuovo).
@@ -577,5 +579,11 @@ select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
 select delete_leave(:'lv4');
 select pg_temp.ok((select count(*) from leave_requests where id = :'lv4') = 0, 'cancellata anche una richiesta in attesa');
 reset role;
+
+-- ---------- Mesi negli avvisi ----------
+select pg_temp.ok(month_list_text('["2027-01"]') = 'di gennaio' and month_list_text('["2026-12","2027-01"]') = 'di dicembre e gennaio'
+  and month_list_text('["2026-12","2027-01","2027-02"]') = 'di dicembre, gennaio e febbraio' and month_list_text('[]') = 'del periodo', 'i mesi si scrivono in italiano');
+select pg_temp.ok((publication_text('{"updated": true, "added": 2, "removed": 1, "total": 17, "months": ["2026-12"]}'))[1] = 'Il tuo orario di dicembre è cambiato', 'titolo della ripubblicazione con il mese');
+select pg_temp.ok(merge_pub_ref('{"months": ["2026-12"], "total": 1}', '{"months": ["2027-01","2026-12"], "total": 2}') -> 'months' = '["2026-12","2027-01"]', 'unendo due settimane i mesi non si ripetono');
 
 \echo 'Tutti i test del database sono passati.'

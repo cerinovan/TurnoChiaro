@@ -597,9 +597,10 @@ async function publishMonth(m, storeId, opts) {
     { provisional: prov, force: chk.errs.length > 0, reason: chk.errs.length ? opts.reason : '', open, notify: opts.notify !== false });
 }
 /** App dimostrativa: gli stessi avvisi del server (prima pubblicazione o turni cambiati), uno per persona anche per più settimane. */
-const pubText = r => r.updated ? ['Il tuo orario è cambiato', `${r.added} turni nuovi o spostati, ${r.removed} tolti rispetto alla versione precedente. Ora hai ${r.total} turni nel periodo.${r.provisional ? ' Gli orari sono ancora provvisori.' : ''}`]
-  : ['Orari pubblicati', `Hai ${r.total} turni nel periodo pubblicato.${r.provisional ? ' Gli orari sono ancora provvisori.' : ''}`];
-function demoPubNotify(c, p, w, days, sc, provisional, batch) {
+const monthsTxt = ms => { const n = (ms || []).slice().sort().map(m => monthName(m)); return !n.length ? 'del periodo' : 'di ' + (n.length === 1 ? n[0] : n.slice(0, -1).join(', ') + ' e ' + n[n.length - 1]); };
+const pubText = r => r.updated ? [`Il tuo orario ${monthsTxt(r.months)} è cambiato`, `${r.added} turni nuovi o spostati, ${r.removed} tolti rispetto alla versione precedente. Ora hai ${r.total} turni.${r.provisional ? ' Gli orari sono ancora provvisori.' : ''}`]
+  : [`Orari ${monthsTxt(r.months)} pubblicati`, `Hai ${r.total} turni.${r.provisional ? ' Gli orari sono ancora provvisori.' : ''}`];
+function demoPubNotify(c, p, w, days, sc, provisional, batch, month) {
   const prevKeys = p.pubShiftsByKey || {}, stores = c.stores.filter(x => !sc || sc.includes(x.id)), sig = x => x.storeId + '|' + x.date + '|' + x.templateId;
   const had = stores.some(x => days.some(d => prevKeys[x.id + '|' + d]));
   const oldL = had ? stores.flatMap(x => days.flatMap(d => prevKeys[x.id + '|' + d] || [])) : [];
@@ -609,9 +610,9 @@ function demoPubNotify(c, p, w, days, sc, provisional, batch) {
     const oldS = new Set(od.map(sig)), newS = new Set(nw.map(sig));
     const add = nw.filter(x => !oldS.has(sig(x))).length, rem = od.filter(x => !newS.has(sig(x))).length;
     if (had ? add + rem === 0 : nw.length === 0) return;
-    const part = { updated: had, provisional, total: nw.length, added: add, removed: rem, week: w };
+    const part = { updated: had, provisional, total: nw.length, added: add, removed: rem, week: w, months: [month] };
     const prev = (c.notifs = c.notifs || []).find(n => n.batch === batch && n.to === e.id);
-    if (prev) { const r = prev.ref; r.updated = r.updated || part.updated; r.provisional = r.provisional || part.provisional; r.total += part.total; r.added += part.added; r.removed += part.removed; r.week = r.week < part.week ? r.week : part.week;
+    if (prev) { const r = prev.ref; r.updated = r.updated || part.updated; r.provisional = r.provisional || part.provisional; r.total += part.total; r.added += part.added; r.removed += part.removed; r.week = r.week < part.week ? r.week : part.week; r.months = [...new Set([...(r.months || []), month])].sort();
       [prev.title, prev.body] = pubText(r); prev.kind = r.updated ? 'orari-aggiornati' : 'orari-pubblicati'; prev.read = false; prev.at = now(); return; }
     const [title, body] = pubText(part);
     c.notifs.unshift({ id: newId(), to: e.id, batch, kind: had ? 'orari-aggiornati' : 'orari-pubblicati', title, body, ref: part, at: now(), ts: new Date().toISOString(), read: false });
@@ -635,7 +636,7 @@ async function publishPlans(items, scope, label, opts) {
       from: whole ? null : days[0], to: whole ? null : days[days.length - 1], summary: E.summary(E.resolveInput(c, w), p.shifts),
       provisional: !!opts.provisional, forced: opts.force ? opts.reason || '' : '',
       snapshot: JSON.stringify({ templates: c.templates, settings: c.settings }) });
-    if (opts.notify !== false) demoPubNotify(c, p, w, days, sc, !!opts.provisional, batch);
+    if (opts.notify !== false) demoPubNotify(c, p, w, days, sc, !!opts.provisional, batch, whole ? E.addDays(w, 3).slice(0, 7) : days[0].slice(0, 7));
     p.provisional = !!opts.provisional; p.pubOpenByKey = p.pubOpenByKey || {};
     p.status = 'pubblicato'; p.unlocked = false; p.pubStores = sc; p.pubFrom = whole ? null : days[0]; p.pubTo = whole ? null : days[days.length - 1]; p.pubVersion = p.version;
     p.pubByStore = p.pubByStore || {}; p.pubShiftsByKey = p.pubShiftsByKey || {};
@@ -1393,7 +1394,7 @@ function openBell() {
     await markNotifs([n.id]); $('#dlg').close();
     const w = n.ref && n.ref.week;
     if (n.kind === 'richiesta-nuova' || n.kind === 'richiesta-decisa') st.view = 'requests';
-    else { st.view = staffMode() || myEmp() ? 'mine' : 'month'; if (w) { st.week = w; st.month = w.slice(0, 7); } }
+    else { st.view = 'month'; const mo = n.ref && n.ref.months && n.ref.months[0]; if (w) st.week = w; st.month = mo || (w ? w.slice(0, 7) : st.month); }
     render();
   };
   $('#dlg').showModal();
@@ -1455,10 +1456,11 @@ function pushBar() {
 }
 /** Apre la pagina indicata da una notifica: ./?go=mine|requests|month&w=AAAA-MM-GG */
 function applyGo(search) {
-  const q = new URLSearchParams(search || ''), go = q.get('go'), w = q.get('w');
+  const q = new URLSearchParams(search || ''), go = q.get('go'), w = q.get('w'), mm = q.get('m');
   if (!go || !co()) return false;
   const ok = ['mine', 'requests', 'month'].includes(go); if (!ok) return false;
   st.view = go; st.preview = null; if (w && /^\d{4}-\d{2}-\d{2}$/.test(w)) { st.week = w; st.month = w.slice(0, 7); }
+  if (mm && /^\d{4}-\d{2}$/.test(mm)) st.month = mm;
   try { history.replaceState(null, '', location.pathname); } catch (e) { /* non disponibile */ }
   return true;
 }

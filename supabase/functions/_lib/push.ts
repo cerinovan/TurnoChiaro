@@ -19,7 +19,7 @@ export async function vapidKeys(service: any): Promise<{ publicKey: string; priv
   return k;
 }
 
-const VIEW: Record<string, string> = { 'orari-pubblicati': 'mine', 'orari-aggiornati': 'mine', 'richiesta-nuova': 'requests', 'richiesta-decisa': 'requests' };
+const VIEW: Record<string, string> = { 'orari-pubblicati': 'month', 'orari-aggiornati': 'month', 'richiesta-nuova': 'requests', 'richiesta-decisa': 'requests' };
 
 async function deliver(service: any, subs: any[], payload: string): Promise<number> {
   let sent = 0;
@@ -48,8 +48,8 @@ export async function sendPending(service: any): Promise<{ sent: number }> {
   for (const n of rows) {
     const mine = (subs || []).filter((s: any) => s.user_id === n.user_id);
     if (!mine.length) continue;
-    const week = n.ref && n.ref.week ? `&w=${encodeURIComponent(n.ref.week)}` : '';
-    const payload = JSON.stringify({ title: n.title, body: n.body, tag: n.id, url: `./?go=${VIEW[n.kind] || 'mine'}${week}` });
+    const month = n.ref && Array.isArray(n.ref.months) && n.ref.months[0] ? `&m=${encodeURIComponent(n.ref.months[0])}` : n.ref && n.ref.week ? `&w=${encodeURIComponent(n.ref.week)}` : '';
+    const payload = JSON.stringify({ title: n.title, body: n.body, tag: n.id, url: `./?go=${VIEW[n.kind] || 'month'}${VIEW[n.kind] === 'requests' ? '' : month}` });
     sent += await deliver(service, mine, payload);
   }
   return { sent };
