@@ -86,6 +86,8 @@ padding:max(10px,env(safe-area-inset-top,0px)) max(4vw,16px) 10px;display:flex;f
 .absadd{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-top:8px}.absadd label{display:grid;gap:2px;font-size:13px}
 .meter small.abs{font-size:11px;font-weight:700;color:#8a5200;background:#fff1cf;border-radius:999px;padding:1px 7px;margin-left:4px;text-decoration:none;display:inline-block}
 .mk.rest.abs{text-decoration:underline dotted}
+.pickbar{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end;margin:6px 0 12px}
+.pickbar .grow{flex:1 1 220px;display:grid;gap:4px;font-weight:600}.pickbar select{width:100%}
 .colrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0 2px}
 button.sw{width:26px;height:26px;min-height:0;padding:0;border-radius:50%;background:var(--sw);border:2px solid #fff;box-shadow:0 0 0 1px #c9c9d6}
 button.sw.on{box-shadow:0 0 0 3px var(--ink)}
@@ -910,10 +912,14 @@ function absencesHtml(e) {
 }
 function viewPeople() {
   const c = co(), inp = input(), sum = E.summary(inp, plan().shifts), adm = isAdmin();
-  const add = adm ? `<div class="panel"><h2>Nuova persona</h2><div class="row"><input type="text" id="pf" aria-label="Nome" placeholder="Nome"><input type="text" id="pl" aria-label="Cognome" placeholder="Cognome">
+  const add = adm && st.addPerson ? `<div class="panel"><h2>Nuova persona</h2><div class="row"><input type="text" id="pf" aria-label="Nome" placeholder="Nome"><input type="text" id="pl" aria-label="Cognome" placeholder="Cognome">
     <select id="pb" aria-label="Negozio base"><option value="">Negozio base…</option>${c.stores.filter(s => s.active !== false).map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select>
-    <label class="inl">Ore a settimana <input type="number" id="pt" inputmode="decimal" min="1" max="60" step="0.5" value="${E.employeeTarget(c, { profile: {} }, st.week).value / 60}" style="width:5.5em" aria-label="Ore a settimana, abituali"></label><button id="padd" class="pri">Aggiungi</button></div></div>` : '';
-  return `<section class="band"><div class="page"><div class="intro"><h1>Persone</h1><p class="note">Target, disponibilità e limiti per la settimana ${dlabel(st.week)}. I valori vuoti ereditano dal livello superiore. Disponibilità: «09:00–15:00», più intervalli separati da virgola, «no» per non disponibile.</p></div>${add}` + c.employees.map(e => {
+    <label class="inl">Ore a settimana <input type="number" id="pt" inputmode="decimal" min="1" max="60" step="0.5" value="${E.employeeTarget(c, { profile: {} }, st.week).value / 60}" style="width:5.5em" aria-label="Ore a settimana, abituali"></label><button id="padd" class="pri">Aggiungi</button><button type="button" id="pcancel">Annulla</button></div></div>` : '';
+  // Una sola persona alla volta: si sceglie da un menu; accanto, il pulsante per aggiungerne una nuova.
+  if (!c.employees.some(e => e.id === st.person)) st.person = (c.employees.find(e => e.active !== false) || c.employees[0] || {}).id;
+  const opt = e => `<option value="${esc(e.id)}"${e.id === st.person ? ' selected' : ''}>${esc((e.firstName + ' ' + (e.lastName || '')).trim())}</option>`;
+  const picker = `<div class="pickbar"><label class="grow">Persona <select id="psel" aria-label="Persona da gestire">${c.employees.filter(e => e.active !== false).map(opt).join('')}${c.employees.some(e => e.active === false) ? `<optgroup label="Non attive">${c.employees.filter(e => e.active === false).map(opt).join('')}</optgroup>` : ''}</select></label>${adm ? `<button type="button" id="pnew" class="pri">${st.addPerson ? 'Chiudi' : '+ Nuova persona'}</button>` : ''}</div>`;
+  return `<section class="band"><div class="page"><div class="intro"><h1>Persone</h1><p class="note">Target, disponibilità e limiti per la settimana ${dlabel(st.week)}. I valori vuoti ereditano dal livello superiore. Disponibilità: «09:00–15:00», più intervalli separati da virgola, «no» per non disponibile.</p></div>${picker}${add}` + (c.employees.length ? '' : '<p class="note">Nessuna persona: aggiungine una con «+ Nuova persona».</p>') + c.employees.filter(e => e.id === st.person).map(e => {
     const t = E.employeeTarget(c, e, st.week), exc = E.exceptionFor(c, e.id, st.week), s = sum.find(x => x.empId === e.id) || { assigned: 0 };
     const usual = E.employeeTarget(c, { profile: e.profile }, st.week);
     const quick = E.allowedTargets(c).map(v => `<button type="button" class="chipbtn${v === t.value ? ' on' : ''}" data-tq="${esc(e.id)}|${v}">${v / 60}</button>`).join('');
@@ -1667,7 +1673,7 @@ $('#main').addEventListener('submit', async e => {
     btn.disabled = false;
   }
 });
-$('#nav').onclick = e => { const v = e.target.closest('button')?.dataset.v; if (v) { if (v === 'mine') st.self = null; st.view = v; render(); $('#main h1')?.setAttribute('tabindex', '-1'); $('#main h1')?.focus(); } };
+$('#nav').onclick = e => { const v = e.target.closest('button')?.dataset.v; if (v) { st.addPerson = false; if (v === 'mine') st.self = null; st.view = v; render(); $('#main h1')?.setAttribute('tabindex', '-1'); $('#main h1')?.focus(); } };
 $('#main').addEventListener('click', e => {
   const md = e.target.closest('[data-mday]');
   if (md && !e.target.closest('button')) { st.mday = md.dataset.mday; render(); return $('#mdet')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
@@ -1738,10 +1744,13 @@ $('#main').addEventListener('click', e => {
     audit(`Negozio aggiunto: ${name}`);
   });
   if (d.sact) return guard(() => { const s = c.stores.find(x => x.id === d.sact); s.active = s.active === false; audit(`${s.name}: ${s.active ? 'riattivato' : 'disattivato'}`); });
+  if (b.id === 'pnew') { st.addPerson = !st.addPerson; render(); return $('#pf')?.focus(); }
+  if (b.id === 'pcancel') { st.addPerson = false; return render(); }
   if (b.id === 'padd') return guard(() => {
     const first = $('#pf').value.trim(); if (!first) throw new Error('Inserisci il nome.');
     let n = c.employees.length + 1, code; do { code = 'P' + String(n++).padStart(3, '0'); } while (c.employees.some(x => x.code === code));
-    c.employees.push({ id: newId(), code, firstName: first, lastName: $('#pl').value.trim(), baseStoreId: $('#pb').value || null, role: '', active: true,
+    const nid = newId(); st.person = nid; st.addPerson = false;
+    c.employees.push({ id: nid, code, firstName: first, lastName: $('#pl').value.trim(), baseStoreId: $('#pb').value || null, role: '', active: true,
       profile: { defaultTarget: hoursToMin($('#pt').value), templateIds: null, storeIds: null }, availability: {}, weeks: {},
       limits: { maxDays: { enabled: false, value: 6 }, minRestMinutes: { enabled: false, value: 660 }, maxConsecutiveDays: { enabled: false, value: 6 } } });
     audit(`Persona aggiunta: ${first} ${$('#pl').value.trim()}`);
@@ -2012,6 +2021,7 @@ $('#main').addEventListener('contextmenu', e => { if (dndOn() && e.target.closes
 $('#main').addEventListener('change', e => {
   const t = e.target, d = t.dataset, c = co();
   if (t.id === 'fstore') { st.store = t.value; return render(); }
+  if (t.id === 'psel') { st.person = t.value; return render(); }
   if (t.id === 'hl') { st.hl = t.value; return render(); }
   if (t.id === 'rest') { st.rest = t.checked; return render(); }
   if (t.id === 'mnotes') { try { localStorage.setItem(NOTES_KEY, t.checked ? 'si' : 'no'); } catch { /* memoria non disponibile */ } return render(); }
