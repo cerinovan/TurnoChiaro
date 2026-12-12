@@ -8,6 +8,7 @@
 //    - errori veri (sovrapposizioni, indisponibilità, limiti…): solo un amministratore, con `force: true` e una motivazione.
 // I file in ../_shared sono copiati da app/ prima del deploy (vedi scripts/prepare-functions.sh).
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
+import { sendPending } from '../_lib/push.ts';
 import '../_shared/engine.js';
 import '../_shared/adapter.js';
 
@@ -89,6 +90,8 @@ Deno.serve(async (req) => {
       });
       if (error) return reply(409, { error: error.message });
     }
+    // Notifiche sul telefono per gli avvisi appena creati (un errore qui non annulla la pubblicazione).
+    if (body.notify !== false) { try { await sendPending(service); } catch (_e) { /* si riprova al prossimo invio */ } }
     return reply(200, { ok: true, versions: jobs.map(j => j.sched.version) });
   } catch (err) {
     return reply(500, { error: (err as Error).message });

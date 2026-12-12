@@ -45,12 +45,19 @@
   const leaves = cid => client.from('leave_requests').select('*').eq('company_id', cid).order('created_at', { ascending: false }).limit(300).then(must)
     .then(rows => rows.map(r => ({ id: r.id, empId: r.employee_id, from: r.from_date, to: r.to_date, kind: r.kind, note: r.note, status: r.status,
       decidedByName: r.decided_by_name || '', decidedAt: fmtDT(r.decided_at), decisionNote: r.decision_note || '', createdAt: fmtDT(r.created_at) })));
-  const requestLeave = (cid, o) => client.rpc('request_leave', { p_company: cid, p_from: o.from, p_to: o.to, p_kind: o.kind, p_note: o.note || '' }).then(must);
+  const requestLeave = (cid, o) => client.rpc('request_leave', { p_company: cid, p_from: o.from, p_to: o.to, p_kind: o.kind, p_note: o.note || '' }).then(must).then(r => { flushPush(); return r; });
   const cancelLeave = id => client.rpc('cancel_leave', { p_id: id }).then(must);
-  const decideLeave = (id, approve, note) => client.rpc('decide_leave', { p_id: id, p_approve: !!approve, p_note: note || '' }).then(must);
+  const decideLeave = (id, approve, note) => client.rpc('decide_leave', { p_id: id, p_approve: !!approve, p_note: note || '' }).then(must).then(r => { flushPush(); return r; });
   const notifications = cid => client.from('notifications').select('id, kind, title, body, ref, created_at, read_at').eq('company_id', cid)
     .order('created_at', { ascending: false }).limit(60).then(must)
     .then(rows => rows.map(r => ({ id: r.id, kind: r.kind, title: r.title, body: r.body, ref: r.ref || {}, at: fmtDT(r.created_at), ts: r.created_at, read: !!r.read_at })));
+  // ---------- Notifiche sul telefono ----------
+  const pushCall = (action) => client.functions.invoke('push', { body: { action } }).then(r => { if (r.error) throw new Error(r.error.message); return r.data; });
+  const pushKey = () => pushCall('key').then(d => d.publicKey);
+  const pushTest = () => pushCall('test');
+  const flushPush = () => pushCall('flush').catch(() => null);   // dopo una richiesta o una decisione; un errore non blocca niente
+  const savePush = sub => client.rpc('save_push_subscription', { p_endpoint: sub.endpoint, p_p256dh: sub.keys.p256dh, p_auth: sub.keys.auth, p_user_agent: (navigator.userAgent || '').slice(0, 300) }).then(must);
+  const removePush = endpoint => client.from('push_subscriptions').delete().eq('endpoint', endpoint).then(must);
   const markRead = ids => client.from('notifications').update({ read_at: new Date().toISOString() }).in('id', ids).then(must);
   const discardDrafts = (cid, from) => client.rpc('discard_drafts', { p_company: cid, p_from: from || null }).then(must);
   const deleteTestCompany = cid => client.rpc('delete_test_company', { p_company: cid }).then(must);
@@ -147,5 +154,5 @@
   }
 
   root.TurnoData = { init, user, signIn, signUp, signOut, resetPassword, updatePassword, onAuth, memberships, createCompany,
-    members, claimAccess, canCreateCompany, clearTestCalendar, clearCalendar, discardDrafts, leaves, requestLeave, cancelLeave, decideLeave, notifications, markRead, deleteTestCompany, setMember, loadCompany, loadRoster, save, publish };
+    members, claimAccess, canCreateCompany, clearTestCalendar, clearCalendar, discardDrafts, leaves, requestLeave, cancelLeave, decideLeave, notifications, markRead, pushKey, pushTest, flushPush, savePush, removePush, deleteTestCompany, setMember, loadCompany, loadRoster, save, publish };
 })(typeof self !== 'undefined' ? self : this);

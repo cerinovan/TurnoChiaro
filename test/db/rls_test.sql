@@ -517,4 +517,33 @@ select pg_temp.ok((select kind || ':' || (ref ->> 'added') || ':' || (ref ->> 'r
 reset role;
 select pg_temp.ok((select count(*) from notifications where company_id = (select v from ids where k = 'A') and user_id <> '00000000-0000-0000-0000-00000000000d' and kind like 'orari-%') = 0, 'gli avvisi di pubblicazione vanno solo a chi ha un account collegato');
 
+-- ---------- Notifiche sul telefono ----------
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+select pg_temp.fails('select count(*) from push_keys', 'un utente legge le chiavi del servizio');
+select save_push_subscription('https://push.example.com/send/abc', repeat('p', 87), repeat('a', 22), 'iPhone');
+select pg_temp.ok((select count(*) from push_subscriptions) = 1, 'il dispositivo registra la propria iscrizione');
+select save_push_subscription('https://push.example.com/send/abc', repeat('q', 87), repeat('b', 22), 'iPhone 2');
+select pg_temp.ok((select count(*) from push_subscriptions) = 1 and (select p256dh from push_subscriptions) = repeat('q', 87), 'registrare di nuovo lo stesso dispositivo aggiorna l''iscrizione');
+select pg_temp.fails(format('select save_push_subscription(%L, %L, %L)', 'http://insicuro.example.com/x', repeat('p', 87), repeat('a', 22)), 'un indirizzo non https');
+select pg_temp.fails(format('select save_push_subscription(%L, %L, %L)', 'https://push.example.com/x', 'corta', repeat('a', 22)), 'una chiave troppo corta');
+select pg_temp.fails(format('insert into push_subscriptions (user_id, endpoint, p256dh, auth) values (%L, %L, %L, %L)', '00000000-0000-0000-0000-00000000000d', 'https://x.example.com/1', repeat('p', 87), repeat('a', 22)), 'scrivere l''iscrizione senza la funzione');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select pg_temp.ok((select count(*) from push_subscriptions) = 0, 'un altro utente non vede le iscrizioni altrui');
+select pg_temp.fails('select claim_push_notifications()', 'un utente prende gli avvisi da inviare');
+delete from push_subscriptions;
+reset role;
+select pg_temp.ok((select count(*) from push_subscriptions) = 1, 'un altro utente non cancella le iscrizioni altrui');
+-- Il servizio prende gli avvisi non ancora inviati, una volta sola.
+select pg_temp.as_service();
+select count(*) as n1 from claim_push_notifications(1440) \gset
+select count(*) as n2 from claim_push_notifications(1440) \gset
+select pg_temp.ok(:n1 > 0 and :n2 = 0, 'ogni avviso va al telefono una sola volta');
+reset role;
+-- Un dispositivo condiviso passa all'utente che lo registra per ultimo.
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select save_push_subscription('https://push.example.com/send/abc', repeat('p', 87), repeat('a', 22), 'iPhone');
+reset role;
+select pg_temp.ok((select user_id from push_subscriptions where endpoint = 'https://push.example.com/send/abc') = '00000000-0000-0000-0000-00000000000b', 'un telefono condiviso passa all''ultimo utente');
+
 \echo 'Tutti i test del database sono passati.'

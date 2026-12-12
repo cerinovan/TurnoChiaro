@@ -45,3 +45,4 @@ jobs:
         run: |
           scripts/prepare-functions.sh
           supabase functions deploy publish --project-ref "$PROJECT_REF"
+          supabase functions deploy push --project-ref "$PROJECT_REF"

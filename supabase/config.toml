@@ -8,3 +8,6 @@ site_url = "http://localhost:8080"
 
 [functions.publish]
 verify_jwt = true
+
+[functions.push]
+verify_jwt = true

@@ -69,6 +69,13 @@ nulla. Per rifiutare già la registrazione delle email che non sono in nessuna s
 `hook_before_user_created` → **Create/Save**. Chi prova a registrarsi con un'altra email vede il messaggio «Questo indirizzo
 non è tra le persone di nessuna azienda». Se la tua scheda di Supabase non offre questo hook, l'app funziona lo stesso.
 
+## Notifiche sul telefono
+Non serve nessuna configurazione: il servizio `push` viene pubblicato insieme a quello di pubblicazione (stesso passaggio su GitHub)
+e **crea da solo le chiavi** la prima volta che qualcuno attiva le notifiche (restano nella tabella `push_keys`, che nessun utente
+può leggere). Ogni persona le attiva dal proprio dispositivo (campanella → *Attiva le notifiche*). Su iPhone servono iOS 16.4 o più
+recente e l'app aggiunta alla schermata Home. Per controllare che funzioni: campanella → *Invia una prova*.
+Se cancelli la riga in `push_keys` le chiavi si ricreano, ma tutti dovranno riattivare le notifiche.
+
 ## Costi e limiti del piano gratuito
 - Supabase gratuito: il progetto **va in pausa dopo una settimana senza utilizzo**; si riattiva dal pannello Supabase
   (Restore project). Il piano Pro (circa 25 $/mese) non va in pausa e include backup giornalieri.

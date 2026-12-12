@@ -289,6 +289,7 @@ details.adv{margin-top:12px}
 button.bell{position:relative;min-height:40px;min-width:40px;padding:0 8px;display:inline-grid;place-items:center}button.bell svg{width:20px;height:20px}.bn{position:absolute;top:2px;right:0;min-width:18px;height:18px;border-radius:9px;background:var(--red);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;padding:0 4px}
 .nb{position:absolute;top:-2px;right:-2px;min-width:17px;height:17px;border-radius:9px;background:var(--red);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;padding:0 4px}.tabs button{position:relative}
 .lvform .row:first-of-type{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:end}@media(max-width:700px){.lvform .row:first-of-type{grid-template-columns:1fr}}.lvform label{margin:0}.lvform label{display:grid;gap:4px;margin-bottom:8px}.lvform input,.lvform select{width:100%}
+.pushbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#eef0ff;border:1px solid #c7c2ff;border-radius:12px;padding:10px 14px;margin:12px 16px;font-size:14px}.pushbar>span{flex:1;min-width:14em}.pushbox{border-top:1px solid var(--line);margin-top:12px;padding-top:10px;display:grid;gap:8px}
 .lvlist,.notifs{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}.lvcard{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:grid;gap:6px}.lvact{align-items:center}.lvact input{flex:1;min-width:10em}
 .notifs li button{width:100%;text-align:left;display:grid;gap:2px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:#fff}.notifs li.new button{background:#eef0ff;border-color:#c7c2ff}.notifs li small{color:var(--mute)}
 .steps{list-style:none;display:flex;gap:6px;flex-wrap:wrap;padding:0;margin:0 0 14px;font-size:13px}.steps li{display:flex;align-items:center;gap:6px;color:var(--mute);padding:4px 10px 4px 4px;border-radius:99px;background:var(--soft)}.steps li>span{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:12px;background:#fff}.steps li.on{background:var(--brand);color:#fff;font-weight:700}.steps li.on>span{color:var(--brand)}.steps li.done>span{background:var(--okbg);color:var(--ok)}
@@ -1311,7 +1312,7 @@ function viewRequests() {
   const pending = adm ? all.filter(r => r.status === 'richiesta' && r.empId !== me) : [];
   const decided = adm ? all.filter(r => r.status !== 'richiesta' && r.empId !== me).slice(0, 30) : [];
   const note = st.preview && cloud ? '<p class="note">Anteprima: stai vedendo le richieste come le vede la persona. Non si possono inviare da qui.</p>' : '';
-  return `<section class="band"><div class="page"><div class="intro"><h1>${adm ? 'Richieste di ferie e permessi' : 'Ferie e permessi'}</h1>
+  return `<div id="pushbarHost">${pushBar()}</div><section class="band"><div class="page"><div class="intro"><h1>${adm ? 'Richieste di ferie e permessi' : 'Ferie e permessi'}</h1>
     <p class="note">${adm ? 'Le colleghe chiedono qui ferie, permessi e recuperi. Quando approvi, diventano un\'assenza nella loro scheda e il generatore non le mette di turno.' : 'Chiedi ferie, un permesso o un recupero ore: la pianificatrice risponde qui e ti arriva un avviso.'}</p></div>${note}
     ${adm ? `<div class="panel"><h2>Da decidere${pending.length ? ` <span class="pill warn">${pending.length}</span>` : ''}</h2>${pending.length ? `<ul class="lvlist">${pending.map(r => leaveCard(r, 'mgr')).join('')}</ul>` : '<p class="note">Nessuna richiesta in attesa.</p>'}</div>` : ''}
     ${form}
@@ -1326,9 +1327,19 @@ function openBell() {
   const f = $('#dlgF'), list = myNotifs().slice(0, 60);
   f.oninput = null; f.onchange = null;
   f.innerHTML = `<h2 id="dlgT">Avvisi</h2>${list.length ? `<ul class="notifs">${list.map(n => `<li class="${n.read ? '' : 'new'}"><button type="button" data-nid="${esc(n.id)}"><b>${esc(n.title)}</b><span>${esc(n.body)}</span><small>${esc(n.at)}</small></button></li>`).join('')}</ul>` : '<p class="note">Nessun avviso, per ora.</p>'}
+    ${cloud ? `<div class="pushbox" id="pushbox">${pushBoxInner()}</div>` : ''}
     <div class="row" style="justify-content:flex-end"><button type="button" id="nAll"${list.some(n => !n.read) ? '' : ' disabled'}>Segna tutti come letti</button><button value="cancel" formnovalidate>Chiudi</button></div>`;
   f.onclick = async e => {
-    const all = e.target.closest('#nAll'), it = e.target.closest('[data-nid]');
+    const all = e.target.closest('#nAll'), it = e.target.closest('[data-nid]'), pb = e.target.closest('#pushOn, #pushOff, #pushTest');
+    if (pb) {
+      pb.disabled = true;
+      try {
+        if (pb.id === 'pushOn') { await enablePush(); toast('Notifiche attivate su questo dispositivo.'); }
+        else if (pb.id === 'pushOff') { await disablePush(); toast('Notifiche disattivate su questo dispositivo.'); }
+        else { const r = await D.pushTest(); toast(r.sent ? 'Prova inviata: dovrebbe arrivare tra qualche secondo.' : 'Non è partita: riattiva le notifiche e riprova.', null, !r.sent); }
+      } catch (ex) { toast(ex.message, null, true); }
+      repaintPush(); return;
+    }
     if (all) { await markNotifs(list.filter(n => !n.read).map(n => n.id)); return openBell(); }
     if (!it) return;
     const n = list.find(x => x.id === it.dataset.nid); if (!n) return;
@@ -1347,6 +1358,64 @@ async function markNotifs(ids) {
 }
 setInterval(() => { if (cloud && document.visibilityState === 'visible' && co()) loadInbox(); }, 60000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && cloud && co()) loadInbox(); });
+
+// ---------- Notifiche sul telefono (Web Push) ----------
+const b64u8 = x => { const pad = '='.repeat((4 - x.length % 4) % 4), raw = atob((x + pad).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(raw, ch => ch.charCodeAt(0)); };
+const iosDev = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandalone = () => navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+st.push = st.push || { ready: false, supported: false, on: false, perm: 'default' };
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+async function refreshPush() {
+  const sup = cloud && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  st.push = { ready: true, supported: !!sup, on: false, perm: 'Notification' in window ? Notification.permission : 'denied' };
+  if (sup) { try { const reg = await withTimeout(navigator.serviceWorker.ready, 2500); st.push.on = Notification.permission === 'granted' && !!(await reg.pushManager.getSubscription()); } catch (e) { st.push.supported = false; } }
+  repaintPush();
+}
+function repaintPush() { const el = $('#pushbox'); if (el) el.innerHTML = pushBoxInner(); if (['mine', 'requests'].includes(st.view) && !$('#dlg').open) { const bar = $('#pushbarHost'); if (bar) bar.innerHTML = pushBar(); } }
+async function enablePush() {
+  if (!cloud) throw new Error('Le notifiche si attivano nell\'app vera, non in quella dimostrativa.');
+  if (iosDev && !isStandalone()) throw new Error('Sull\'iPhone prima aggiungi l\'app alla schermata Home.');
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') { await refreshPush(); throw new Error('Permesso non dato. Puoi cambiarlo dalle impostazioni del telefono.'); }
+  const reg = await withTimeout(navigator.serviceWorker.ready, 5000), key = b64u8(await D.pushKey());
+  let sub = await reg.pushManager.getSubscription();
+  try { sub = sub || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }); }
+  catch (e) { const old = await reg.pushManager.getSubscription(); if (old) await old.unsubscribe(); sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }); }
+  await D.savePush(sub.toJSON());
+  try { localStorage.removeItem('tc-push-no'); } catch (e) { /* non disponibile */ }
+  await refreshPush();
+}
+async function disablePush() {
+  const reg = await withTimeout(navigator.serviceWorker.ready, 5000), sub = await reg.pushManager.getSubscription();
+  if (sub) { try { await D.removePush(sub.endpoint); } catch (e) { /* il server toglierà l'iscrizione quando non risponde più */ } await sub.unsubscribe(); }
+  await refreshPush();
+}
+function pushBoxInner() {
+  const p = st.push; if (!cloud || !p.ready) return '';
+  if (iosDev && !isStandalone()) return '<p class="note" style="margin:0"><b>Notifiche sul telefono.</b> Sull\'iPhone vanno attivate dall\'app installata: tocca <b>Condividi</b> → <b>Aggiungi alla schermata Home</b>, apri Turnochiaro da lì e torna qui.</p>';
+  if (!p.supported) return '<p class="note" style="margin:0"><b>Notifiche sul telefono.</b> Questo dispositivo o browser non le supporta.</p>';
+  if (p.perm === 'denied') return '<p class="note" style="margin:0"><b>Notifiche sul telefono.</b> Sono bloccate: riattivale dalle impostazioni del telefono (Notifiche → Turnochiaro), poi torna qui.</p>';
+  if (p.on) return '<p style="margin:0">✓ <b>Notifiche attive</b> su questo dispositivo.</p><div class="row"><button type="button" id="pushTest">Invia una prova</button><button type="button" id="pushOff">Disattiva</button></div>';
+  return '<p style="margin:0"><b>Notifiche sul telefono.</b> Ricevi subito un avviso quando cambia il tuo orario o c\'è una risposta.</p><div class="row"><button type="button" class="pri" id="pushOn">Attiva le notifiche</button></div>';
+}
+/** Invito a vivere le notifiche, in cima a «I miei turni» e «Richieste», finché non sono attive né rifiutate. */
+function pushBar() {
+  const p = st.push; if (!cloud || st.preview || !p.ready || p.on) return '';
+  try { if (localStorage.getItem('tc-push-no')) return ''; } catch (e) { /* non disponibile */ }
+  const ios = iosDev && !isStandalone();
+  if (!ios && !(p.supported && p.perm === 'default')) return '';
+  return `<div class="pushbar" role="region" aria-label="Notifiche"><span><b>Vuoi saperlo subito?</b> ${ios ? 'Per le notifiche sul telefono aggiungi l\'app alla schermata Home: Condividi → Aggiungi alla schermata Home.' : 'Attiva le notifiche per sapere quando cambia il tuo orario o arriva una risposta.'}</span>${ios ? '' : '<button type="button" class="pri" id="pushOn">Attiva</button>'}<button type="button" class="linklike" id="pushLater">Più tardi</button></div>`;
+}
+/** Apre la pagina indicata da una notifica: ./?go=mine|requests|month&w=AAAA-MM-GG */
+function applyGo(search) {
+  const q = new URLSearchParams(search || ''), go = q.get('go'), w = q.get('w');
+  if (!go || !co()) return false;
+  const ok = ['mine', 'requests', 'month'].includes(go); if (!ok) return false;
+  st.view = go; st.preview = null; if (w && /^\d{4}-\d{2}-\d{2}$/.test(w)) { st.week = w; st.month = w.slice(0, 7); }
+  try { history.replaceState(null, '', location.pathname); } catch (e) { /* non disponibile */ }
+  return true;
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.type === 'go') { try { if (applyGo(new URL(e.data.url).search)) render(); loadInbox(); } catch (err) { /* indirizzo non valido */ } } });
 
 // ---------- Configurazione guidata (primo accesso) e scheda «Per iniziare» ----------
 const SETUP_STEPS = ['Azienda', 'Negozio', 'Persone', 'Regole'];
@@ -1854,7 +1923,7 @@ function viewMine() {
     return `<li class="dayrow${d === td ? ' today' : ''}"><div class="dl"><small>${E.GIORNI[E.dow(d)].slice(0, 3)}</small><b>${Number(d.slice(8))}</b></div><div class="dr">${
       !p ? '<span class="note">—</span>' : my.length ? my.map(x => `<div class="myshift" style="--pc:${bg};--pd:${dk}"><b class="num">${E.fmtRange(x.start, x.end)}</b><span>${esc(storeName(x.storeId))}${x.kind === 'extra' ? ' · extra' : ''}</span>${mates(x) ? `<small>Con te: ${mates(x)}</small>` : ''}</div>`).join('') : '<span class="rest">Riposo</span>'}</div></li>`;
   }).join('');
-  return `
+  return `<div id="pushbarHost">${pushBar()}</div>
   <section class="band hero" aria-labelledby="t1"><div class="page">
     <div><h1 id="t1">Ciao ${esc(e.firstName)}</h1><p>${esc(c.name)} · i tuoi turni pubblicati</p></div>
     <div class="stat"><div><span class="num">${p ? E.hours(mins).replace(' ore', ' h') : '—'}</span><span>questa settimana</span></div><div><span class="num">${p ? mine.length : '—'}</span><span>turni</span></div>
@@ -2027,7 +2096,8 @@ async function openCompany(id) {
   data.companies = [c]; st.cid = id; st.preview = null; st.members = null; st.pubError = null; st.self = null;
   try { localStorage.setItem('tc-company', id); } catch (e) { /* non disponibile */ }
   st.inbox = { leaves: [], notifs: [], loaded: false }; st.lvForm = false;
-  render(); setSync('Aggiornato'); loadInbox();
+  applyGo(location.search);
+  render(); setSync('Aggiornato'); loadInbox(); refreshPush();
 }
 async function boot(prefer) {
   try {
@@ -2096,6 +2166,8 @@ $('#main').addEventListener('click', e => {
   if (b.id === 'cancelNew') return boot(st.cid);
   if (b.id === 'mkexample') return createExample().catch(ex => { setSync(ex.message, true); });
   if (!c) return;
+  if (b.id === 'pushOn') return enablePush().then(() => { toast('Notifiche attivate su questo dispositivo.'); render(); }).catch(ex => { toast(ex.message, null, true); render(); });
+  if (b.id === 'pushLater') { try { localStorage.setItem('tc-push-no', '1'); } catch (e) { /* non disponibile */ } return render(); }
   if (b.id === 'lvnew') { st.lvForm = true; return render(); }
   if (b.id === 'lvcancel') { st.lvForm = false; return render(); }
   if (b.id === 'lvsend') return (async () => {
