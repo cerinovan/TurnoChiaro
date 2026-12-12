@@ -286,6 +286,16 @@ fieldset.optset{border:1px solid var(--line, #e3e6ee);border-radius:12px;padding
 fieldset.optset label.selrow{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}fieldset.optset label.selrow select{min-width:14em}
 .rulepv{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;background:var(--okbg);color:var(--ink);border-radius:12px;padding:8px 12px;margin:8px 0;font-size:14px}
 details.adv{margin-top:12px}
+.hours-narrow{display:none}@media(max-width:700px){.hours-wide{display:none}.hours-narrow{display:block}}
+.hsum{position:sticky;top:var(--barh,0px);z-index:4;background:var(--bg);padding:8px 2px;font-size:15px}
+.hcard{display:grid;gap:10px;margin:10px 0}.hcard h3{margin:0}.hbud{display:flex;justify-content:space-between;align-items:center;gap:10px;font-weight:600}.hbud input{width:6.5em;font-size:18px}
+.hnums{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px}.hnums div{background:var(--soft);border-radius:12px;padding:8px 10px;display:grid;gap:2px}.hnums small{color:var(--mute);font-size:12px}.hnums b{font-size:18px}.hdiff{margin:0;font-size:16px}
+.hlist{display:grid;gap:8px;margin:10px 0}
+details.pcard{background:#fff;border:1px solid var(--line);border-radius:14px;padding:0 12px}details.pcard.bad{border-color:#f1d79a;background:#fffdf6}details.pcard>summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:12px 0;min-height:56px}details.pcard>summary::-webkit-details-marker{display:none}
+.pn{font-weight:700;font-size:17px}.pw{grid-column:1;color:var(--mute);font-size:14px}.pd{grid-column:2;grid-row:1 / span 2;align-self:center;text-align:right;font-size:15px}.hbar{grid-column:1 / -1;height:6px;border-radius:3px;background:var(--soft);overflow:hidden}.hbar i{display:block;height:100%;background:var(--brand)}details.pcard.ok .hbar i{background:var(--ok)}
+.pbody{display:grid;gap:12px;padding:4px 0 14px}.stepper{display:grid;grid-template-columns:1fr auto auto auto;align-items:center;gap:8px}.slabel{font-weight:600;font-size:14px}.sval{min-width:4.5em;text-align:center;font-size:22px}
+button.step{width:52px;height:52px;min-height:0;padding:0;border-radius:50%;font-size:28px;line-height:1;border:1px solid var(--line);background:#fff}
+.quick{display:flex;gap:8px;flex-wrap:wrap}.wkchips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}.wkchip{flex:0 0 auto;display:grid;gap:2px;justify-items:center;min-width:76px;padding:8px 10px;border-radius:12px;border:1px solid var(--line);background:#fff}.wkchip small{color:var(--mute)}.wkchip em{font-size:11px;color:var(--mute);font-style:normal}
 table.hours{border-collapse:collapse;width:100%;font-size:14px}table.hours th,table.hours td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}table.hours thead th{color:var(--mute);font-weight:600;font-size:13px}table.hours tfoot th,table.hours tfoot td{border-top:2px solid var(--line);font-weight:700}table.hours tbody th{position:sticky;left:0;background:#fff}.mtabs{flex:0 0 auto;max-width:none}.mtabs button{flex:0 0 auto;padding:0 18px}.okt{color:var(--ok);font-weight:600}.warnt{color:#8a5200;font-weight:600}
 .wkstatus{white-space:normal!important;flex:1 1 100%;text-align:left;border-radius:12px!important;line-height:1.35;padding:8px 12px!important}.toolbar .row{align-items:center}
 .pubcard{display:grid;gap:10px;margin-top:14px}.wkrows{list-style:none;margin:0;padding:0;display:grid;gap:6px}.wkrow{width:100%;display:flex;gap:10px;align-items:center;justify-content:space-between;text-align:left;border:1px solid var(--line);border-radius:12px;background:#fff;padding:10px 12px;min-height:44px}.wkrow .wkd{font-weight:700;color:var(--ink)}.wkrow .wkc{flex:1;text-align:right}.wkrow small{color:var(--mute)}.wkrow.bad{border-color:#f3b6bc;background:var(--redbg)}.wkrow.bad .wkc{color:var(--red);font-weight:600}.wkrow.warn{border-color:#f1d79a;background:#fff8e6}.wkrow.warn .wkc{color:#8a5200;font-weight:600}.wkrow.ok .wkc{color:var(--ok)}.wkrow.cur{outline:2px solid var(--brand)}
@@ -2022,9 +2032,31 @@ function viewHours() {
     ${p.cells.map(x => `<td>${x.counted ? hh(x.counted) : '—'}${x.credit ? `<small class="note" title="Ferie e permessi contano come ore pagate"> (${hh(x.credit)} ferie)</small>` : ''}</td>`).join('')}
     <td><b>${hh(p.total)}</b></td><td>${hh(p.due)}</td><td>${diffTxt(p.diff)}</td></tr>`).join('');
   const totDue = sh.people.reduce((n, p) => n + p.due, 0), totTot = sh.people.reduce((n, p) => n + p.total, 0);
+  // ---- Telefono: un biglietto per negozio e uno per persona (si apre toccando) ----
+  const badP = sh.people.filter(p => p.diff !== 0).length, badS = sh.stores.filter(r => r.budget != null && r.planned !== r.budget).length;
+  const summary = `<div class="hsum" role="status">${badP || badS ? `<b>${badP}</b> ${badP === 1 ? 'persona non torna' : 'persone non tornano'}${badS ? ` · <b>${badS}</b> ${badS === 1 ? 'negozio' : 'negozi'} da controllare` : ''}` : '<span class="okt">Tutto torna ✓</span>'}</div>`;
+  const nStores = sh.stores.map(r => `<section class="card hcard" aria-label="${esc(r.name)}"><h3>${esc(r.name)}</h3>
+      <label class="hbud">Monte ore di ${esc(title)} <span>${inp(`data-mb="${esc(r.id)}|${m}" aria-label="Monte ore di ${esc(r.name)}"`, r.budget, '—')} h</span></label>
+      <div class="hnums"><div><small>Pianificate</small><b>${hh(r.planned)}</b></div><div><small>Dovute dalle persone</small><b>${hh(r.due)}</b></div></div>
+      <p class="hdiff">${r.budget == null ? '<span class="note">Scrivi il monte ore per vedere se torna.</span>' : diffTxt(r.planned - r.budget)}</p>
+      ${canEdit ? `<button type="button" class="pri" data-mprop="${esc(r.id)}|${m}">Proponi le ore</button>` : ''}</section>`).join('');
+  const nPeople = order.slice().sort((a, b) => (a.diff === 0) - (b.diff === 0) || a.name.localeCompare(b.name)).map(p => {
+    const pct = p.due ? Math.min(100, Math.round(p.total / p.due * 100)) : 0, open = st.hopen && st.hopen.has(p.id), plus = p.weekly - p.base;
+    const stp = (d, lbl, sym) => `<button type="button" class="step" data-mhstep="${esc(p.id)}|${m}|${d}" aria-label="${lbl}"${canEdit ? '' : ' disabled'}>${sym}</button>`;
+    const chip = (min, lbl) => `<button type="button" class="chipbtn${p.weekly === min ? ' on' : ''}" data-mhset="${esc(p.id)}|${m}|${min}"${canEdit ? '' : ' disabled'}>${lbl}</button>`;
+    return `<details class="pcard ${p.diff === 0 ? 'ok' : 'bad'}" data-pid="${esc(p.id)}"${open ? ' open' : ''}><summary><span class="pn">${esc(p.name)}</span><span class="pw">${hh(p.weekly)} a settimana${p.prorogated ? ` · proroga ${plus > 0 ? '+' : ''}${hh(plus)}` : ''}</span><span class="pd">${diffTxt(p.diff)}</span><span class="hbar" aria-hidden="true"><i style="width:${pct}%"></i></span></summary>
+      <div class="pbody">
+        <div class="stepper"><span class="slabel">Ore a settimana di ${esc(title)}</span>${stp(-60, "Un'ora in meno", '−')}<span class="sval"><b>${hh(p.weekly)}</b></span>${stp(60, "Un'ora in più", '+')}</div>
+        <div class="row quick" role="group" aria-label="Scorciatoie">${chip(p.base, 'Base ' + hh(p.base))}${chip(p.base + 360, '+6 → ' + hh(p.base + 360))}${chip(p.base + 720, '+12 → ' + hh(p.base + 720))}</div>
+        <div class="wkchips" role="group" aria-label="Ore di ogni settimana">${p.cells.map(x => `<button type="button" class="wkchip" data-wkgo="${x.w}" aria-label="Settimana ${dl(x.w)}: ${x.counted ? hh(x.counted) : 'nessuna ora'}"><small>${dl(x.w)}</small><b>${x.counted ? hh(x.counted) : '—'}</b>${x.credit ? '<em>con ferie</em>' : ''}</button>`).join('')}</div>
+        <div class="hnums"><div><small>Dovute</small><b>${hh(p.due)}</b></div><div><small>Totale</small><b>${hh(p.total)}</b></div><div><small>Differenza</small><b>${diffTxt(p.diff)}</b></div></div>
+      </div></details>`;
+  }).join('');
   return `<div class="band toolbar noprint"><div class="page"><div class="row">${monthTabs()}
       <div class="week"><button id="mprev" aria-label="Mese precedente">‹</button><strong class="cap">${esc(title)}</strong><button id="mnext" aria-label="Mese successivo">›</button></div></div></div></div>
-  <div class="band" style="padding-top:0"><div class="page">
+  <div class="band hours-narrow" style="padding-top:0"><div class="page">${summary}${nStores}<div class="hlist">${nPeople || '<p class="note">Nessuna persona.</p>'}</div>
+    <p class="note">Tocca una persona per cambiare le ore del mese (un'ora alla volta) e vedere le ore di ogni settimana. Ferie e permessi contano come ore pagate.</p></div></div>
+  <div class="band hours-wide" style="padding-top:0"><div class="page">
     <section class="card" aria-labelledby="hb"><h2 id="hb">Monte ore dei negozi · ${esc(title)}</h2>
       <p class="note" style="margin-top:0">Il monte ore lo dà l'azienda: è il totale delle ore dei turni del negozio (compresenze comprese). L'obiettivo è che a fine mese il conto torni. «Proponi le ore» parte dai contratti base e distribuisce le ore in più alle persone del negozio, un turno intero a settimana alla volta.</p>
       <div class="scroll"><table class="hours"><thead><tr><th>Negozio</th><th>Monte ore</th><th>Pianificate</th><th>Differenza</th><th>Ore dovute dalle persone</th><th></th></tr></thead><tbody>${storeRows || '<tr><td colspan="6">Nessun negozio.</td></tr>'}</tbody></table></div></section>
@@ -2034,6 +2066,14 @@ function viewHours() {
       <tbody>${rows || '<tr><td colspan="9">Nessuna persona.</td></tr>'}</tbody>
       <tfoot><tr><th scope="row">Totale</th><td></td><td></td>${sh.weeks.map((w, i) => `<td>${hh(sh.people.reduce((n, p) => n + p.cells[i].counted, 0))}</td>`).join('')}<td><b>${hh(totTot)}</b></td><td>${hh(totDue)}</td><td>${diffTxt(totTot - totDue)}</td></tr></tfoot></table></div></section>
   </div></div>`;
+}
+/** Cambia le ore a settimana di una persona in un mese (minuti); se coincidono con il contratto base si torna a «vuoto». */
+function setMonthHours(empId, m, minutes) {
+  const c = co(), em = c.employees.find(x => x.id === empId); if (!em) return;
+  const base = E.baseHours(c, em), v = Math.max(60, Math.min(3600, Math.round(minutes / 15) * 15)), mh = Object.assign({}, em.monthHours);
+  if (v === base) delete mh[m]; else mh[m] = v;
+  em.monthHours = mh;
+  audit(`${(em.firstName + ' ' + (em.lastName || '')).trim()}: ore a settimana di ${monthName(m)} ${v === base ? '(contratto base)' : '= ' + hh(v)}`);
 }
 /** Proposta delle ore del mese per un negozio: si applica subito, con «Annulla». */
 function proposeHours(storeId, m) {
@@ -2262,6 +2302,7 @@ $('#main').addEventListener('submit', async e => {
 });
 $('#nav').onclick = e => { const v = e.target.closest('button')?.dataset.v; if (v) { st.addPerson = false; st.addStore = false; st.rulePv = null; if (v === 'mine') st.self = null; st.view = v; render(); $('#main h1')?.setAttribute('tabindex', '-1'); $('#main h1')?.focus(); } };
 $('#bell').onclick = () => openBell();
+$('#main').addEventListener('toggle', e => { const el = e.target; if (el && el.matches && el.matches('details.pcard')) { st.hopen = st.hopen || new Set(); if (el.open) st.hopen.add(el.dataset.pid); else st.hopen.delete(el.dataset.pid); } }, true);
 // Ogni finestra si chiude con la × in alto; le finestre senza campi da compilare anche toccando fuori.
 $('#dlgX').onclick = () => $('#dlg').close();
 $('#dlg').addEventListener('click', e => { if (e.target === e.currentTarget && !$('#dlgF').querySelector('input:not([type=checkbox]):not([type=radio]), textarea, select')) e.currentTarget.close(); });
@@ -2275,6 +2316,12 @@ $('#main').addEventListener('click', e => {
   if (d.authMode) return showAuth(d.authMode);
   if (b.id === 'retry') return boot();
   if (b.id === 'cancelNew') return boot(st.cid);
+  if (d.mhstep || d.mhset) return guard(() => {
+    if (staffMode()) return;
+    const [id, mm, x] = (d.mhstep || d.mhset).split('|'), em = c.employees.find(y => y.id === id); if (!em) return;
+    const cur = em.monthHours && em.monthHours[mm] > 0 ? em.monthHours[mm] : E.baseHours(c, em);
+    setMonthHours(id, mm, d.mhstep ? cur + Number(x) : Number(x));
+  });
   if (d.mtab) { st.mtab = d.mtab; return render(); }
   if (d.mprop) { const [sid, mm] = d.mprop.split('|'); return proposeHours(sid, mm); }
   if (d.gohours) { st.view = 'month'; st.month = d.gohours; st.mtab = 'ore'; return render(); }
