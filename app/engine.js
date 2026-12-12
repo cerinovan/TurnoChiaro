@@ -170,7 +170,7 @@
         id: emp.id, name: (emp.firstName + ' ' + (emp.lastName || '')).trim(), baseStoreId: emp.baseStoreId,
         // Con un'eccezione della settimana le ore sono quelle accettate: se i turni cambiano, i controlli tornano.
         target: exc ? exc.targetMinutes : targetNow, targetSource: exc ? 'eccezione' : shrink ? 'ridotto per assenza' : t.source, baseTarget: t.value, exception: exc, absent, absentDays,
-        allowedTemplateIds: allowedTpl,
+        allowedTemplateIds: allowedTpl, pref: emp.preferences || {},
         // Fasce concesse solo dall'eccezione (turno di durata diversa): le mette a mano l'amministratore, il generatore no.
         manualTemplateIds: new Set((exc ? exc.templateIds : []).filter(id => !base.includes(id) && !dayOnly.includes(id))),
         allowedStoreIds: emp.profile && emp.profile.storeIds && emp.profile.storeIds.length ? new Set(emp.profile.storeIds) : null,
@@ -198,6 +198,7 @@
       e.weekendLoad = load;
     });
     const dayIx = {}; dates.forEach((d, i) => { dayIx[d] = i; });
+    rules.prefs = employees.some(e => Object.values(e.pref).some(p => p && (p.M || p.P)));
     // Limiti validi per tutta l'azienda (facoltativi): riposo minimo tra due turni e giorni consecutivi massimi; ogni persona può avere i suoi.
     const cl = (company.settings && company.settings.limits) || {};
     return { companyId: company.id, weekKey, dates, dayIx, templates: tpl, stores, employees, rules, companyLimits: cl };
@@ -206,6 +207,11 @@
   // ---------- Mattina / pomeriggio ----------
   const PARTS = { M: 'mattina', P: 'pomeriggio' };
   /** Parte del giorno di un turno: mattina se inizia prima della soglia (predefinita 12:00), altrimenti pomeriggio. */
+  /** Preferenza della persona per un turno: 'si' (volentieri), 'no' (meglio di no) o null, in base al giorno della settimana e a mattina/pomeriggio. */
+  function prefFor(input, emp, s) {
+    const p = emp.pref && emp.pref[dow(s.date)];
+    return (p && p[dayPart(input, s)]) || null;
+  }
   function dayPart(input, s) { return s.start < ((input.rules && input.rules.split) || 720) ? 'M' : 'P'; }
   /** La persona potrebbe fare in settimana almeno un turno di questa parte del giorno (fascia ammessa, negozio, disponibilità)? */
   function canDoPart(input, e, part) {
@@ -318,9 +324,11 @@
     const altOn = input.rules && input.rules.alternation !== 'off';
     const lean = (e, u) => { const p = dayPart(input, u); return shiftsOf[e.id].reduce((n, s) => n + (dayPart(input, s) === p ? 1 : -1), 0); };
     const altGaps = () => altOn ? emps.filter(e => alternationGap(input, e, shiftsOf[e.id])).length : 0;
+    const prefRank = (e, u) => { const p = prefFor(input, e, u); return p === 'si' ? -1 : p === 'no' ? 1 : 0; };
     const order = (u, list) => list.slice().sort((a, b) =>
       ((b.target - assigned[b.id]) - (a.target - assigned[a.id])) ||
       (altOn && (lean(a, u) - lean(b, u))) ||
+      (prefRank(a, u) - prefRank(b, u)) ||
       ((a.baseStoreId === u.storeId ? 0 : 1) - (b.baseStoreId === u.storeId ? 0 : 1)) ||
       (shiftsOf[a.id].filter(s => s.date === u.date).length - shiftsOf[b.id].filter(s => s.date === u.date).length) ||
       a.name.localeCompare(b.name));
@@ -386,6 +394,8 @@
         if (rules.alternation !== 'off' && alternationGap(input, e, l)) c += 1000;
         if (rules.unitedRests && !restsUnited(input, l)) c += 700;
         if (rules.weekendRotation) { const v = (e.weekendLoad || 0) + weekendDays(l); c += 40 * v * v; }
+        // Preferenze: un turno in un momento «meglio di no» costa, uno «volentieri» fa risparmiare (sempre meno delle ore e delle regole).
+        if (rules.prefs) l.forEach(s => { const p = prefFor(input, e, s); if (p === 'no') c += 150; else if (p === 'si') c -= 50; });
         return c;
       };
       const fixed = keep.concat(locked), cur = {};
@@ -485,7 +495,7 @@
       });
       leaf();
     }
-    if (input.rules && (input.rules.unitedRests || input.rules.weekendRotation)) best.shifts = refine(best.shifts);
+    if (input.rules && (input.rules.unitedRests || input.rules.weekendRotation || input.rules.prefs)) best.shifts = refine(best.shifts);
     const shifts = keep.concat(locked, best.shifts).map((s, i) => ({ id: s.id || 'g' + i + '-' + s.empId + '-' + s.date, locked: !!s.locked, ...s }));
     return { shifts, nodes, exhausted: nodes > budget, algorithm: 'euristica-mrv-backtracking', algorithmVersion: '0.1' };
   }
@@ -625,6 +635,8 @@
       });
       const mc = limitFor(input, e, 'maxConsecutiveDays');
       if (mc != null) { const run = longestRun(input, e, new Set(list.map(s => s.date))); if (run > mc) add('bloccante', 'limite', `${e.name}: ${run} giorni di fila, oltre il massimo di ${mc}.`, { empId: e.id }, 'Dare un giorno di riposo in mezzo.'); }
+      const unwanted = list.filter(s => prefFor(input, e, s) === 'no');
+      if (unwanted.length) add('avviso', 'preferenza', `${e.name}: ${unwanted.length} ${unwanted.length === 1 ? 'turno' : 'turni'} in ${unwanted.length === 1 ? 'un momento' : 'momenti'} che avrebbe preferito evitare (${unwanted.map(s => dayLabel(s.date).slice(0, 3) + ' ' + PARTS[dayPart(input, s)]).join(', ')}).`, { empId: e.id, shiftId: unwanted[0].id }, 'Se si può, scambia il turno con un collega (trascinandolo): è solo una preferenza, non un divieto.');
       if (input.rules && input.rules.unitedRests && list.length && !restsUnited(input, list)) {
         const rest = input.dates.filter(d => !list.some(s => s.date === d));
         add('avviso', 'riposi-separati', `${e.name}: riposa ${rest.length} giorni ma non di seguito (${rest.map(d => dayLabel(d).slice(0, 3)).join(', ')}; domenica e lunedì contano come di seguito).`, { empId: e.id }, 'Spostare un turno per unire i riposi, oppure lasciare così.');
@@ -704,6 +716,6 @@
   }
 
   return { GIORNI, toMin, fmt, fmtRange, hours, addDays, dow, weekStartOf, weekDates, overlaps, within, compose,
-    resolveOpening, resolveInput, employeeTarget, employeeAvailability, allowedTargets, exceptionFor, ABSENCE_KINDS, absenceOn, overlapRequired, isGap, openSlots, GAP_CODES, restsUnited,
+    resolveOpening, resolveInput, employeeTarget, employeeAvailability, allowedTargets, exceptionFor, ABSENCE_KINDS, absenceOn, prefFor, overlapRequired, isGap, openSlots, GAP_CODES, restsUnited,
     reasonCannot, generate, validate, summary, validateConfig };
 });

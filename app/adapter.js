@@ -32,7 +32,7 @@
   function toCompany(rows) {
     const c = rows.company;
     const emps = rows.employees.map(r => ({ id: r.id, code: r.code, firstName: r.first_name, lastName: r.last_name, baseStoreId: r.base_store_id,
-      role: r.role, active: r.active, color: r.color || '', absences: Array.isArray(r.absences) ? r.absences : [], email: r.email || '', accessRole: r.access_role || '', profile: r.profile || {}, availability: r.availability || {}, weeks: r.weeks || {}, limits: r.limits || {} }));
+      role: r.role, active: r.active, color: r.color || '', absences: Array.isArray(r.absences) ? r.absences : [], preferences: r.preferences && typeof r.preferences === 'object' && !Array.isArray(r.preferences) ? r.preferences : {}, email: r.email || '', accessRole: r.access_role || '', profile: r.profile || {}, availability: r.availability || {}, weeks: r.weeks || {}, limits: r.limits || {} }));
     const name = id => { const e = emps.find(x => x.id === id); return e ? e.firstName + ' ' + e.lastName : ''; };
     const byWeek = {};
     rows.schedules.forEach(s => { (byWeek[s.week_start] = byWeek[s.week_start] || []).push(s); });
@@ -100,7 +100,7 @@
     opening: s.opening || {}, exceptions: s.exceptions || {}, overlap_days: Object.assign({}, weekOv(s.overlapDays), Object.keys(s.overlapDates || {}).length ? { dates: s.overlapDates } : {}), template_ids: s.templateIds || null, staff_per_slot: s.staffPerSlot || null });
   const employeeRow = (cid, e) => ({ id: e.id, company_id: cid, code: e.code, first_name: e.firstName, last_name: e.lastName || '',
     base_store_id: e.baseStoreId || null, role: e.role || '', color: /^#[0-9a-f]{6}$/i.test(e.color || '') ? e.color : null, active: e.active !== false, email: (e.email || '').trim().toLowerCase() || null, access_role: e.accessRole || null, profile: e.profile || {}, availability: e.availability || {},
-    weeks: e.weeks || {}, limits: e.limits || {}, absences: Array.isArray(e.absences) ? e.absences : [] });
+    weeks: e.weeks || {}, limits: e.limits || {}, absences: Array.isArray(e.absences) ? e.absences : [], preferences: e.preferences && typeof e.preferences === 'object' && !Array.isArray(e.preferences) ? e.preferences : {} });
   const templateRow = (cid, t) => ({ id: t.id, company_id: cid, store_id: t.storeId || null, name: t.name, start_min: t.start, end_min: t.end,
     type: t.type, enabled: t.enabled, enabled_by: t.enabledBy || null });
   const authorizationRow = (cid, a) => ({ id: a.id, company_id: cid, employee_id: a.empId, week_start: a.weekKey, exception_type: a.exceptionType || 'turno parziale',

@@ -88,6 +88,12 @@ padding:max(10px,env(safe-area-inset-top,0px)) max(4vw,16px) 10px;display:flex;f
 .mk.rest.abs{text-decoration:underline dotted}
 .pickbar{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end;margin:6px 0 12px}
 .pickbar .grow{flex:1 1 220px;display:grid;gap:4px;font-weight:600}.pickbar select{width:100%}
+.prefgrid{display:grid;grid-template-columns:4.2em repeat(7,minmax(0,1fr));gap:4px;align-items:center;margin:6px 0;max-width:460px}
+.prefgrid b{text-align:center;font-size:12px;color:var(--mute)}.prefgrid .pl{font-size:12px;color:var(--mute)}
+button.pf{min-height:36px;padding:0;border-radius:10px;font-size:16px;font-weight:800;border:1.5px solid var(--line);background:#fff;color:var(--mute)}
+button.pf.si{background:#dff5d3;border-color:#2f8a2f;color:#1f6b1f}button.pf.no{background:#ffe8d1;border-color:#d35f00;color:#9a4a00}
+.pfk.si{color:#1f6b1f}.pfk.no{color:#9a4a00}
+.pfmark{font-size:11px;font-weight:800;color:#9a4a00;background:#ffe8d1;border-radius:999px;padding:0 5px;margin-right:2px}
 .colrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0 2px}
 button.sw{width:26px;height:26px;min-height:0;padding:0;border-radius:50%;background:var(--sw);border:2px solid #fff;box-shadow:0 0 0 1px #c9c9d6}
 button.sw.on{box-shadow:0 0 0 3px var(--ink)}
@@ -723,9 +729,10 @@ function viewPlan() {
   const isLk = (sid, d) => lockedAt(p, sid, d);
   const canOv = c.status === 'attiva' && !staffMode() && (role() === 'amministratore' || role() === 'pianificatore');
   const lkDates = lockedDates(p), allLocked = lkDates.length === 7;
+  const prefOf = x => { const e = inp.employees.find(y => y.id === x.empId); return e ? E.prefFor(inp, e, x) : null; };
   const chip = x => {
-    const [bg, dk] = pcol(x.empId), n = empName(x.empId);
-    return `<button class="chip${dndOn() && !isLk(x.storeId, x.date) ? ' dnd' : ''}${x.kind === 'extra' ? ' extra' : ''}${badShift.has(x.id) ? ' bad' : ''}" style="--pc:${bg};--pd:${dk}" data-edit="${esc(x.id)}" aria-label="${esc(n)}${x.kind === 'extra' ? ', extra' : ''}${x.locked ? ', bloccato' : ''}: modifica"><span class="av">${esc(initials(n))}</span><span>${esc(n)}${x.locked ? ' <span class="lock">bloccato</span>' : ''}${x.kind === 'extra' ? '<small>EXTRA · oltre copertura</small>' : ''}</span></button>`;
+    const [bg, dk] = pcol(x.empId), n = empName(x.empId), pfNo = prefOf(x) === 'no';
+    return `<button class="chip${dndOn() && !isLk(x.storeId, x.date) ? ' dnd' : ''}${x.kind === 'extra' ? ' extra' : ''}${badShift.has(x.id) ? ' bad' : ''}" style="--pc:${bg};--pd:${dk}" data-edit="${esc(x.id)}" aria-label="${esc(n)}${x.kind === 'extra' ? ', extra' : ''}${x.locked ? ', bloccato' : ''}${pfNo ? ', in un momento che preferirebbe evitare' : ''}: modifica"><span class="av">${esc(initials(n))}</span>${pfNo ? '<span class="pfmark" title="Preferirebbe evitare questo momento">↓</span>' : ''}<span>${esc(n)}${x.locked ? ' <span class="lock">bloccato</span>' : ''}${x.kind === 'extra' ? '<small>EXTRA · oltre copertura</small>' : ''}</span></button>`;
   };
   const cellHtml = (s, d, id) => {
     const day = s.days[d], t = tpl[id];
@@ -898,6 +905,15 @@ function setColor(empId, hex) {
   audit(`${(e.firstName + ' ' + (e.lastName || '')).trim()}: colore ${hex ? hex.toLowerCase() : 'predefinito'}`);
   render();
 }
+/** Preferenze per giorno e parte del giorno: tocca una casella per passare da neutro a «volentieri» a «meglio di no». */
+function prefsHtml(e) {
+  const P = e.preferences || {}, st3 = { si: ['volentieri', '✓'], no: ['meglio di no', '✕'] };
+  const cell = (d, part) => { const v = (P[d] || {})[part]; return `<button type="button" class="pf ${v || 'ne'}" data-pref="${esc(e.id)}|${d}|${part}" aria-label="${E.GIORNI[d]} ${part === 'M' ? 'mattina' : 'pomeriggio'}: ${v ? st3[v][0] : 'neutro'}. Tocca per cambiare" title="${v ? st3[v][0] : 'neutro'}">${v ? st3[v][1] : '·'}</button>`; };
+  return `<div class="prefgrid" role="group" aria-label="Preferenze per giorno e parte del giorno"><span></span>${[0, 1, 2, 3, 4, 5, 6].map(d => `<b>${E.GIORNI[d].slice(0, 3)}</b>`).join('')}
+    <span class="pl">Mattina</span>${[0, 1, 2, 3, 4, 5, 6].map(d => cell(d, 'M')).join('')}
+    <span class="pl">Pomer.</span>${[0, 1, 2, 3, 4, 5, 6].map(d => cell(d, 'P')).join('')}</div>
+    <p class="note" style="margin:4px 0 0">Tocca una casella: <b class="pfk si">✓ volentieri</b> · <b class="pfk no">✕ meglio di no</b> · · neutro. Sono preferenze, non divieti: il generatore le rispetta quando può, ma la copertura e le disponibilità vengono prima. Se un turno cade in un «meglio di no» compare un avviso.</p>`;
+}
 /** Elenco e modulo delle assenze di una persona (le vedono e le cambiano amministratore e pianificatore). */
 function absencesHtml(e) {
   const td = today(), all = (e.absences || []).slice().sort((a, b) => a.from.localeCompare(b.from)), cur = all.filter(a => (a.to || a.from) >= td), past = all.filter(a => (a.to || a.from) < td);
@@ -939,6 +955,7 @@ function viewPeople() {
         ${adm || exc ? `<button type="button" data-exc="${esc(e.id)}"${adm ? '' : ' disabled title="Solo amministratore"'}>${exc ? 'Eccezione: ' + E.hours(exc.targetMinutes) + ' — modifica…' : 'Eccezione della settimana…'}</button>` : ''}
       </div>
       <h3 style="margin-top:14px">Assenze (ferie, permessi…)</h3>${absencesHtml(e)}
+      <h3 style="margin-top:14px">Preferenze</h3>${prefsHtml(e)}
       <h3 style="margin-top:14px">Disponibilità ricorrente</h3><div class="grid7">${days.map(d => `<label>${E.GIORNI[d].slice(0, 3)}<input type="text" data-avr="${e.id}|${d}" value="${esc(rangesTxt(e.availability[d]))}" placeholder="tutto il giorno"></label>`).join('')}</div>
       <h3 style="margin-top:14px">Questa settimana (sovrascrive)</h3><div class="grid7">${days.map(d => `<label>${E.GIORNI[d].slice(0, 3)}<input type="text" data-avw="${e.id}|${d}" value="${esc(rangesTxt(wk[d]))}" placeholder="eredita"></label>`).join('')}</div>
       <h3 style="margin-top:14px">Fasce utilizzabili ${tplIds ? '<span class="ovr">sovrascritto</span>' : '<span class="inh">ereditato: tutte le fasce non personalizzate</span>'}</h3>
@@ -1694,6 +1711,14 @@ $('#main').addEventListener('click', e => {
   if (d.preview) return startPreview(d.preview).catch(err => setSync(err.message, true));
   if (b.id === 'unlock') { if (!isAdmin()) return; editable().unlocked = true; render(); say('Turni sbloccati: nuova bozza aperta'); return toast('Turni sbloccati: puoi modificarli. Ripubblica il mese quando hai finito.'); }
   if (d.tq) { const [eid, v] = d.tq.split('|'); return guard(() => setWeekTarget(eid, Number(v))); }
+  if (d.pref) return guard(() => {
+    const [eid, dd, part] = d.pref.split('|'), em = c.employees.find(x => x.id === eid), cur = ((em.preferences || {})[dd] || {})[part] || null;
+    const next = cur === null ? 'si' : cur === 'si' ? 'no' : null;
+    const P = em.preferences = Object.assign({}, em.preferences), day = P[dd] = Object.assign({}, P[dd]);
+    if (next) day[part] = next; else delete day[part];
+    if (!day.M && !day.P) delete P[dd];
+    audit(`${(em.firstName + ' ' + (em.lastName || '')).trim()}: preferenza ${E.GIORNI[dd]} ${part === 'M' ? 'mattina' : 'pomeriggio'} = ${next === 'si' ? 'volentieri' : next === 'no' ? 'meglio di no' : 'neutro'}`);
+  });
   if (d.absadd) return guard(() => {
     const box = b.closest('[data-abs]'), em = c.employees.find(x => x.id === d.absadd), from = box.querySelector('[data-af]').value, to = box.querySelector('[data-at]').value || from;
     if (!from) throw new Error('Indica il primo giorno di assenza.');

@@ -499,3 +499,29 @@ test('assenze con intervallo di date: giorni non disponibili, ore adattate ai gi
   assert.equal(E.absenceOn(giu, d[0]).kind, 'malattia'); assert.equal(E.absenceOn(giu, d[1]), null);
   assert.equal(E.ABSENCE_KINDS.ferie[1], 'FERIE');
 });
+
+test('preferenze nella disponibilità: il generatore le tiene conto, i controlli avvisano, nessun divieto', () => {
+  const sat = d => E.dow(d) === 5, countOn = (g, id) => g.shifts.filter(s => s.empId === id && sat(s.date)).length;
+  const base = A(), inpB = E.resolveInput(base, WEEK), gB = E.generate(inpB);
+  assert.equal(inpB.rules.prefs, false);
+  const c = A(), giu = c.employees.find(e => e.id === 'e-giu');
+  const before = countOn(gB, 'e-giu');
+  giu.preferences = { 5: { M: 'no', P: 'no' } };           // sabato: meglio di no
+  const inp = E.resolveInput(c, WEEK), g = E.generate(inp);
+  assert.equal(inp.rules.prefs, true);
+  assert.ok(countOn(g, 'e-giu') <= before, `con «meglio di no» Giulia non fa più sabati (${before} → ${countOn(g, 'e-giu')})`);
+  const v = E.validate(inp, g.shifts);
+  assert.ok(!v.some(i => i.level === 'bloccante' && i.code !== 'target-superato'), 'mai un blocco per una preferenza');
+  // un turno messo a mano nel momento «meglio di no»: avviso, non errore
+  const d = inp.dates[5], mat = c.templates.find(t => t.start === m('09:00') && t.end === m('15:00'));
+  const manual = [{ id: 'm1', empId: 'e-giu', storeId: 'st-cen', date: d, templateId: mat.id, start: mat.start, end: mat.end, kind: 'extra' }];
+  const w = E.validate(inp, manual).filter(i => i.code === 'preferenza');
+  assert.equal(w.length, 1); assert.equal(w[0].level, 'avviso'); assert.match(w[0].msg, /1 turno in un momento che avrebbe preferito evitare \(sab mattina\)/);
+  assert.equal(E.prefFor(inp, inp.employees.find(e => e.id === 'e-giu'), manual[0]), 'no');
+  // «volentieri» sposta i turni verso chi li preferisce, a parità di copertura
+  const c2 = A(); c2.employees.find(e => e.id === 'e-mar').preferences = { 5: { M: 'si', P: 'si' }, 6: { M: 'si', P: 'si' } };
+  const g2 = E.generate(E.resolveInput(c2, WEEK)), wk = (gg, id) => gg.shifts.filter(s => s.empId === id && E.dow(s.date) >= 5).length;
+  assert.ok(wk(g2, 'e-mar') >= wk(gB, 'e-mar'), 'chi preferisce il weekend ne fa almeno quanti prima');
+  // senza preferenze il piano non cambia
+  assert.deepEqual(E.generate(E.resolveInput(A(), WEEK)).shifts.map(s => s.empId + s.date + s.templateId).sort(), gB.shifts.map(s => s.empId + s.date + s.templateId).sort());
+});

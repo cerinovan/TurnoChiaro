@@ -79,3 +79,10 @@ test('assenze: scritte e riletta dal database, sempre come elenco', () => {
   assert.deepEqual(A.employeeRow('c', { ...e, absences: undefined }).absences, []);
   assert.deepEqual(A.employeeRow('c', { ...e, absences: 'boh' }).absences, []);
 });
+
+test('preferenze: sempre un oggetto', () => {
+  const e = { id: 'e1', code: 'P1', firstName: 'A', lastName: 'B', preferences: { 5: { M: 'no' } } };
+  assert.deepEqual(A.employeeRow('c', e).preferences, { 5: { M: 'no' } });
+  assert.deepEqual(A.employeeRow('c', { ...e, preferences: undefined }).preferences, {});
+  assert.deepEqual(A.employeeRow('c', { ...e, preferences: [1] }).preferences, {});
+});

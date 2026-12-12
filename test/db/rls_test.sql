@@ -382,6 +382,16 @@ select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
 select pg_temp.ok(not (published_roster((select v from ids where k = 'A'))::text like '%ferie%'), 'il roster dei dipendenti non contiene le assenze');
 reset role;
 
+-- Preferenze di disponibilità: le scrivono amministratore e pianificatore, sono un oggetto, i dipendenti non le ricevono.
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+update employees set preferences = '{"5":{"M":"no","P":"no"}}' where code = 'E1' and company_id = (select v from ids where k = 'A');
+select pg_temp.ok((select preferences->'5'->>'M' from employees where code = 'E1' and company_id = (select v from ids where k = 'A')) = 'no', 'il pianificatore imposta una preferenza');
+select pg_temp.fails('update employees set preferences = ''[1]'' where code = ''E1''', 'preferenze che non sono un oggetto');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select pg_temp.ok(not (published_roster((select v from ids where k = 'A'))::text like '%meglio%' or published_roster((select v from ids where k = 'A'))::text like '%"preferences"%'), 'il roster dei dipendenti non contiene le preferenze');
+reset role;
+
 -- Scartare tutte le bozze: pianificatore e amministratore; le versioni pubblicate restano; un dipendente o un'altra azienda no.
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
 select pg_temp.fails(format('select discard_drafts(%L)', (select v from ids where k = 'A')), 'scartare le bozze di un''altra azienda');
