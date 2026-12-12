@@ -12,7 +12,7 @@
   });
   const emp = (id, firstName, lastName, baseStoreId, target, extra) => Object.assign({
     id, firstName, lastName, baseStoreId, role: 'Addetto vendite', active: true,
-    profile: { defaultTarget: target, templateIds: null, storeIds: null },
+    profile: { defaultTarget: target, templateIds: null },
     availability: {}, weeks: {}, limits: noLimits()
   }, extra || {});
 

@@ -48,7 +48,7 @@ L'interfaccia nasconde le azioni non permesse, ma le regole valgono nel database
 
 ## Algoritmo
 Euristica spiegabile: ricerca con backtracking limitato (40 000 nodi) e MRV, candidati ordinati per ore mancanti
-al target e negozio base (preferenza morbida); a ogni foglia gli extra vengono cercati per persona componendo
+al target e negozio abituale (preferenza morbida); a ogni foglia gli extra vengono cercati per persona componendo
 esattamente le ore mancanti. Il piano non viene mai dichiarato «ottimo».
 
 ## Assunzioni (modificabili)

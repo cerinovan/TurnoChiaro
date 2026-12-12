@@ -317,6 +317,27 @@ test('il generatore mette ognuno solo nel suo negozio base; i turni messi a mano
   assert.doesNotMatch(E.validate(i4, []).find(i => i.code === 'copertura-mancante' && i.ref.storeId === 'st-sta').msg, /altri negozi/, 'con la regola spenta chi è di un altro negozio conta come disponibile');
 });
 
+test('negozio abituale: gli altri negozi entrano solo se serve; senza negozio la persona è «jolly»', () => {
+  const c = A(), TUE = '2026-12-15';
+  c.stores.find(x => x.id === 'st-cen').overlapDays = {};   // martedì al Centro: 2 turni per 3 persone, quindi una è libera
+  ['e-ann', 'e-luc', 'e-pao'].forEach(id => { c.employees.find(e => e.id === id).availability[1] = []; });   // alla Stazione resta solo Elena
+  const gaps = (shifts, cc = c) => E.validate(E.resolveInput(cc, WEEK), shifts).filter(i => i.code === 'copertura-mancante' && i.ref.storeId === 'st-sta' && i.ref.date === TUE);
+  const awayOf = (shifts, cc = c) => shifts.filter(x => { const e = cc.employees.find(y => y.id === x.empId); return e.baseStoreId && e.baseStoreId !== x.storeId; });
+  // «Solo nel suo negozio»: la Stazione resta con un turno scoperto.
+  assert.equal(gaps(E.generate(E.resolveInput(c, WEEK)).shifts).length, 1);
+  // «Preferisci il suo, ma può coprire altri»: lo copre qualcuno del Centro, e solo quel turno è fuori dal negozio abituale.
+  c.settings.generatorBaseStoreOnly = false;
+  const open = E.generate(E.resolveInput(c, WEEK)).shifts;
+  assert.equal(gaps(open).length, 0);
+  assert.equal(awayOf(open).length, 1, 'un solo turno fuori dal negozio abituale');
+  // Jolly: senza negozio abituale vale anche con «solo nel suo negozio».
+  c.settings.generatorBaseStoreOnly = true;
+  c.employees.find(e => e.id === 'e-giu').baseStoreId = null;
+  const jolly = E.generate(E.resolveInput(c, WEEK)).shifts;
+  assert.equal(gaps(jolly).length, 0);
+  assert.ok(jolly.every(x => c.employees.find(e => e.id === x.empId).baseStoreId === x.storeId || x.empId === 'e-giu'), 'fuori sede solo la persona jolly');
+});
+
 test('settimana a cavallo: i giorni già pubblicati restano, gli altri si generano', () => {
   const demo = D.build('2026-12-28'), c = demo.companies[0], w = '2026-12-28';
   const inp = E.resolveInput(c, w);

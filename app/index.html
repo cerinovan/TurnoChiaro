@@ -282,6 +282,7 @@ body.brushmode .boardwrap [data-new],body.brushmode .agenda [data-new]{outline:2
 .chip.dragging{opacity:.3}
 .chip.dragghost.trash{background:var(--redbg)!important;outline:2px solid var(--red);opacity:.9}
 .chip.dragghost.trash::after{content:"Rimuovi";position:absolute;top:-22px;left:0;background:var(--red);color:#fff;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px}
+fieldset.optset{border:1px solid var(--line, #e3e6ee);border-radius:12px;padding:10px 12px;margin:10px 0;display:grid;gap:8px}fieldset.optset legend{font-weight:700;font-size:14px;padding:0 6px}fieldset.optset label{display:flex;gap:8px;align-items:flex-start;font-size:14px}fieldset.optset .note{display:block}
 fieldset.clr{border:0;padding:0;margin:4px 0;display:grid;gap:8px}fieldset.clr label{display:flex;gap:8px;align-items:flex-start;font-size:14px}
 .chip.dragghost{position:fixed;left:0;top:0;z-index:60;pointer-events:none;margin:0;box-shadow:0 14px 34px rgb(20 20 60/.28);cursor:grabbing}
 .dragmode,.dragmode *{cursor:grabbing!important}
@@ -708,7 +709,7 @@ function viewPlan() {
   const status = p.status === 'pubblicato' ? ['pub', 'Pubblicato · v' + p.version + pubWhat + (p.provisional ? ' · provvisorio' : '')]
     : block.length ? ['bad', 'Bozza v' + p.version + ' · ' + block.length + (block.length === 1 ? ' problema' : ' problemi') + ' in settimana']
     : ['ok', 'Bozza v' + p.version + ' · nessun problema'];
-  // Con un negozio scelto, i numeri in alto e le ore riguardano solo quel negozio: le sue persone (negozio base)
+  // Con un negozio scelto, i numeri in alto e le ore riguardano solo quel negozio: le sue persone (negozio abituale)
   // più chi ci è stato messo in copertura questa settimana.
   const inScope = s => !scope || s.id === scope;
   const team = scope ? sum.filter(x => { const e = inp.employees.find(y => y.id === x.empId); return (e && e.baseStoreId === scope) || p.shifts.some(z => z.empId === x.empId && z.storeId === scope); }) : sum;
@@ -929,7 +930,7 @@ function absencesHtml(e) {
 function viewPeople() {
   const c = co(), inp = input(), sum = E.summary(inp, plan().shifts), adm = isAdmin();
   const add = adm && (st.addPerson || !c.employees.length) ? `<div class="panel"><h2>Nuova persona</h2><div class="row"><input type="text" id="pf" aria-label="Nome" placeholder="Nome"><input type="text" id="pl" aria-label="Cognome" placeholder="Cognome">
-    <select id="pb" aria-label="Negozio base"><option value="">Negozio base…</option>${c.stores.filter(s => s.active !== false).map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select>
+    <select id="pb" aria-label="Negozio abituale"><option value="">Negozio abituale (nessuno = jolly)…</option>${c.stores.filter(s => s.active !== false).map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select>
     <label class="inl">Ore a settimana <input type="number" id="pt" inputmode="decimal" min="1" max="60" step="0.5" value="${E.employeeTarget(c, { profile: {} }, st.week).value / 60}" style="width:5.5em" aria-label="Ore a settimana, abituali"></label><button id="padd" class="pri">Aggiungi</button><button type="button" id="pcancel">Annulla</button></div></div>` : '';
   // Una sola persona alla volta: si sceglie da un menu; accanto, il pulsante per aggiungerne una nuova.
   if (!c.employees.some(e => e.id === st.person)) st.person = (c.employees.find(e => e.active !== false) || c.employees[0] || {}).id;
@@ -947,7 +948,7 @@ function viewPeople() {
       <div class="row" style="margin-top:10px">
         ${adm ? `<label>Nome <input type="text" data-pnm="${esc(e.id)}|f" value="${esc(e.firstName)}" maxlength="40" autocomplete="off" style="width:9em"></label>
         <label>Cognome <input type="text" data-pnm="${esc(e.id)}|l" value="${esc(e.lastName || '')}" maxlength="40" autocomplete="off" style="width:9em"></label>` : ''}
-        <label>Negozio base <select data-pbase="${esc(e.id)}"${adm ? '' : ' disabled'}><option value="">Nessuno</option>${c.stores.filter(x => x.active !== false || x.id === e.baseStoreId).map(x => `<option value="${esc(x.id)}"${x.id === e.baseStoreId ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+        <label>Negozio abituale <select data-pbase="${esc(e.id)}"${adm ? '' : ' disabled'}><option value="">Nessuno (jolly: ovunque)</option>${c.stores.filter(x => x.active !== false || x.id === e.baseStoreId).map(x => `<option value="${esc(x.id)}"${x.id === e.baseStoreId ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
         <div class="tgt"><label>Ore questa settimana <input type="number" inputmode="decimal" min="1" max="60" step="0.5" data-target="${esc(e.id)}" value="${t.value / 60}" style="width:6em"></label>
           <span class="quick" role="group" aria-label="Scorciatoie, in ore">${quick}</span>${inh(t.source)}
           <label>Ore abituali <input type="number" inputmode="decimal" min="1" max="60" step="0.5" data-tdef="${esc(e.id)}" value="${usual.value / 60}" style="width:6em"${adm ? '' : ' disabled'}></label>${e.profile.defaultTarget == null ? '<span class="note">(quelle dell\'azienda)</span>' : ''}</div>
@@ -1154,7 +1155,10 @@ function viewSettings() {
   ${adm && !c.settings.isTest ? `<div class="panel"><h2>Azienda di prova</h2><p class="note" style="margin-top:0">Crea una copia di «${esc(c.name)}» con le stesse impostazioni, fasce, negozi e persone, per provare senza toccare i dati veri. Gli accessi copiati sono solo quelli degli amministratori: altre persone le inviti dalla loro scheda nella copia.</p>
     <div class="row"><label><input type="checkbox" id="cpsh"> Copia anche i turni (come bozze)</label><button id="mkcopy" class="pri">Crea copia di prova</button></div></div>` : ''}
   <div class="panel"><h2>Regole dei turni</h2><div class="row"><label><input type="checkbox" id="ospd"${c.settings.oneShiftPerDay === false ? '' : ' checked'}${adm ? '' : ' disabled'}>Un solo turno al giorno per persona (niente doppi turni, anche in negozi diversi)</label>
-    <label><input type="checkbox" id="gbase"${c.settings.generatorBaseStoreOnly === false ? '' : ' checked'}${adm ? '' : ' disabled'}>Il generatore mette ognuno solo nel suo negozio base (in un altro negozio lo metti tu, a mano)</label>
+    <fieldset class="optset"><legend>Dove il generatore mette le persone</legend>
+      <label><input type="radio" name="gbase" value="1"${c.settings.generatorBaseStoreOnly === false ? '' : ' checked'}${adm ? '' : ' disabled'}><span><b>Solo nel suo negozio abituale</b><span class="note"> Negli altri negozi la metti tu, a mano: il turno resta bloccato quando rigeneri.</span></span></label>
+      <label><input type="radio" name="gbase" value="0"${c.settings.generatorBaseStoreOnly === false ? ' checked' : ''}${adm ? '' : ' disabled'}><span><b>Preferisci il suo negozio, ma può coprire anche altri</b><span class="note"> Il generatore parte dal negozio abituale e ricorre agli altri solo se serve a coprire un turno.</span></span></label>
+      <p class="note">Chi non ha un negozio abituale («jolly») può essere messo ovunque, in entrambi i casi.</p></fieldset>
     <h3 style="margin:14px 0 2px">Limiti per tutti</h3>
     <div class="limbox">${['minRestMinutes', 'maxConsecutiveDays'].map(k => { const l = (c.settings.limits || {})[k] || { enabled: false, value: LIMIT_DEFS[k][2] };
       return limRow(LIMIT_DEFS[k][0], LIMIT_DEFS[k][3], l.enabled, `data-clim="${k}"`, `data-climv="${k}"`, l.value / LIMIT_DEFS[k][1], l.enabled ? 'attivo, rigido' : 'disattivato', !adm); }).join('')}</div>
@@ -2089,7 +2093,7 @@ $('#main').addEventListener('change', e => {
     say('Nome aggiornato');
     return;
   }
-  if (d.pbase !== undefined) return guard(() => { const em = c.employees.find(x => x.id === d.pbase); em.baseStoreId = t.value || null; audit(`${em.firstName} ${em.lastName}: negozio base ${(c.stores.find(x => x.id === t.value) || {}).name || 'nessuno'}`); say('Negozio base aggiornato'); });
+  if (d.pbase !== undefined) return guard(() => { const em = c.employees.find(x => x.id === d.pbase); em.baseStoreId = t.value || null; audit(`${em.firstName} ${em.lastName}: negozio abituale ${(c.stores.find(x => x.id === t.value) || {}).name || 'nessuno (jolly)'}`); say('Negozio base aggiornato'); });
   if (d.pmail || d.pacc) return guard(() => {
     const em = c.employees.find(x => x.id === (d.pmail || d.pacc));
     if (d.pmail) {
@@ -2114,7 +2118,7 @@ $('#main').addEventListener('change', e => {
   if (t.id === 'gwk') return guard(() => { c.settings.generatorWeekendRotation = t.checked; audit('Generatore: riposi nel weekend alternati ' + (t.checked ? 'attivati' : 'spenti')); });
   if (t.id === 'gur') return guard(() => { c.settings.generatorUnitedRests = t.checked; audit('Generatore: riposi di seguito ' + (t.checked ? 'attivati' : 'spenti')); });
   if (t.id === 'gext') return guard(() => { c.settings.generatorExtras = t.checked; audit('Generatore: turni extra automatici ' + (t.checked ? 'attivati' : 'spenti')); });
-  if (t.id === 'gbase') return guard(() => { c.settings.generatorBaseStoreOnly = t.checked; audit('Generatore: ' + (t.checked ? 'solo negozio base' : 'tutti i negozi')); });
+  if (t.name === 'gbase') return guard(() => { c.settings.generatorBaseStoreOnly = t.value === '1'; audit('Generatore: ' + (t.value === '1' ? 'solo nel negozio abituale' : 'preferisce il negozio abituale, ma può coprire anche altri')); });
   if (t.id === 'ospd') return guard(() => { c.settings.oneShiftPerDay = t.checked; audit('Doppi turni nello stesso giorno: ' + (t.checked ? 'vietati' : 'ammessi')); });
   if (t.id === 'altl' || t.id === 'alts') return guard(() => {
     const a = c.settings.alternation = Object.assign({}, c.settings.alternation);

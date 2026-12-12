@@ -173,7 +173,6 @@
         allowedTemplateIds: allowedTpl, pref: emp.preferences || {},
         // Fasce concesse solo dall'eccezione (turno di durata diversa): le mette a mano l'amministratore, il generatore no.
         manualTemplateIds: new Set((exc ? exc.templateIds : []).filter(id => !base.includes(id) && !dayOnly.includes(id))),
-        allowedStoreIds: emp.profile && emp.profile.storeIds && emp.profile.storeIds.length ? new Set(emp.profile.storeIds) : null,
         avail, limits: emp.limits || {}, tailDays, prevLastEnd
       };
     });
@@ -183,7 +182,7 @@
     const rules = { extras: !!(company.settings && company.settings.generatorExtras), alternation: ['bloccante', 'avviso', 'off'].includes(alt.level) ? alt.level : 'avviso', split: Number.isFinite(alt.split) ? alt.split : 720,
       // Un solo turno al giorno per persona (predefinito sì): niente doppi turni, nemmeno in negozi diversi.
       oneShiftPerDay: !company.settings || company.settings.oneShiftPerDay !== false,
-      // Il generatore mette ognuno solo nel suo negozio base (predefinito sì); altrove lo assegna solo chi pianifica, a mano.
+      // Negozio abituale: il generatore mette ognuno solo nel suo (predefinito); senza negozio abituale la persona è «jolly» e va ovunque. Altrove la assegna chi pianifica, a mano.
       baseStoreOnly: !company.settings || company.settings.generatorBaseStoreOnly !== false,
       // Opzioni facoltative del generatore (predefinito: spente).
       // weekendRotation: chi ha lavorato più weekend nelle ultime settimane riposa per primo; unitedRests: più giorni di riposo = di seguito.
@@ -215,7 +214,7 @@
   function dayPart(input, s) { return s.start < ((input.rules && input.rules.split) || 720) ? 'M' : 'P'; }
   /** La persona potrebbe fare in settimana almeno un turno di questa parte del giorno (fascia ammessa, negozio, disponibilità)? */
   function canDoPart(input, e, part) {
-    return input.stores.some(st => (!e.allowedStoreIds || e.allowedStoreIds.has(st.id)) && Object.entries(st.days).some(([date, day]) =>
+    return input.stores.some(st => Object.entries(st.days).some(([date, day]) =>
       day.slots.some(tid => { const t = input.templates[tid]; return e.allowedTemplateIds.has(tid) && dayPart(input, t) === part && within(e.avail[date], t.start, t.end); })));
   }
   /** Turni tutti della stessa parte del giorno, quando la persona potrebbe farne anche dell'altra: restituisce la parte, altrimenti null. */
@@ -264,7 +263,6 @@
   }
   function reasonCannot(input, emp, slot, empShifts, assigned) {
     if (!emp.allowedTemplateIds.has(slot.templateId)) return 'fascia';
-    if (emp.allowedStoreIds && !emp.allowedStoreIds.has(slot.storeId)) return 'negozio';
     if (emp.absent && emp.absent[slot.date]) return 'assenza';
     if (!within(emp.avail[slot.date], slot.start, slot.end)) return 'indisponibile';
     if (empShifts.some(s => s.date === slot.date && overlaps(s, slot))) return 'sovrapposizione';
@@ -325,7 +323,9 @@
     const lean = (e, u) => { const p = dayPart(input, u); return shiftsOf[e.id].reduce((n, s) => n + (dayPart(input, s) === p ? 1 : -1), 0); };
     const altGaps = () => altOn ? emps.filter(e => alternationGap(input, e, shiftsOf[e.id])).length : 0;
     const prefRank = (e, u) => { const p = prefFor(input, e, u); return p === 'si' ? -1 : p === 'no' ? 1 : 0; };
+    // Il negozio abituale viene prima di tutto: chi è di un altro negozio (o è jolly) entra solo se nessuno del negozio può coprire.
     const order = (u, list) => list.slice().sort((a, b) =>
+      ((a.baseStoreId === u.storeId ? 0 : 1) - (b.baseStoreId === u.storeId ? 0 : 1)) ||
       ((b.target - assigned[b.id]) - (a.target - assigned[a.id])) ||
       (altOn && (lean(a, u) - lean(b, u))) ||
       (prefRank(a, u) - prefRank(b, u)) ||
@@ -339,13 +339,12 @@
       const slots = [];
       input.stores.filter(inScope).forEach(st => {
         if (!homeOk(e, { storeId: st.id })) return;
-        if (e.allowedStoreIds && !e.allowedStoreIds.has(st.id)) return;
         Object.entries(st.days).filter(([date]) => open(st.id, date)).forEach(([date, day]) => day.slots.forEach(tid => {
           const t = input.templates[tid];
           slots.push({ storeId: st.id, date, templateId: tid, start: t.start, end: t.end, kind: 'extra' });
         }));
       });
-      // Preferenze morbide: negozio base, giorni senza altri turni, fasce più lunghe.
+      // Preferenze morbide: negozio abituale, giorni senza altri turni, fasce più lunghe.
       slots.sort((a, b) => (altOn && (lean(e, a) - lean(e, b))) || ((a.storeId === e.baseStoreId ? 0 : 1) - (b.storeId === e.baseStoreId ? 0 : 1)) ||
         (shiftsOf[e.id].some(s => s.date === a.date) - shiftsOf[e.id].some(s => s.date === b.date)) ||
         ((b.end - b.start) - (a.end - a.start)) || a.date.localeCompare(b.date));
@@ -580,7 +579,6 @@
       const t = input.templates[s.templateId];
       if (!t || !t.enabled || t.start !== s.start || t.end !== s.end) add('bloccante', 'orario-non-abilitato', `${e.name}, ${where}: orario non presente tra le fasce abilitate.`, { shiftId: s.id, empId: e.id }, 'Un amministratore deve abilitare la fascia.');
       else if (!e.allowedTemplateIds.has(s.templateId)) add('bloccante', 'fascia-non-ammessa', `${e.name}, ${where}: fascia non utilizzabile da questa persona.`, { shiftId: s.id, empId: e.id }, 'Ampliare le fasce della persona o autorizzare un\'eccezione.');
-      if (e.allowedStoreIds && !e.allowedStoreIds.has(s.storeId)) add('bloccante', 'negozio-non-ammesso', `${e.name}, ${where}: negozio escluso dal profilo della persona.`, { shiftId: s.id, empId: e.id });
       if (e.absent && e.absent[s.date]) { const ab = e.absent[s.date]; add('bloccante', 'assenza', `${e.name}, ${where}: è assente (${(ABSENCE_KINDS[ab.kind] || ABSENCE_KINDS.altro)[0].toLowerCase()} dal ${dayLabel(ab.from).slice(0, 3)} ${Number(ab.from.slice(8))}/${Number(ab.from.slice(5, 7))} al ${Number((ab.to || ab.from).slice(8))}/${Number((ab.to || ab.from).slice(5, 7))}).`, { shiftId: s.id, empId: e.id }, 'Riassegnare il turno o togliere l\'assenza.'); }
       else if (!within(e.avail[s.date], s.start, s.end)) add('bloccante', 'indisponibile', `${e.name}, ${where}: la persona non è disponibile.`, { shiftId: s.id, empId: e.id }, 'Riassegnare o aggiornare la disponibilità.');
       if (s.kind === 'extra') add('avviso', 'extra', `${e.name}, ${where}: EXTRA · oltre copertura, aggiunto per raggiungere il target.`, { shiftId: s.id, empId: e.id });
