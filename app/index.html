@@ -341,7 +341,9 @@ button.pill.probbtn{border:0;cursor:pointer;font:inherit;font-size:inherit;min-h
 button.ovd{display:block;width:100%;margin:4px 0;padding:5px 8px;min-height:0;border-radius:8px;border:1.5px dashed #b9b2ff;background:#f6f5ff;color:var(--brand);font-weight:700;font-size:12px;cursor:pointer}
 button.ovd.off{display:inline;width:auto;margin:0 0 0 6px;padding:0 6px;border:0;background:none;color:var(--mute);font-weight:600;text-decoration:underline}
 button.warnbtn{background:#b35c00!important;border-color:#b35c00!important}
-.pill.warn{color:#8a5200;background:#fff1cf}
+.pill.warn{color:#8a5200;background:#fff1cf}.pill.st-bozza{background:var(--soft);color:var(--ink)}.pill.st-pubblicato{background:var(--ink);color:#fff}.pill.st-completare{color:#8a5200;background:#fff1cf}
+.pubchk{list-style:none;margin:8px 0;padding:0;display:grid;gap:6px;font-size:14px}.pubchk li{display:flex;gap:8px;align-items:flex-start;color:var(--ink)}.pubchk li>span{flex:0 0 20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;background:var(--soft)}.pubchk li.ok>span{background:var(--okbg);color:var(--ok)}.pubchk li.bad>span{background:var(--redbg);color:var(--red)}.pubchk li.warn>span{background:#fff1cf;color:#8a5200}
+fieldset.optset label.opt.off{opacity:.55}
 .panel.danger-zone{border:1.5px solid #f3b8bc;background:#fff8f8}
 button.danger:not(.pri){color:var(--red);border-color:#f3b8bc}
 .testbar{background:repeating-linear-gradient(135deg,#fff4cc 0 14px,#ffeab0 14px 28px);color:#6b4b00;text-align:center;padding:7px 12px;font-size:14px;border-bottom:1px solid #f0d58a}
@@ -574,7 +576,7 @@ async function publishMonth(m, storeId, opts) {
   const prov = chk.block.length > 0;
   await publishPlans(items, { storeIds: chk.storeIds, from: chk.from, to: chk.to },
     monthName(m) + (storeId ? ' · ' + (c.stores.find(x => x.id === storeId) || {}).name : ''),
-    { provisional: prov, force: chk.errs.length > 0, reason: chk.errs.length ? opts.reason : '', open });
+    { provisional: prov, force: chk.errs.length > 0, reason: chk.errs.length ? opts.reason : '', open, notify: opts.notify !== false });
 }
 async function publishPlans(items, scope, label, opts) {
   opts = opts || {};
@@ -670,27 +672,21 @@ function pubPanel(m, scope) {
   const c = co(), actives = c.stores.filter(s => s.active !== false), chk = monthCheck(m, scope), name = monthName(m);
   const sname = scope ? (actives.find(s => s.id === scope) || {}).name : '';
   const what = esc(name + (scope ? ' · ' + sname : ''));
-  const done = !chk.todo.length, nb = chk.block.length, ne = chk.errs.length, ng = chk.gaps.length, adm = isAdmin();
-  const wk = w => { const d = E.weekDates(w); return `${Number(d[0].slice(8))}/${Number(d[0].slice(5, 7))}–${Number(d[6].slice(8))}/${Number(d[6].slice(5, 7))}`; };
-  const solo = !scope && nb && actives.length > 1 ? actives.filter(s => { const k = monthCheck(m, s.id); return !k.block.length && k.todo.length && k.weeks.some(x => x.p && x.p.shifts.some(y => y.storeId === s.id && y.date >= k.from && y.date <= k.to)); }) : [];
-  const provNow = chk.weeks.some(x => x.p && x.p.status === 'pubblicato' && x.p.provisional);
-  const cnt = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const done = !chk.todo.length, nb = chk.block.length, ne = chk.errs.length, ng = chk.gaps.length;
+  const [sk, sl] = pubState(chk), cnt = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const probTxt = [ne ? cnt(ne, 'errore', 'errori') : '', ng ? cnt(ng, 'lacuna', 'lacune') : ''].filter(Boolean).join(' e ');
-  const line = done ? `<span class="pill pub">${what}: pubblicato${provNow ? ' · provvisorio' : ''}</span>`
-    : nb ? `<button type="button" class="pill ${ne ? 'bad' : 'warn'} probbtn" data-probs="${m}|${esc(scope || '')}" aria-haspopup="dialog">${what}: ${probTxt} · vedi</button>`
-    : `<span class="pill ok">${what}: pronto da pubblicare</span>${chk.warn.length ? ` <span class="note">${chk.warn.length} avvisi, non bloccanti</span>` : ''}`;
-  // Con lacune si può pubblicare comunque (orario provvisorio); con errori veri solo l'amministratore, con motivazione.
-  const btn = done ? `<button class="pri" disabled>Pubblica ${what}</button>`
-    : !nb ? `<button class="pri" data-pubmonth="${m}|${esc(scope || '')}">Pubblica ${what}</button>`
-    : !ne ? `<button class="pri warnbtn" data-pubany="${m}|${esc(scope || '')}">Pubblica comunque (provvisorio)</button>`
-    : adm ? `<button class="pri danger" data-pubany="${m}|${esc(scope || '')}">Pubblica comunque… (errori)</button>`
-    : `<button class="pri" disabled title="Solo un amministratore può pubblicare con errori">Pubblica ${what}</button>`;
-  return `<div class="pubpanel"><div class="row">${line}${btn}</div>
-    ${ne && !adm ? `<p class="note" style="margin:0">Ci sono errori veri (per esempio una persona in due posti insieme): vanno sistemati, oppure li forza un amministratore.</p>` : ''}
-    ${!done && !ne && ng ? `<p class="note" style="margin:0">Le colleghe vedranno gli orari con l'avviso «provvisori» e i turni scoperti come «da assegnare». Potrai ripubblicare quando li completi.</p>` : ''}
-    ${solo.length ? `<div class="row"><span class="note">Il mese ha problemi altrove, ma puoi già pubblicare:</span>${solo.map(s => `<button class="pri" data-pubmonth="${m}|${esc(s.id)}">Pubblica ${esc(name)} solo ${esc(s.name)}</button>`).join('')}</div>` : ''}
-    ${!scope && nb && actives.length > 1 && !solo.length ? '<p class="note" style="margin:0">Per pubblicare un solo negozio, sceglilo nel menu dei negozi.</p>' : ''}
+  const chip = `<span class="pill st-${sk}">${what}: ${sl}</span>`;
+  const probs = nb ? ` <button type="button" class="pill ${ne ? 'bad' : 'warn'} probbtn" data-probs="${m}|${esc(scope || '')}" aria-haspopup="dialog">${probTxt} · vedi</button>`
+    : (chk.warn.length && !done ? ` <span class="note">${cnt(chk.warn.length, 'avviso', 'avvisi')}, non bloccanti</span>` : '');
+  const btn = done ? `<button class="pri" disabled>Pubblicato</button>` : `<button class="pri" data-pub="${m}|${esc(scope || '')}" aria-haspopup="dialog">Pubblica…</button>`;
+  return `<div class="pubpanel"><div class="row">${chip}${probs}${btn}</div>
     <p class="note" style="margin:0">Si pubblica un mese alla volta: contano solo i giorni di ${esc(name)}${scope ? ' e il negozio scelto' : ''}.</p></div>`;
+}
+/** Stato di pubblicazione di un mese (per negozio): bozza, pubblicato, oppure pubblicato ma da completare. */
+function pubState(chk) {
+  if (!chk.todo.length) return chk.weeks.some(x => x.p && x.p.status === 'pubblicato' && x.p.provisional) ? ['completare', 'pubblicato, da completare'] : ['pubblicato', 'pubblicato'];
+  const was = chk.weeks.some(x => x.p && (x.p.versions || []).some(v => v.state === 'pubblicato'));
+  return ['bozza', was ? 'bozza con modifiche da pubblicare' : 'bozza'];
 }
 
 function viewPlan() {
@@ -706,7 +702,7 @@ function viewPlan() {
   const issues = E.validate(inp, p.shifts, { storeIds: scope ? [scope] : null });
   const block = issues.filter(i => i.level === 'bloccante'), warn = issues.filter(i => i.level === 'avviso');
   const pubWhat = p.status === 'pubblicato' ? (p.pubFrom ? ` · giorni ${Number(p.pubFrom.slice(8))}–${Number(p.pubTo.slice(8))}` : '') + (p.pubStores ? ' · solo ' + p.pubStores.map(id => (c.stores.find(x => x.id === id) || {}).name || '?').join(', ') : '') : '';
-  const status = p.status === 'pubblicato' ? ['pub', 'Pubblicato · v' + p.version + pubWhat + (p.provisional ? ' · provvisorio' : '')]
+  const status = p.status === 'pubblicato' ? [p.provisional ? 'warn' : 'pub', 'Pubblicato · v' + p.version + pubWhat + (p.provisional ? ' · da completare' : '')]
     : block.length ? ['bad', 'Bozza v' + p.version + ' · ' + block.length + (block.length === 1 ? ' problema' : ' problemi') + ' in settimana']
     : ['ok', 'Bozza v' + p.version + ' · nessun problema'];
   // Con un negozio scelto, i numeri in alto e le ore riguardano solo quel negozio: le sue persone (negozio abituale)
@@ -1295,29 +1291,61 @@ function openShift(sh, isNew) {
   $('#dlg').showModal(); draw(); $('#fE').focus();
 }
 
-/** «Pubblica comunque»: conferma della pubblicazione provvisoria (lacune) o forzata (errori, solo amministratore). */
-function openPublishAnyway(m, scope) {
-  const c = co(), f = $('#dlgF'), chk = monthCheck(m, scope), ne = chk.errs.length, ng = chk.gaps.length;
-  if (!chk.block.length || (ne && !isAdmin())) return;
-  const nm = monthName(m) + (scope ? ' · ' + ((c.stores.find(s => s.id === scope) || {}).name || '') : '');
-  const kinds = {}; chk.gaps.forEach(i => { kinds[i.code] = (kinds[i.code] || 0) + 1; });
-  const lbl = { 'copertura-mancante': ['turno scoperto', 'turni scoperti'], 'compresenza-scoperta': ['compresenza scoperta', 'compresenze scoperte'], 'doppia-copertura': ['casella con troppe persone', 'caselle con troppe persone'],
-    'target-mancante': ['persona con ore mancanti', 'persone con ore mancanti'], 'target-superato': ['persona con ore in più', 'persone con ore in più'], 'alternanza': ['persona senza alternanza mattina/pomeriggio', 'persone senza alternanza mattina/pomeriggio'] };
-  const gapList = Object.entries(kinds).map(([k, n]) => `<li>${n} ${(lbl[k] || ['lacuna', 'lacune'])[n === 1 ? 0 : 1]}</li>`).join('');
-  f.oninput = () => { $('#paOk').disabled = ne ? !($('#paR').value.trim() && $('#paC').checked) : false; };
-  f.innerHTML = `<h2 id="dlgT">Pubblica ${esc(nm)} anche se incompleto</h2>
-    <p style="margin:0">Le colleghe vedranno gli orari con l'avviso <b>«Orari provvisori»</b>, e i turni ancora scoperti come <b>«da assegnare»</b>. Potrai ripubblicare quando li completi.</p>
-    ${ng ? `<p class="note" style="margin:8px 0 0">Ancora da sistemare:</p><ul class="hourlist">${gapList}</ul>` : ''}
-    ${ne ? `<div class="dblbox"><strong>Attenzione: ci sono ${ne} ${ne === 1 ? 'errore vero' : 'errori veri'}</strong>
-      <ul style="margin:6px 0 0;padding-left:18px">${chk.errs.slice(0, 6).map(i => `<li>${esc(i.msg)}</li>`).join('')}${ne > 6 ? `<li>… e altri ${ne - 6}</li>` : ''}</ul>
-      <label>Motivazione (obbligatoria)<input type="text" id="paR" placeholder="Es. la collega ha cambiato turno, sistemo lunedì"></label>
-      <label class="sure"><input type="checkbox" id="paC"> Sono un amministratore e voglio pubblicare comunque</label></div>` : ''}
-    <div class="row" style="justify-content:flex-end"><button value="cancel" formnovalidate>Annulla</button><button type="button" id="paOk" class="pri${ne ? ' danger' : ''}"${ne ? ' disabled' : ''}>Pubblica provvisorio</button></div>`;
-  $('#paOk').onclick = () => {
-    const reason = ne ? $('#paR').value.trim() : '';
-    if (ne && !(reason && $('#paC').checked)) return;
-    $('#dlg').close(); publishMonth(m, scope, { provisional: true, force: ne > 0, reason });
+/** Descrizione breve delle lacune (turni scoperti, ore da completare…) di un controllo del mese. */
+const GAP_LBL = { 'copertura-mancante': ['turno scoperto', 'turni scoperti'], 'compresenza-scoperta': ['compresenza scoperta', 'compresenze scoperte'], 'doppia-copertura': ['casella con troppe persone', 'caselle con troppe persone'],
+  'target-mancante': ['persona con ore mancanti', 'persone con ore mancanti'], 'target-superato': ['persona con ore in più', 'persone con ore in più'], 'alternanza': ['persona senza alternanza mattina/pomeriggio', 'persone senza alternanza mattina/pomeriggio'] };
+/** «Pubblica…»: un solo riepilogo per negozio e mese. Completo se non ci sono problemi, «da completare» se restano lacune,
+ *  forzato (solo amministratore, con motivazione) se ci sono errori veri. */
+function openPublish(m, scope0) {
+  const c = co(), f = $('#dlgF'), actives = c.stores.filter(s => s.active !== false), adm = isAdmin();
+  let scope = scope0 || '', mode = '', reason = '', sure = false, notify = true;
+  const stateOf = sid => { const k = monthCheck(m, sid); return { k, st: pubState(k) }; };
+  const draw = () => {
+    const { k: chk, st: [sk, sl] } = stateOf(scope), ne = chk.errs.length, ng = chk.gaps.length, nb = chk.block.length;
+    const was = chk.weeks.some(x => x.p && (x.p.versions || []).some(v => v.state === 'pubblicato'));
+    const avail = { full: nb === 0, prov: ne === 0 && ng > 0, force: adm && ne > 0 };
+    if (!avail[mode]) mode = avail.full ? 'full' : avail.prov ? 'prov' : avail.force ? 'force' : '';
+    const kinds = {}; chk.gaps.forEach(i => { kinds[i.code] = (kinds[i.code] || 0) + 1; });
+    const gapList = Object.entries(kinds).map(([k, n]) => `${n} ${(GAP_LBL[k] || ['lacuna', 'lacune'])[n === 1 ? 0 : 1]}`).join(', ');
+    const opts = `<option value="">Tutti i negozi · ${esc(stateOf('').st[1])}</option>` + actives.map(x => `<option value="${esc(x.id)}"${x.id === scope ? ' selected' : ''}>${esc(x.name)} · ${esc(stateOf(x.id).st[1])}</option>`).join('');
+    const radio = (v, title, hint) => `<label class="opt${avail[v] ? '' : ' off'}"><input type="radio" name="pbm" value="${v}"${mode === v ? ' checked' : ''}${avail[v] ? '' : ' disabled'}><span><b>${title}</b><span class="note">${hint}</span></span></label>`;
+    f.innerHTML = `<h2 id="dlgT">Pubblica ${esc(monthName(m))}</h2>
+      ${actives.length > 1 ? `<label>Cosa pubblicare <select id="pbS">${opts.replace(`<option value="">Tutti`, `<option value=""${scope ? '' : ' selected'}>Tutti`)}</select></label>` : ''}
+      <p class="note" style="margin:6px 0 0">Ora: <b>${esc(sl)}</b></p>
+      <ul class="pubchk">
+        <li class="${ne ? 'bad' : 'ok'}"><span aria-hidden="true">${ne ? '✕' : '✓'}</span>${ne ? `${ne} ${ne === 1 ? 'errore vero' : 'errori veri'} (per esempio una persona in due posti insieme)` : 'Nessun errore'}</li>
+        <li class="${ng ? 'warn' : 'ok'}"><span aria-hidden="true">${ng ? '!' : '✓'}</span>${ng ? `Da completare: ${esc(gapList)}` : 'Nessun turno scoperto né ore da sistemare'}</li>
+        ${chk.warn.length ? `<li><span aria-hidden="true">i</span>${chk.warn.length} ${chk.warn.length === 1 ? 'avviso' : 'avvisi'}, non bloccanti</li>` : ''}
+      </ul>
+      ${nb ? `<p class="row" style="margin:0"><button type="button" class="linklike" data-probs="${m}|${esc(scope)}">Vedi l'elenco dei problemi</button></p>` : ''}
+      <fieldset class="optset" style="margin-top:10px"><legend>Come pubblicare</legend>
+        ${radio('full', 'Pubblica', 'Le colleghe vedono gli orari così come sono.')}
+        ${radio('prov', 'Pubblica come da completare', 'Le colleghe vedono l\'avviso «Orari provvisori» e i turni scoperti come «da assegnare». Potrai ripubblicare quando li completi.')}
+        ${adm ? radio('force', 'Pubblica comunque, anche con errori', 'Solo amministratore. Resta nello Storico, con la motivazione.') : ''}
+      </fieldset>
+      ${ne && !adm ? '<p class="note" style="margin:0">Gli errori veri vanno sistemati, oppure li forza un amministratore.</p>' : ''}
+      ${mode === 'force' ? `<div class="dblbox"><strong>Attenzione: stai pubblicando con ${ne} ${ne === 1 ? 'errore vero' : 'errori veri'}</strong>
+        <ul style="margin:6px 0 0;padding-left:18px">${chk.errs.slice(0, 5).map(i => `<li>${esc(i.msg)}</li>`).join('')}${ne > 5 ? `<li>… e altri ${ne - 5}</li>` : ''}</ul>
+        <label>Motivazione (obbligatoria)<input type="text" id="pbR" value="${esc(reason)}" placeholder="Es. la collega ha cambiato turno, sistemo lunedì"></label>
+        <label class="sure"><input type="checkbox" id="pbC"${sure ? ' checked' : ''}> Sono un amministratore e voglio pubblicare comunque</label></div>` : ''}
+      ${was && mode ? '<p class="note" style="margin:6px 0 0">Il mese era già stato pubblicato: le colleghe vedranno gli orari aggiornati.</p>' : ''}
+      <div class="row" style="justify-content:flex-end"><button value="cancel" formnovalidate>Annulla</button><button type="button" id="pbOk" class="pri${mode === 'force' ? ' danger' : ''}"${ready() ? '' : ' disabled'}>${mode === 'prov' ? 'Pubblica da completare' : mode === 'force' ? 'Pubblica comunque' : 'Pubblica'}</button></div>`;
   };
+  const ready = () => { const chk = monthCheck(m, scope); if (!chk.todo.length || !mode) return false; return mode !== 'force' || !!(reason.trim() && sure); };
+  f.onchange = e => {
+    const t = e.target;
+    if (t.id === 'pbS') { scope = t.value; mode = ''; reason = ''; sure = false; return draw(); }
+    if (t.name === 'pbm') { mode = t.value; return draw(); }
+    if (t.id === 'pbC') { sure = t.checked; $('#pbOk').disabled = !ready(); }
+  };
+  f.oninput = e => { if (e.target.id === 'pbR') { reason = e.target.value; $('#pbOk').disabled = !ready(); } };
+  f.onclick = e => {
+    if (e.target.closest('[data-probs]')) { const k = e.target.closest('[data-probs]').dataset.probs; $('#dlg').close(); return openProblems(k); }
+    if (e.target.id !== 'pbOk' || !ready()) return;
+    const o = { provisional: mode !== 'full', force: mode === 'force', reason: mode === 'force' ? reason.trim() : '', notify };
+    $('#dlg').close(); publishMonth(m, scope, o);
+  };
+  draw();
   $('#dlg').showModal();
 }
 /** Finestra con i problemi della settimana («week») o del mese («aaaa-mm|negozio»): il calendario resta in primo piano. */
@@ -1756,8 +1784,7 @@ $('#main').addEventListener('click', e => {
     toast(want ? `Compresenza richiesta: ${s.name}, ${longDate(date)}. «Genera proposta» la copre.` : `Compresenza tolta: ${s.name}, ${longDate(date)}.${left ? ' Il turno già assegnato resta: trascinalo fuori dal calendario per toglierlo.' : ''}`);
   });
   if (b.id === 'gen') { if (lockedDates(plan()).length === 7) return; return doGenerate(); }
-  if (d.pubmonth) { const [m, sid] = d.pubmonth.split('|'); return publishMonth(m, sid || ''); }
-  if (d.pubany) { const [m, sid] = d.pubany.split('|'); return openPublishAnyway(m, sid || ''); }
+  if (d.pub) { const [m, sid] = d.pub.split('|'); return openPublish(m, sid || ''); }
   if (d.go) return goToIssue(d.go);
   if (b.id === 'prev' || b.id === 'next') { st.week = E.addDays(st.week, b.id === 'prev' ? -7 : 7); st.day = null; return render(); }
   if (d.day !== undefined) { st.day = Number(d.day); return render(); }

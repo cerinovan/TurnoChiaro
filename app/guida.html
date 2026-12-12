@@ -73,7 +73,7 @@ tr:last-child td{border-bottom:0}
 .pub{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:10px}
 .pub .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .pill{display:inline-block;padding:4px 10px;border-radius:99px;font-size:13px;font-weight:700}
-.pill.ok{background:var(--okbg);color:var(--ok)}.pill.bad{background:var(--redbg);color:var(--red)}
+.pill.st-bozza{background:var(--soft);color:var(--ink)}.pill.st-pubblicato{background:var(--ink);color:#fff}.pill.st-completare{background:#fff1cf;color:#8a5200}.pill.ok{background:var(--okbg);color:var(--ok)}.pill.bad{background:var(--redbg);color:var(--red)}
 .fake{display:inline-flex;align-items:center;min-height:38px;padding:6px 14px;border-radius:10px;background:var(--brand);color:#fff;font-weight:700;font-size:15px}
 .fake.off{background:var(--soft);color:var(--mute)}
 .cal{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
@@ -283,18 +283,21 @@ footer{text-align:center;color:var(--mute);font-size:14px;padding:0 16px 40px}
 <section class="card" id="pubblica">
   <div class="head"><span class="num">7</span><h2>Pubblicare il mese</h2></div>
   <p>Si pubblica <strong>un mese alla volta</strong>. Il riquadro del mese è in <span class="ui">Turni</span> (sotto <em>Genera proposta</em>) e in <span class="ui">Mese</span>. Da quando pubblichi, i dipendenti vedono i turni.</p>
-  <div class="demo" aria-label="Esempio del riquadro di pubblicazione">
+  <p>Ogni mese, e ogni negozio, ha uno di tre <strong>stati</strong>, scritti accanto al pulsante:</p>
+  <div class="demo" aria-label="Esempio degli stati di pubblicazione">
     <div class="pub">
-      <div class="row"><span class="pill ok">dicembre: pronto da pubblicare</span><span class="fake">Pubblica dicembre</span></div>
-      <div class="row"><span class="pill bad">gennaio: 2 problemi bloccanti nel mese</span><span class="fake off">Pubblica gennaio</span></div>
+      <div class="row"><span class="pill st-bozza">dicembre: bozza</span><span class="fake">Pubblica…</span></div>
+      <div class="row"><span class="pill st-completare">dicembre: pubblicato, da completare</span><span class="fake">Pubblica…</span></div>
+      <div class="row"><span class="pill st-pubblicato">dicembre: pubblicato</span><span class="fake off">Pubblicato</span></div>
     </div>
-    <div class="cap">Il pulsante è grigio finché nel mese c'è un problema bloccante. Tocca la scritta rossa «… problemi bloccanti · vedi»: si apre una finestra con l'elenco. Tocca un problema e l’app ti porta al giorno e al turno da sistemare.</div>
+    <div class="cap"><b>Bozza</b>: le colleghe non vedono ancora niente di nuovo. <b>Pubblicato, da completare</b>: le colleghe vedono gli orari con l'avviso «Orari provvisori». <b>Pubblicato</b>: orari completi e visibili.</div>
   </div>
+  <p>Il pulsante è uno solo: <span class="ui">Pubblica…</span>. Apre un riepilogo con il negozio da pubblicare (o tutti), la lista dei controlli e la scelta di <em>come</em> pubblicare. Se ci sono problemi, tocca <span class="ui">Vedi l'elenco dei problemi</span>: ogni riga ti porta al giorno e al turno da sistemare.</p>
   <ul>
     <li><strong>Contano solo i giorni del mese.</strong> Un turno scoperto il 2 gennaio non ferma dicembre.</li>
     <li><strong>Settimane a cavallo</strong> (per esempio 28 dicembre – 3 gennaio): le ore della settimana non bloccano, compaiono come avviso. Le sistemi quando prepari il mese dopo.</li>
-    <li><strong>Un negozio alla volta.</strong> Scegli il negozio nel menu in alto: il pulsante diventa <span class="ui">Pubblica dicembre · Grande Mela</span> e contano solo i suoi problemi. Se un altro negozio ha problemi, compare anche <span class="ui">Pubblica dicembre solo …</span>.</li>
-    <li><strong>Pubblicare anche se incompleto (orario provvisorio).</strong> Se mancano ancora dei turni (scoperti) o delle ore, <span class="ui">Pubblica comunque (provvisorio)</span> mostra gli orari alle colleghe senza aspettare che sia tutto completo. Possono farlo il pianificatore e l'amministratore. Le colleghe vedono l'avviso giallo «Orari provvisori» e i turni scoperti come «da assegnare»; quando completi, ripubblichi e l'avviso sparisce. Gli <em>errori veri</em> (una persona in due posti insieme, un turno su un'indisponibilità, un limite di contratto superato) restano bloccanti: solo un amministratore può pubblicare anche con quelli, scrivendo una motivazione, e resta nello <span class="ui">Storico</span>.</li>
+    <li><strong>Un negozio alla volta.</strong> Nel riepilogo scegli <em>Cosa pubblicare</em>: tutti i negozi oppure uno solo, ognuno con il suo stato. Se un altro negozio ha problemi, quello pronto si pubblica lo stesso.</li>
+    <li><strong>Pubblicare anche se incompleto.</strong> Se mancano ancora dei turni o delle ore, nel riepilogo scegli <span class="ui">Pubblica come da completare</span>: le colleghe vedono gli orari con l'avviso giallo «Orari provvisori» e i turni scoperti come «da assegnare». Quando completi, ripubblichi e l'avviso sparisce. Possono farlo pianificatore e amministratore. Gli <em>errori veri</em> (una persona in due posti insieme, un turno su un'indisponibilità, un limite di contratto superato) restano bloccanti: solo l'amministratore può scegliere <span class="ui">Pubblica comunque, anche con errori</span>, scrivendo il motivo e confermando; resta nello <span class="ui">Storico</span>.</li>
         <li><strong>Giorni pubblicati bloccati.</strong> I giorni già pubblicati non si modificano per sbaglio: niente trascinamento né Genera su quei giorni. In una settimana a cavallo (per esempio 28 dicembre – 3 gennaio, con dicembre pubblicato) gli altri giorni restano liberi: <span class="ui">Genera proposta</span> riempie solo il 1°–3 gennaio e lascia dicembre com'è, contando le sue ore. Per cambiare i giorni pubblicati un amministratore tocca <span class="ui">Sblocca per modificare</span>: si apre una nuova bozza, e i dipendenti continuano a vedere la versione pubblicata finché non ripubblichi.</li>
     <li><strong>Dopo una correzione</strong> ripubblica il mese: si crea una nuova versione, la precedente resta nello <span class="ui">Storico</span>. Pubblicare gennaio non cambia quello che era stato pubblicato per dicembre.</li>
   </ul>
