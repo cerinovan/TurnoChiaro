@@ -320,11 +320,11 @@ function prefsHtml(e) {
 function absencesHtml(e) {
   const td = today(), all = (e.absences || []).slice().sort((a, b) => a.from.localeCompare(b.from)), cur = all.filter(a => (a.to || a.from) >= td), past = all.filter(a => (a.to || a.from) < td);
   const dm = d => `${Number(d.slice(8))}/${Number(d.slice(5, 7))}`;
-  const item = a => `<li><b>${esc((E.ABSENCE_KINDS[a.kind] || E.ABSENCE_KINDS.altro)[0])}</b> ${dm(a.from)}${a.to && a.to !== a.from ? ' – ' + dm(a.to) : ''} <span class="note">${a.from.slice(0, 4)}${a.note ? ' · ' + esc(a.note) : ''}</span> <button type="button" class="linklike" data-absdel="${esc(e.id)}|${esc(a.id)}">Togli</button></li>`;
+  const item = a => `<li><b>${esc((E.ABSENCE_KINDS[a.kind] || E.ABSENCE_KINDS.altro)[0])}</b> ${dm(a.from)}${a.to && a.to !== a.from ? ' – ' + dm(a.to) : ''} <span class="note">${a.from.slice(0, 4)}${a.minutes > 0 ? ' · ' + E.hours(a.minutes).replace(' ore', ' h') : ''}${a.note ? ' · ' + esc(a.note) : ''}</span> <button type="button" class="linklike" data-absdel="${esc(e.id)}|${esc(a.id)}">Togli</button></li>`;
   return `<ul class="abslist">${cur.map(item).join('') || '<li class="note">Nessuna assenza in programma.</li>'}</ul>
     ${past.length ? `<details><summary class="note">Passate (${past.length})</summary><ul class="abslist">${past.slice().reverse().map(item).join('')}</ul></details>` : ''}
     <div class="absadd" data-abs="${esc(e.id)}"><select data-ak aria-label="Tipo di assenza">${Object.entries(E.ABSENCE_KINDS).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select>
-      <label>Dal <input type="date" data-af></label><label>Al <input type="date" data-at></label>
+      <label>Dal <input type="date" data-af></label><label>Al <input type="date" data-at></label><label>Ore <input type="number" data-ah inputmode="decimal" min="0.25" max="24" step="0.25" placeholder="giorno intero" style="width:7em" aria-label="Ore, vuoto vale tutto il giorno"></label>
       <input type="text" data-an placeholder="Nota (facoltativa)" aria-label="Nota"><button type="button" data-absadd="${esc(e.id)}">Aggiungi</button></div>
     <p class="note" style="margin:4px 0 0">I giorni di assenza non si assegnano, e le ore della settimana si adattano ai giorni in cui può lavorare. Chi non gestisce i turni non vede il tipo di assenza.</p>`;
 }

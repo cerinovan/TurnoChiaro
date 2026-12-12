@@ -100,27 +100,43 @@
   }
   /** Foglio ore di un mese: per ogni persona, le ore di ogni settimana (turni + ferie e permessi, che contano come ore pagate),
    *  le ore dovute (ore a settimana del mese × settimane) e la differenza; per ogni negozio, monte ore e ore pianificate. */
-  function monthSheet(company, m) {
+  function monthSheet(company, m, ledger) {
+    ledger = ledger || {};
     const weeks = weeksOfMonth(m), inputs = weeks.map(w => resolveInput(company, w)), stores = company.stores.filter(s => s.active !== false);
     const live = new Set(stores.map(s => s.id)), minutes = l => l.reduce((n, x) => n + x.end - x.start, 0);
     const shiftsOf = w => (company.plans[w] ? company.plans[w].shifts : []).filter(x => live.has(x.storeId));
+    const entries = ledger.entries || [], adjs = ledger.adjustments || [], closed = (ledger.closures || []).find(c => c.month === m) || null;
     const people = company.employees.filter(e => e.active !== false).map(e => {
       const base = baseHours(company, e), weekly = e.monthHours && e.monthHours[m] > 0 ? e.monthHours[m] : base;
       const cells = weeks.map((w, i) => {
         const planned = minutes(shiftsOf(w).filter(x => x.empId === e.id)), ie = inputs[i].employees.find(x => x.id === e.id);
-        const credit = ie && !ie.exception && ie.targetSource === 'ridotto per assenza' ? Math.max(0, ie.baseTarget - ie.target) : 0;
-        return { w, planned, credit, counted: planned + credit };
+        // ferie e permessi di giornata intera: contano come ore pagate, fino alle ore della settimana (ripartite per tipo di assenza)
+        const full = ie && !ie.exception && ie.targetSource === 'ridotto per assenza' ? Math.max(0, ie.baseTarget - ie.target) : 0;
+        const kinds = {}; Object.values((ie && ie.absentPaid) || {}).forEach(a => { kinds[a.kind] = (kinds[a.kind] || 0) + 1; });
+        const nAbs = Object.values(kinds).reduce((n, v) => n + v, 0);
+        let credit = full, rec = nAbs ? Math.round(full * (kinds.recupero || 0) / nAbs) : 0;
+        // assenze «a ore» (permessi, recuperi di poche ore): le ore indicate, nei giorni di questa settimana
+        const dates = weekDates(w);
+        (e.absences || []).filter(a => a && a.minutes > 0).forEach(a => dates.forEach(d => { if (a.from <= d && d <= (a.to || a.from)) { credit += a.minutes; if (a.kind === 'recupero') rec += a.minutes; } }));
+        return { w, planned, credit, rec, counted: planned + credit };
       });
-      const total = cells.reduce((n, c) => n + c.counted, 0), due = weekly * weeks.length;
+      const adjust = adjs.filter(a => a.empId === e.id && a.month === m).reduce((n, a) => n + a.minutes, 0);
+      const planned = cells.reduce((n, c) => n + c.planned, 0), credit = cells.reduce((n, c) => n + c.credit, 0), rec = cells.reduce((n, c) => n + c.rec, 0);
+      const total = planned + credit + adjust, due = weekly * weeks.length;
+      // registro delle ore: saldo all'inizio del mese (movimenti manuali del mese incluso; quelli automatici dei mesi precedenti)
+      const mine = entries.filter(x => x.empId === e.id);
+      const opening = mine.filter(x => (x.source === 'chiusura' ? x.month < m : x.month <= m)).reduce((n, x) => n + x.minutes, 0);
+      const extra = Math.max(0, planned + (credit - rec) + adjust - due);
+      const booked = mine.filter(x => x.source === 'chiusura' && x.month === m).reduce((n, x) => n + x.minutes, 0);
       return { id: e.id, name: (e.firstName + ' ' + (e.lastName || '')).trim(), baseStoreId: e.baseStoreId || null, base, weekly, prorogated: weekly !== base, due, cells,
-        planned: cells.reduce((n, c) => n + c.planned, 0), credit: cells.reduce((n, c) => n + c.credit, 0), total, diff: total - due };
+        planned, credit, rec, adjust, total, diff: total - due, opening, extra, balanceEnd: opening + (closed ? booked : extra - rec) };
     });
     const storeRows = stores.map(s => {
       const planned = weeks.reduce((n, w) => n + minutes(shiftsOf(w).filter(x => x.storeId === s.id)), 0), budget = s.monthBudgets && s.monthBudgets[m] > 0 ? s.monthBudgets[m] : null;
       const mine = people.filter(p => p.baseStoreId === s.id);
       return { id: s.id, name: s.name, budget, planned, diff: budget == null ? null : planned - budget, due: mine.reduce((n, p) => n + p.due, 0), people: mine.map(p => p.id) };
     });
-    return { month: m, weeks, people, stores: storeRows };
+    return { month: m, weeks, people, stores: storeRows, closed };
   }
   /** Propone le ore a settimana del mese (le «proroghe») per le persone di un negozio, in modo che la somma delle ore del mese
    *  torni con il monte ore: si parte dal contratto base e si aggiunge un turno intero (il più lungo) a settimana, a turno,
@@ -161,9 +177,10 @@
     return Object.assign({}, l[l.length - 1], { templateIds: [...new Set(l.flatMap(a => a.templateIds || []))] });
   }
   /** Tipi di assenza (ferie, permessi…) e loro sigla sul calendario. */
-  const ABSENCE_KINDS = { ferie: ['Ferie', 'FERIE'], permesso: ['Permesso', 'PERM.'], malattia: ['Malattia', 'MAL.'], recupero: ['Recupero ore', 'R.ORE'], altro: ['Assenza', 'ASS.'] };
+  const ABSENCE_KINDS = { ferie: ['Ferie', 'FERIE'], permesso: ['Permesso', 'PERM.'], malattia: ['Malattia', 'MAL.'], recupero: ['Recupero ore', 'REC'], altro: ['Assenza', 'ASS.'] };
   /** L'assenza (se c'è) di una persona in una data: { kind, from, to, note }. */
-  function absenceOn(emp, date) { return (emp.absences || []).find(a => a && a.from <= date && date <= (a.to || a.from)) || null; }
+  /** L'assenza di una giornata intera (blocca la disponibilità). Un'assenza «a ore» (minutes) non blocca: conta solo come ore pagate. */
+  function absenceOn(emp, date) { return (emp.absences || []).find(a => a && !(a.minutes > 0) && a.from <= date && date <= (a.to || a.from)) || null; }
   function employeeAvailability(emp, weekKey, date) {
     const ab = absenceOn(emp, date);
     if (ab) return { ranges: [], source: 'assenza', absence: ab };
@@ -211,10 +228,13 @@
       // Con giorni di assenza le ore abituali si adattano ai giorni in cui la persona può davvero lavorare: con un turno al giorno
       // non può fare più di (giorni disponibili × turno più lungo). Le ore scelte a mano per la settimana o accettate con
       // un'eccezione restano quelle.
-      const absentDays = Object.keys(absent).length, availDays = dates.filter(d => avail[d].length > 0).length;
+      const openDay = d => stores.some(st => st.days[d] && st.days[d].ranges.length > 0);
+      const absentDays = Object.keys(absent).length, absentPaid = Object.fromEntries(Object.entries(absent).filter(([d]) => openDay(d))), availDays = dates.filter(d => avail[d].length > 0).length;
       const oneShift = !company.settings || company.settings.oneShiftPerDay !== false;
       const maxDur = Math.max(0, ...[...allowedTpl].map(id => tpl[id].duration));
-      const targetNow = !exc && t.source !== 'settimana' && absentDays > 0 && oneShift && maxDur > 0 ? Math.min(t.value, availDays * maxDur) : t.value;
+      // Ferie, permessi e recuperi contano come ore pagate: ogni giorno di assenza vale un turno intero (il più lungo), fino alle ore della settimana;
+      // le ore da lavorare sono quelle che restano.
+      const targetNow = !exc && t.source !== 'settimana' && Object.keys(absentPaid).length > 0 && oneShift && maxDur > 0 ? Math.max(0, t.value - Math.min(t.value, Object.keys(absentPaid).length * maxDur)) : t.value;
       const shrink = targetNow < t.value;
       // Settimana precedente (se c'è un piano, anche in bozza): giorni di fila già lavorati fino a domenica e fine dell'ultimo turno,
       // per il riposo minimo e i giorni consecutivi a cavallo di due settimane.
@@ -225,7 +245,7 @@
       return {
         id: emp.id, name: (emp.firstName + ' ' + (emp.lastName || '')).trim(), baseStoreId: emp.baseStoreId,
         // Con un'eccezione della settimana le ore sono quelle accettate: se i turni cambiano, i controlli tornano.
-        target: exc ? exc.targetMinutes : targetNow, targetSource: exc ? 'eccezione' : shrink ? 'ridotto per assenza' : t.source, baseTarget: t.value, exception: exc, absent, absentDays,
+        target: exc ? exc.targetMinutes : targetNow, targetSource: exc ? 'eccezione' : shrink ? 'ridotto per assenza' : t.source, baseTarget: t.value, exception: exc, absent, absentPaid, absentDays,
         allowedTemplateIds: allowedTpl, pref: emp.preferences || {},
         // Fasce concesse solo dall'eccezione (turno di durata diversa): le mette a mano l'amministratore, il generatore no.
         manualTemplateIds: new Set((exc ? exc.templateIds : []).filter(id => !base.includes(id) && !dayOnly.includes(id))),

@@ -27,6 +27,8 @@ test('azienda di prova: copia con i turni, svuota il calendario, elimina', async
   await page.check('#cpsh'); await page.click('#mkcopy'); await page.waitForTimeout(1500);
   assert.match(await page.evaluate(() => [...document.querySelectorAll('#company option')].map(o => o.textContent).join('|')), /\(prova\)/);
   assert.equal(await page.isVisible('#tb'), true);
+  assert.match(await text(page, '#main h1'), /I passi di/, 'una nuova azienda si apre dal mese');
+  await page.click('[data-v="plan"]'); await page.waitForSelector('#gen');
   assert.ok(await page.locator('.boardwrap .chip').count() > 0, 'copiati anche i turni');
   await page.click('[data-v="settings"]'); await page.waitForTimeout(150);
   await page.click('#wipecal'); await page.fill('#wW', 'svuota'); await page.click('#wOk'); await page.waitForTimeout(800);

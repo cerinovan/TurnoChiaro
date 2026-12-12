@@ -66,3 +66,8 @@ esattamente le ore mancanti. Il piano non viene mai dichiarato «ottimo».
 
 ## Prossimi passi possibili
 Inviti via email, esportazione PDF/Excel dei turni, consultazione per i dipendenti, notifiche, solver a vincoli.
+
+
+## Registro delle ore (saldo, recuperi, chiusura del mese)
+
+Migrazione `20261229000000_registro_ore.sql`: tabelle `hour_ledger` (movimenti del saldo in minuti: saldo iniziale e rettifiche a mano, extra e recuperi dalla chiusura), `month_adjustments` (correzione delle ore fatte, con motivo) e `month_closures` (mese chiuso). Si scrive solo con le funzioni `add_ledger_entry`, `delete_ledger_entry`, `set_month_adjustment`, `close_month`, `reopen_month`; la lettura è riservata a amministratori e pianificatori. `request_leave` e le assenze accettano `minutes` (permessi e recuperi di poche ore). Il calcolo è in `E.monthSheet(company, month, ledger)`. L'app si apre sul mese, nella scheda *Passi* (`app/ui/95-passi.js`).

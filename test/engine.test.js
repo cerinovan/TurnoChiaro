@@ -498,11 +498,11 @@ test('assenze con intervallo di date: giorni non disponibili, ore adattate ai gi
   assert.equal(get().targetSource, 'persona'); assert.equal(get().target, 1800);
   giu.absences = [{ id: 'a1', from: d[0], to: d[2], kind: 'ferie', note: '' }];            // lun–mer
   assert.deepEqual(Object.keys(get().absent), d.slice(0, 3));
-  assert.equal(get().target, 1440, 'restano 4 giorni × 6 ore: 24 ore'); assert.equal(get().targetSource, 'ridotto per assenza');
+  assert.equal(get().target, 720, '3 giorni di ferie valgono 3 turni (18 ore, pagate): restano 12 ore da lavorare'); assert.equal(get().targetSource, 'ridotto per assenza');
   const inp = E.resolveInput(c, WEEK), g = E.generate(inp);
   assert.ok(!g.shifts.some(s => s.empId === 'e-giu' && d.slice(0, 3).includes(s.date)), 'nessun turno nei giorni di ferie');
   const v = E.validate(inp, g.shifts);
-  assert.ok(v.some(i => i.code === 'assenza-ore' && /ridotte da 30 ore a 24 ore/.test(i.msg)));
+  assert.ok(v.some(i => i.code === 'assenza-ore' && /ridotte da 30 ore a 12 ore/.test(i.msg)));
   assert.ok(!v.some(i => i.ref.empId === 'e-giu' && i.level === 'bloccante' && /target/.test(i.code)), 'nessun problema sulle ore');
   // un turno messo a mano in ferie: errore con il motivo
   const mat = c.templates.find(t => t.start === m('09:00') && t.end === m('15:00'));
@@ -513,9 +513,10 @@ test('assenze con intervallo di date: giorni non disponibili, ore adattate ai gi
   delete giu.weeks[WEEK];
   c.authorizations.push({ id: 'ex', empId: 'e-giu', weekKey: WEEK, status: 'approvata', exceptionType: 'eccezione', targetMinutes: 1800, templateIds: [], reason: 'x', by: 'A', at: '' });
   assert.equal(get().target, 1800); c.authorizations.length = 0;
-  // assente solo la domenica: può ancora fare 6 giorni, le ore restano
+  // assente in un giorno di chiusura dei negozi: non vale ore pagate, le ore restano
+  const sun = c.stores.every(s => !E.resolveOpening(c, s, d[6]).ranges.length);
   giu.absences = [{ id: 'a2', from: d[6], to: d[6], kind: 'permesso' }];
-  assert.equal(get().target, 1800); assert.equal(get().targetSource, 'persona');
+  if (sun) { assert.equal(get().target, 1800); assert.equal(get().targetSource, 'persona'); } else { assert.equal(get().target, 1440, 'un giorno di permesso vale un turno'); }
   // intervallo che esce dalla settimana
   giu.absences = [{ id: 'a3', from: E.addDays(d[0], -3), to: d[0], kind: 'malattia' }];
   assert.deepEqual(Object.keys(get().absent), [d[0]]);
@@ -592,4 +593,32 @@ test('proposta delle ore del mese: parte dal contratto base e aggiunge un turno 
   assert.equal(E.proposeMonthHours(c, M, 'st-cen').left, 600, 'il resto non si inventa: diventa ore da recuperare');
   cen.monthBudgets = { [M]: (base - 360) * 5 };
   assert.ok(E.proposeMonthHours(c, M, 'st-cen').left < 0, 'se i contratti base superano il monte ore lo dice');
+});
+
+test('registro delle ore: extra, recuperi (REC), correzioni e saldo che si porta avanti', () => {
+  const c = A(), M = '2026-12', giu = c.employees.find(e => e.id === 'e-giu');
+  const pick = () => E.monthSheet(c, M, led).people.find(p => p.id === 'e-giu');
+  let led = { entries: [], adjustments: [], closures: [] };
+  const base = pick();
+  assert.equal(base.opening, 0); assert.equal(base.rec, 0); assert.equal(base.adjust, 0);
+  // saldo iniziale (manuale, dal mese) + un movimento automatico di un mese precedente + uno dello stesso mese che non conta all'apertura
+  led.entries = [{ empId: 'e-giu', month: '2026-12', minutes: 360, source: 'manuale', kind: 'saldo-iniziale' }, { empId: 'e-giu', month: '2026-11', minutes: 120, source: 'chiusura', kind: 'extra' },
+    { empId: 'e-giu', month: '2026-12', minutes: -999, source: 'chiusura', kind: 'recupero' }, { empId: 'e-giu', month: '2027-01', minutes: 60, source: 'manuale', kind: 'rettifica' }];
+  assert.equal(pick().opening, 480, 'manuale del mese + automatico dei mesi prima; non quelli di dopo né la chiusura dello stesso mese');
+  // correzione delle ore fatte
+  led.adjustments = [{ empId: 'e-giu', month: M, minutes: 120 }, { empId: 'e-giu', month: '2026-11', minutes: 999 }];
+  assert.equal(pick().adjust, 120); assert.equal(pick().total, base.total + 120);
+  // un giorno intero di recupero: conta come ora pagata (credit) e come recupero (rec); un permesso a ore non blocca la disponibilità
+  giu.absences = [{ id: 'r', from: '2026-12-15', to: '2026-12-15', kind: 'recupero', note: '' }];
+  const withRec = pick(), wk = withRec.cells.find(x => x.w === '2026-12-14');
+  assert.ok(withRec.rec > 0 && withRec.rec <= wk.credit && wk.rec === withRec.rec, 'il recupero scala dal saldo e conta come ore pagate');
+  giu.absences = [{ id: 'p', from: '2026-12-17', to: '2026-12-17', kind: 'recupero', minutes: 120, note: '' }];
+  assert.equal(pick().rec, 120); assert.equal(pick().credit, 120);
+  assert.deepEqual(E.employeeAvailability(giu, '2026-12-14', '2026-12-17').ranges, [[0, 1440]], 'un permesso a ore non blocca la giornata');
+  // extra e saldo a fine mese: le ore fatte oltre le dovute (senza i recuperi) diventano saldo; i recuperi lo consumano
+  const p0 = pick();
+  assert.equal(p0.balanceEnd, p0.opening + p0.extra - p0.rec);
+  led.closures = [{ month: M }]; led.entries.push({ empId: 'e-giu', month: M, minutes: 300, source: 'chiusura', kind: 'extra' });
+  assert.equal(pick().balanceEnd, 480 - 999 + 300 + 0, 'a mese chiuso si usano i movimenti registrati');
+  assert.equal(E.monthSheet(c, M, led).closed.month, M);
 });

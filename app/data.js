@@ -44,11 +44,26 @@
   const fmtDT = x => x ? new Date(x).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }) : '';
   const leaves = cid => client.from('leave_requests').select('*').eq('company_id', cid).order('created_at', { ascending: false }).limit(300).then(must)
     .then(rows => rows.map(r => ({ id: r.id, empId: r.employee_id, from: r.from_date, to: r.to_date, kind: r.kind, note: r.note, status: r.status,
-      decidedByName: r.decided_by_name || '', decidedAt: fmtDT(r.decided_at), decisionNote: r.decision_note || '', createdAt: fmtDT(r.created_at) })));
-  const requestLeave = (cid, o) => client.rpc('request_leave', { p_company: cid, p_from: o.from, p_to: o.to, p_kind: o.kind, p_note: o.note || '' }).then(must).then(r => { flushPush(); return r; });
+      minutes: r.minutes || 0, decidedByName: r.decided_by_name || '', decidedAt: fmtDT(r.decided_at), decisionNote: r.decision_note || '', createdAt: fmtDT(r.created_at) })));
+  const requestLeave = (cid, o) => client.rpc('request_leave', { p_company: cid, p_from: o.from, p_to: o.to, p_kind: o.kind, p_note: o.note || '', p_minutes: o.minutes > 0 ? Math.round(o.minutes) : null }).then(must).then(r => { flushPush(); return r; });
   const cancelLeave = id => client.rpc('cancel_leave', { p_id: id }).then(must);
   const decideLeave = (id, approve, note) => client.rpc('decide_leave', { p_id: id, p_approve: !!approve, p_note: note || '' }).then(must).then(r => { flushPush(); return r; });
   const deleteLeave = id => client.rpc('delete_leave', { p_id: id }).then(must);
+  // ---------- Registro delle ore: saldo, correzioni, chiusura del mese ----------
+  const ledger = cid => Promise.all([
+    client.from('hour_ledger').select('*').eq('company_id', cid).order('created_at', { ascending: true }).limit(2000).then(must),
+    client.from('month_adjustments').select('*').eq('company_id', cid).then(must),
+    client.from('month_closures').select('company_id, month, closed_by_name, closed_at').eq('company_id', cid).then(must)
+  ]).then(([e, a, c]) => ({
+    entries: e.map(r => ({ id: r.id, empId: r.employee_id, month: r.month, kind: r.kind, source: r.source, minutes: r.minutes, note: r.note || '', by: r.created_by_name || '', at: fmtDT(r.created_at) })),
+    adjustments: a.map(r => ({ empId: r.employee_id, month: r.month, minutes: r.minutes, note: r.note || '' })),
+    closures: c.map(r => ({ month: r.month, by: r.closed_by_name || '', at: fmtDT(r.closed_at) }))
+  }));
+  const addLedger = (cid, o) => client.rpc('add_ledger_entry', { p_company: cid, p_employee: o.empId, p_month: o.month, p_kind: o.kind, p_minutes: Math.round(o.minutes), p_note: o.note || '' }).then(must);
+  const deleteLedger = id => client.rpc('delete_ledger_entry', { p_id: id }).then(must);
+  const setAdjustment = (cid, empId, month, minutes, note) => client.rpc('set_month_adjustment', { p_company: cid, p_employee: empId, p_month: month, p_minutes: Math.round(minutes || 0), p_note: note || '' }).then(must);
+  const closeMonth = (cid, month, rows) => client.rpc('close_month', { p_company: cid, p_month: month, p_rows: rows.map(r => ({ employee_id: r.empId, extra: Math.round(r.extra || 0), recupero: Math.round(r.recupero || 0) })) }).then(must);
+  const reopenMonth = (cid, month) => client.rpc('reopen_month', { p_company: cid, p_month: month }).then(must);
   const notifications = cid => client.from('notifications').select('id, kind, title, body, ref, created_at, read_at').eq('company_id', cid)
     .order('created_at', { ascending: false }).limit(60).then(must)
     .then(rows => rows.map(r => ({ id: r.id, kind: r.kind, title: r.title, body: r.body, ref: r.ref || {}, at: fmtDT(r.created_at), ts: r.created_at, read: !!r.read_at })));
@@ -155,5 +170,5 @@
   }
 
   root.TurnoData = { init, user, signIn, signUp, signOut, resetPassword, updatePassword, onAuth, memberships, createCompany,
-    members, claimAccess, canCreateCompany, clearTestCalendar, clearCalendar, discardDrafts, leaves, requestLeave, cancelLeave, decideLeave, deleteLeave, notifications, markRead, pushKey, pushTest, flushPush, savePush, removePush, deleteTestCompany, setMember, loadCompany, loadRoster, save, publish };
+    members, claimAccess, canCreateCompany, clearTestCalendar, clearCalendar, discardDrafts, leaves, requestLeave, cancelLeave, decideLeave, deleteLeave, ledger, addLedger, deleteLedger, setAdjustment, closeMonth, reopenMonth, notifications, markRead, pushKey, pushTest, flushPush, savePush, removePush, deleteTestCompany, setMember, loadCompany, loadRoster, save, publish };
 })(typeof self !== 'undefined' ? self : this);

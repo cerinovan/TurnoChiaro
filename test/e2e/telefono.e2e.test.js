@@ -16,7 +16,7 @@ test('telefono: la fascia «Settimana» non copre «Genera proposta» e le sched
   await page.click('#gen'); await page.waitForTimeout(400);   // se un altro elemento lo coprisse, il clic andrebbe in timeout
   await page.click('#nav [data-v=month]'); await page.waitForTimeout(150);
   const tabs = await page.locator('.mtabs button').evaluateAll(b => b.map(e => ({ w: e.getBoundingClientRect().width, cut: e.scrollWidth > e.clientWidth })));
-  assert.equal(tabs.length, 2); assert.ok(tabs.every(t => !t.cut && t.w > 100));
+  assert.equal(tabs.length, 3); assert.ok(tabs.every(t => !t.cut && t.w > 100));
 });
 
 test('telefono: il menu «Altro» è chiuso di base e contiene le azioni secondarie', async () => {

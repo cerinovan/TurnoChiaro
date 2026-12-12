@@ -604,4 +604,38 @@ select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
 select pg_temp.ok((select count(*) from employees where month_hours <> '{}') = 0, 'un''altra azienda non vede le ore del mese');
 reset role;
 
+-- ---------- Registro delle ore: saldo, correzioni, chiusura del mese ----------
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select add_ledger_entry((select v from ids where k = 'A'), :'emp_id', '2027-02', 'saldo-iniziale', 720, 'partenza');
+select pg_temp.ok((select sum(minutes) from hour_ledger) = 720, 'il pianificatore scrive il saldo iniziale');
+select pg_temp.fails('select add_ledger_entry((select v from ids where k = ''A''), ''' || :'emp_id' || ''', ''2027-02'', ''rettifica'', 60, '''')', 'rettifica senza motivo');
+select pg_temp.fails('select add_ledger_entry((select v from ids where k = ''A''), ''' || :'emp_id' || ''', ''2027-02'', ''extra'', 60, ''x'')', 'un extra non si scrive a mano');
+select pg_temp.fails('insert into hour_ledger (company_id, employee_id, month, kind, source, minutes) select company_id, id, ''2027-02'', ''extra'', ''manuale'', 60 from employees limit 1', 'nessuna scrittura diretta sul registro');
+select set_month_adjustment((select v from ids where k = 'A'), :'emp_id', '2027-02', 120, '2 ore di chiusura in ritardo');
+select pg_temp.ok((select minutes from month_adjustments) = 120, 'correzione delle ore fatte');
+select pg_temp.fails('select set_month_adjustment((select v from ids where k = ''A''), ''' || :'emp_id' || ''', ''2027-02'', 60, '''')', 'correzione senza motivo');
+select close_month((select v from ids where k = 'A'), '2027-02', json_build_array(json_build_object('employee_id', :'emp_id', 'extra', 360, 'recupero', 120))::jsonb);
+select pg_temp.ok((select sum(minutes) from hour_ledger where employee_id = :'emp_id') = 720 + 360 - 120, 'la chiusura registra extra e recuperi nel saldo');
+select pg_temp.ok((select count(*) from month_closures) = 1, 'mese chiuso');
+select pg_temp.fails('select close_month((select v from ids where k = ''A''), ''2027-02'', ''[]''::jsonb)', 'il mese è già chiuso');
+select pg_temp.fails('select set_month_adjustment((select v from ids where k = ''A''), ''' || :'emp_id' || ''', ''2027-02'', 30, ''x'')', 'a mese chiuso non si corregge');
+select pg_temp.fails('select reopen_month((select v from ids where k = ''A''), ''2027-02'')', 'il pianificatore non riapre il mese');
+select pg_temp.fails('select delete_ledger_entry((select id from hour_ledger where source = ''manuale'' limit 1))', 'il pianificatore non toglie un movimento');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+select pg_temp.ok((select count(*) from hour_ledger) + (select count(*) from month_adjustments) + (select count(*) from month_closures) = 0, 'la dipendente non vede il registro delle ore');
+select pg_temp.fails('select add_ledger_entry((select v from ids where k = ''A''), ''' || :'emp_id' || ''', ''2027-02'', ''saldo-iniziale'', 60, '''')', 'la dipendente non scrive nel registro');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.ok((select count(*) from hour_ledger) = 0, 'un''altra azienda non vede il registro');
+select pg_temp.fails('select close_month((select v from ids where k = ''A''), ''2027-03'', ''[]''::jsonb)', 'un''altra azienda non chiude il mese');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select reopen_month((select v from ids where k = 'A'), '2027-02');
+select pg_temp.ok((select sum(minutes) from hour_ledger where employee_id = :'emp_id') = 720 and (select count(*) from month_closures) = 0, 'riaprendo il mese i movimenti automatici spariscono, il saldo iniziale resta');
+select delete_ledger_entry((select id from hour_ledger where source = 'manuale' limit 1));
+select pg_temp.ok((select count(*) from hour_ledger) = 0, 'l''amministratore toglie un movimento manuale');
+select pg_temp.ok((select count(*) from audit where action like 'Mese 2027-02 %') = 2, 'chiusura e riapertura nel registro delle modifiche');
+reset role;
+
 \echo 'Tutti i test del database sono passati.'

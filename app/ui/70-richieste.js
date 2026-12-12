@@ -28,6 +28,7 @@ function refreshBell() {
 function checkLeave(o, mine) {
   if (!o.from || !o.to) throw new Error('Scegli le date.');
   if (o.to < o.from) throw new Error('La data di fine è prima di quella di inizio.');
+  if (o.minutes && (o.to !== o.from || o.minutes < 15 || o.minutes > 1440)) throw new Error('Le ore valgono per un solo giorno, da 15 minuti a 24 ore.');
   if ((new Date(o.to) - new Date(o.from)) / 864e5 > 120) throw new Error('Periodo troppo lungo (massimo 120 giorni).');
   if (mine.some(r => (r.status === 'richiesta' || r.status === 'approvata') && r.from <= o.to && o.from <= r.to)) throw new Error('Hai già una richiesta in quei giorni.');
   if (mine.filter(r => r.status === 'richiesta').length >= 10) throw new Error('Hai troppe richieste in attesa: aspetta una risposta.');
@@ -70,7 +71,7 @@ function leaveCard(r, mode) {
   const act = mode === 'mgr' && r.status === 'richiesta' ? `<div class="row lvact"><input type="text" data-lvnote="${esc(r.id)}" placeholder="Nota (facoltativa)" aria-label="Nota per ${esc(empName(r.empId))}" maxlength="300"><button class="pri" data-lvok="${esc(r.id)}">Approva</button><button data-lvno="${esc(r.id)}">Rifiuta</button></div>`
     : mode === 'mine' && r.status === 'richiesta' ? `<div class="row"><button data-lvcancel="${esc(r.id)}">Annulla la richiesta</button></div>` : '';
   const del = isAdmin() ? `<div class="row"><button class="linklike" data-lvdel="${esc(r.id)}">Elimina${r.status === 'approvata' ? ' (e toglie l\'assenza)' : ''}</button></div>` : '';
-  return `<li class="lvcard"><div class="row" style="justify-content:space-between"><span>${who}<b>${esc(LEAVE_KINDS[r.kind] || r.kind)}</b> · ${esc(rangeTxt(r.from, r.to))}</span><span class="pill ${cls}">${esc(lbl)}</span></div>
+  return `<li class="lvcard"><div class="row" style="justify-content:space-between"><span>${who}<b>${esc(LEAVE_KINDS[r.kind] || r.kind)}</b> · ${esc(rangeTxt(r.from, r.to))}${r.minutes > 0 ? ' · ' + esc(E.hours(r.minutes).replace(' ore', ' h')) : ''}</span><span class="pill ${cls}">${esc(lbl)}</span></div>
     ${r.note ? `<p class="note" style="margin:2px 0">«${esc(r.note)}»</p>` : ''}${decided}${act}${del}</li>`;
 }
 function viewRequests() {
@@ -79,7 +80,9 @@ function viewRequests() {
   const td = today();
   const form = st.lvForm && canAsk ? `<div class="panel lvform"><h2>Nuova richiesta</h2>
     <div class="row"><label>Tipo <select id="lvk">${Object.entries(LEAVE_KINDS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
-      <label>Dal <input type="date" id="lvf" value="${td}" min="${td}"></label><label>Al <input type="date" id="lvt" value="${td}" min="${td}"></label></div>
+      <label>Dal <input type="date" id="lvf" value="${td}" min="${td}"></label><label>Al <input type="date" id="lvt" value="${td}" min="${td}"></label>
+      <label>Ore <input type="number" id="lvh" inputmode="decimal" min="0.25" max="24" step="0.25" placeholder="giorno intero" style="width:7em" aria-label="Ore, vuoto vale tutto il giorno"></label></div>
+    <p class="note" style="margin:0">Per poche ore (un permesso o un recupero di mezza giornata) scrivi le ore: valgono per un solo giorno. Se le lasci vuote è la giornata intera.</p>
     <label>Nota (facoltativa)<input type="text" id="lvn" maxlength="300" placeholder="Es. viaggio già prenotato"></label>
     <p class="warn" id="lverr" role="alert"></p>
     <div class="row"><button class="pri" id="lvsend">Invia la richiesta</button><button id="lvcancel">Chiudi</button></div>

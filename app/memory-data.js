@@ -14,7 +14,9 @@
 
   function create() {
     const seed = Demo.build(), demoWeek = '2026-12-14';
-    const db = { companies: {}, roles: {}, links: seed.user.links || {}, leaves: [], notifs: [] };
+    const db = { companies: {}, roles: {}, links: seed.user.links || {}, leaves: [], notifs: [], ledger: {} };
+    const led = cid => (db.ledger[cid] = db.ledger[cid] || { entries: [], adjustments: [], closures: [] });
+    const isAdmin = cid => db.roles[cid] === 'amministratore';
     const user = { id: 'demo', email: seed.user.name };
     seed.companies.forEach(c => { db.companies[c.id] = c; db.roles[c.id] = seed.user.memberships[c.id]; });
     let acting = null;   // nella versione dimostrativa si può «agire come» una persona (anteprima dipendente)
@@ -115,6 +117,56 @@
       },
       async deleteTestCompany(id) { if (!comp(id).settings.isTest) throw new Error('Si può fare solo in un\'azienda di prova'); delete db.companies[id]; delete db.roles[id]; },
 
+      // ---------- registro delle ore (come le funzioni del database) ----------
+      async ledger(cid) { comp(cid); return clone(led(cid)); },
+      async addLedger(cid, o) {
+        const c = comp(cid), L = led(cid);
+        if (!['saldo-iniziale', 'rettifica'].includes(o.kind)) throw new Error('Tipo di movimento non valido');
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(o.month || '')) throw new Error('Mese non valido');
+        if (!o.minutes || Math.abs(o.minutes) > 600000) throw new Error('Indica un numero di ore diverso da zero');
+        if (o.kind === 'rettifica' && !String(o.note || '').trim()) throw new Error('Scrivi il motivo della rettifica');
+        if (!c.employees.some(e => e.id === o.empId)) throw new Error('Persona non trovata');
+        const id = newId(); L.entries.push({ id, empId: o.empId, month: o.month, kind: o.kind, source: 'manuale', minutes: Math.round(o.minutes), note: String(o.note || '').slice(0, 300), by: user.email, at: nowTxt() });
+        addAudit(c, `Saldo ore di ${empName(c, o.empId)}: ${o.kind === 'saldo-iniziale' ? 'saldo iniziale' : 'rettifica'} ${o.minutes > 0 ? '+' : '−'}${(Math.abs(o.minutes) / 60).toFixed(1).replace('.0', '')} ore`);
+        return id;
+      },
+      async deleteLedger(id) {
+        for (const cid of Object.keys(db.ledger)) {
+          const L = db.ledger[cid], x = L.entries.find(e => e.id === id); if (!x) continue;
+          if (!isAdmin(cid)) throw new Error('Solo un amministratore può toglierlo');
+          if (x.source !== 'manuale') throw new Error('I movimenti della chiusura si tolgono riaprendo il mese');
+          L.entries = L.entries.filter(e => e.id !== id); addAudit(comp(cid), 'Saldo ore: tolto un movimento manuale'); return;
+        }
+        throw new Error('Movimento non trovato');
+      },
+      async setAdjustment(cid, empId, month, minutes, note) {
+        const c = comp(cid), L = led(cid);
+        if (L.closures.some(x => x.month === month)) throw new Error('Il mese è chiuso: riaprilo per correggere le ore');
+        L.adjustments = L.adjustments.filter(a => !(a.empId === empId && a.month === month));
+        if (!minutes) return;
+        if (!String(note || '').trim()) throw new Error('Scrivi il motivo della correzione');
+        L.adjustments.push({ empId, month, minutes: Math.round(minutes), note: String(note).trim().slice(0, 300) });
+        addAudit(c, `Ore di ${empName(c, empId)}, ${month}: correzione ${minutes > 0 ? '+' : '−'}${(Math.abs(minutes) / 60).toFixed(1).replace('.0', '')} ore`);
+      },
+      async closeMonth(cid, month, rows) {
+        const c = comp(cid), L = led(cid);
+        if (L.closures.some(x => x.month === month)) throw new Error('Il mese è già chiuso');
+        let n = 0;
+        rows.forEach(r => {
+          if (r.extra > 0) { L.entries.push({ id: newId(), empId: r.empId, month, kind: 'extra', source: 'chiusura', minutes: Math.round(r.extra), note: '', by: user.email, at: nowTxt() }); n++; }
+          if (r.recupero > 0) { L.entries.push({ id: newId(), empId: r.empId, month, kind: 'recupero', source: 'chiusura', minutes: -Math.round(r.recupero), note: '', by: user.email, at: nowTxt() }); n++; }
+        });
+        L.closures.push({ month, by: user.email, at: nowTxt() });
+        addAudit(c, `Mese ${month} chiuso (${n} movimenti nel saldo ore)`);
+      },
+      async reopenMonth(cid, month) {
+        const c = comp(cid), L = led(cid);
+        if (!isAdmin(cid)) throw new Error('Solo un amministratore può riaprire un mese');
+        if (!L.closures.some(x => x.month === month)) throw new Error('Il mese non è chiuso');
+        L.entries = L.entries.filter(e => !(e.source === 'chiusura' && e.month === month)); L.closures = L.closures.filter(x => x.month !== month);
+        addAudit(c, `Mese ${month} riaperto`);
+      },
+
       // ---------- richieste di ferie e avvisi ----------
       async leaves(cid) { return clone(db.leaves.filter(r => r.cid === cid && (!acting || r.empId === acting))); },
       async requestLeave(cid, o) {
@@ -126,7 +178,8 @@
         if (mine.some(r => (r.status === 'richiesta' || r.status === 'approvata') && r.from <= o.to && o.from <= r.to)) throw new Error('Hai già una richiesta in quei giorni.');
         if (mine.filter(r => r.status === 'richiesta').length >= 10) throw new Error('Hai troppe richieste in attesa: aspetta una risposta.');
         const c = comp(cid), id = newId(), kinds = { ferie: 'ferie', permesso: 'permesso', recupero: 'recupero ore', altro: 'assenza' };
-        db.leaves.unshift({ id, cid, empId: me, from: o.from, to: o.to, kind: o.kind, note: o.note || '', status: 'richiesta', createdAt: nowTxt(), decidedByName: '', decidedAt: '', decisionNote: '' });
+        if (o.minutes > 0 && (!(o.minutes >= 15 && o.minutes <= 1440) || o.to !== o.from)) throw new Error('Le ore valgono per un solo giorno, da 15 minuti a 24 ore');
+        db.leaves.unshift({ id, cid, empId: me, from: o.from, to: o.to, kind: o.kind, note: o.note || '', minutes: o.minutes > 0 ? Math.round(o.minutes) : 0, status: 'richiesta', createdAt: nowTxt(), decidedByName: '', decidedAt: '', decisionNote: '' });
         notify('managers', 'richiesta-nuova', 'Nuova richiesta', `${empName(c, me)} chiede ${kinds[o.kind] || 'assenza'} dal ${o.from.slice(8)}/${o.from.slice(5, 7)} al ${o.to.slice(8)}/${o.to.slice(5, 7)}.`, { requestId: id });
         return id;
       },
@@ -138,6 +191,7 @@
         let ab = null, n = 0;
         if (approve) {
           const em = c.employees.find(x => x.id === r.empId); ab = { id: newId(), from: r.from, to: r.to, kind: r.kind, note: r.note || '', requestId: r.id };
+          if (r.minutes > 0) ab.minutes = r.minutes;
           em.absences = (em.absences || []).concat([ab]);
           n = Object.values(c.plans).reduce((k, p) => k + p.shifts.filter(x => x.empId === r.empId && x.date >= r.from && x.date <= r.to).length, 0);
         }

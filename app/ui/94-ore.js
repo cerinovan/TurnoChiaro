@@ -1,11 +1,13 @@
 // ---------- Ore del mese: monte ore dei negozi, proroghe, ore di ognuno ----------
-const monthTabs = () => staffMode() ? '' : `<div class="ptabs mtabs" role="tablist" aria-label="Calendario o ore"><button type="button" role="tab" data-mtab="cal" aria-selected="${st.mtab !== 'ore'}">Calendario</button><button type="button" role="tab" data-mtab="ore" aria-selected="${st.mtab === 'ore'}">Ore</button></div>`;
+const monthTabs = () => staffMode() ? '' : `<div class="ptabs mtabs" role="tablist" aria-label="Passi, calendario o ore"><button type="button" role="tab" data-mtab="passi" aria-selected="${!st.mtab || st.mtab === 'passi'}">Passi</button><button type="button" role="tab" data-mtab="cal" aria-selected="${st.mtab === 'cal'}">Calendario</button><button type="button" role="tab" data-mtab="ore" aria-selected="${st.mtab === 'ore'}">Ore</button></div>`;
 const hh = x => E.hours(x).replace(' ore', ' h');
+const sgn = x => x === 0 ? '0 h' : (x > 0 ? '+' : '−') + hh(Math.abs(x));
 const diffTxt = d => d === 0 ? '<span class="okt">torna ✓</span>' : d < 0 ? `<span class="warnt">mancano ${hh(-d)}</span>` : `<span class="warnt">${hh(d)} in più</span>`;
 function viewHours() {
-  const c = co(), m = st.month, [y, mo] = m.split('-').map(Number), canEdit = !staffMode() && c.status === 'attiva';
+  const c = co(), m = st.month, [y, mo] = m.split('-').map(Number), canEdit0 = !staffMode() && c.status === 'attiva';
   const title = new Date(Date.UTC(y, mo - 1, 15)).toLocaleDateString('it-IT', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-  const sh = E.monthSheet(c, m), nW = sh.weeks.length, dl = w => `${Number(w.slice(8))}/${Number(w.slice(5, 7))}`;
+  const L = ledgerData(); if (!L && canEdit0) loadLedger();
+  const sh = E.monthSheet(c, m, L || undefined), canEdit = canEdit0 && !sh.closed, nW = sh.weeks.length, dl = w => `${Number(w.slice(8))}/${Number(w.slice(5, 7))}`;
   const inp = (attr, val, ph) => `<input type="number" inputmode="decimal" min="0" max="${attr.startsWith('data-mb') ? 5000 : 60}" step="0.5" ${attr} value="${val ? val / 60 : ''}" placeholder="${ph || ''}" style="width:5.5em"${canEdit ? '' : ' disabled'}>`;
   const storeRows = sh.stores.map(r => `<tr><th scope="row">${esc(r.name)}</th><td>${inp(`data-mb="${esc(r.id)}|${m}" aria-label="Monte ore di ${esc(r.name)}"`, r.budget, '—')} h</td><td>${hh(r.planned)}</td>
     <td>${r.budget == null ? '<span class="note">scrivi il monte ore</span>' : diffTxt(r.planned - r.budget)}</td><td>${hh(r.due)}${r.budget != null && r.due !== r.budget ? ` <span class="note">(${r.due < r.budget ? 'mancano ' + hh(r.budget - r.due) : hh(r.due - r.budget) + ' in più'} rispetto al monte ore)</span>` : ''}</td>
@@ -14,7 +16,7 @@ function viewHours() {
   const rows = order.map(p => `<tr><th scope="row">${esc(p.name)}${p.baseStoreId ? `<small class="note"> ${esc((c.stores.find(s => s.id === p.baseStoreId) || {}).name || '')}</small>` : ''}</th>
     <td>${hh(p.base)}</td><td>${inp(`data-mh="${esc(p.id)}|${m}" aria-label="Ore a settimana di ${esc(p.name)} in ${esc(title)}"`, p.prorogated ? p.weekly : 0, hh(p.base).replace(' h', ''))} h${p.prorogated ? ` <span class="pill warn">proroga +${hh(p.weekly - p.base).replace(' h', '')}</span>` : ''}</td>
     ${p.cells.map(x => `<td>${x.counted ? hh(x.counted) : '—'}${x.credit ? `<small class="note" title="Ferie e permessi contano come ore pagate"> (${hh(x.credit)} ferie)</small>` : ''}</td>`).join('')}
-    <td><b>${hh(p.total)}</b></td><td>${hh(p.due)}</td><td>${diffTxt(p.diff)}</td></tr>`).join('');
+    <td><b>${hh(p.total)}</b></td><td>${hh(p.due)}</td><td>${diffTxt(p.diff)}</td>${ledgerCells(p)}</tr>`).join('');
   const totDue = sh.people.reduce((n, p) => n + p.due, 0), totTot = sh.people.reduce((n, p) => n + p.total, 0);
   // ---- Telefono: un biglietto per negozio e uno per persona (si apre toccando) ----
   const badP = sh.people.filter(p => p.diff !== 0).length, badS = sh.stores.filter(r => r.budget != null && r.planned !== r.budget).length;
@@ -34,21 +36,23 @@ function viewHours() {
         <div class="row quick" role="group" aria-label="Scorciatoie">${chip(p.base, 'Base ' + hh(p.base))}${chip(p.base + 360, '+6 → ' + hh(p.base + 360))}${chip(p.base + 720, '+12 → ' + hh(p.base + 720))}</div>
         <div class="wkchips" role="group" aria-label="Ore di ogni settimana">${p.cells.map(x => `<button type="button" class="wkchip" data-wkgo="${x.w}" aria-label="Settimana ${dl(x.w)}: ${x.counted ? hh(x.counted) : 'nessuna ora'}"><small>${dl(x.w)}</small><b>${x.counted ? hh(x.counted) : '—'}</b>${x.credit ? '<em>con ferie</em>' : ''}</button>`).join('')}</div>
         <div class="hnums"><div><small>Dovute</small><b>${hh(p.due)}</b></div><div><small>Totale</small><b>${hh(p.total)}</b></div><div><small>Differenza</small><b>${diffTxt(p.diff)}</b></div></div>
+        ${ledgerBlock(p, canEdit0)}
       </div></details>`;
   }).join('');
   return `<div class="band toolbar noprint"><div class="page"><div class="row">${monthTabs()}
       <div class="week"><button id="mprev" aria-label="Mese precedente">‹</button><strong class="cap">${esc(title)}</strong><button id="mnext" aria-label="Mese successivo">›</button></div></div></div></div>
-  <div class="band hours-narrow" style="padding-top:0"><div class="page">${summary}${nStores}<div class="hlist">${nPeople || '<p class="note">Nessuna persona.</p>'}</div>
+  <div class="band hours-narrow" style="padding-top:0"><div class="page">${closeCard(sh, title, canEdit0)}${summary}${nStores}<div class="hlist">${nPeople || '<p class="note">Nessuna persona.</p>'}</div>
     <p class="note">Tocca una persona per cambiare le ore del mese (un'ora alla volta) e vedere le ore di ogni settimana. Ferie e permessi contano come ore pagate.</p></div></div>
   <div class="band hours-wide" style="padding-top:0"><div class="page">
+    ${closeCard(sh, title, canEdit0)}
     <section class="card" aria-labelledby="hb"><h2 id="hb">Monte ore dei negozi · ${esc(title)}</h2>
       <p class="note" style="margin-top:0">Il monte ore lo dà l'azienda: è il totale delle ore dei turni del negozio (compresenze comprese). L'obiettivo è che a fine mese il conto torni. «Proponi le ore» parte dai contratti base e distribuisce le ore in più alle persone del negozio, un turno intero a settimana alla volta.</p>
       <div class="scroll"><table class="hours"><thead><tr><th>Negozio</th><th>Monte ore</th><th>Pianificate</th><th>Differenza</th><th>Ore dovute dalle persone</th><th></th></tr></thead><tbody>${storeRows || '<tr><td colspan="6">Nessun negozio.</td></tr>'}</tbody></table></div></section>
     <section class="card" aria-labelledby="hp"><h2 id="hp">Ore delle persone · ${nW} settimane</h2>
       <p class="note" style="margin-top:0">«Ore a settimana del mese» è la proroga firmata: se è vuota vale il contratto base. Le ore dovute sono quelle × ${nW} settimane. Le ore di ogni settimana possono differire, conta il totale. Ferie e permessi contano come ore pagate.</p>
-      <div class="scroll"><table class="hours"><thead><tr><th>Persona</th><th>Base</th><th>Ore a settimana del mese</th>${sh.weeks.map(w => `<th>${dl(w)}</th>`).join('')}<th>Totale</th><th>Dovute</th><th>Differenza</th></tr></thead>
-      <tbody>${rows || '<tr><td colspan="9">Nessuna persona.</td></tr>'}</tbody>
-      <tfoot><tr><th scope="row">Totale</th><td></td><td></td>${sh.weeks.map((w, i) => `<td>${hh(sh.people.reduce((n, p) => n + p.cells[i].counted, 0))}</td>`).join('')}<td><b>${hh(totTot)}</b></td><td>${hh(totDue)}</td><td>${diffTxt(totTot - totDue)}</td></tr></tfoot></table></div></section>
+      <div class="scroll"><table class="hours"><thead><tr><th>Persona</th><th>Base</th><th>Ore a settimana del mese</th>${sh.weeks.map(w => `<th>${dl(w)}</th>`).join('')}<th>Totale</th><th>Dovute</th><th>Differenza</th><th>Saldo prec.</th><th>REC</th><th>Correzione</th><th>Extra</th><th>Saldo a fine mese</th><th></th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="15">Nessuna persona.</td></tr>'}</tbody>
+      <tfoot><tr><th scope="row">Totale</th><td></td><td></td>${sh.weeks.map((w, i) => `<td>${hh(sh.people.reduce((n, p) => n + p.cells[i].counted, 0))}</td>`).join('')}<td><b>${hh(totTot)}</b></td><td>${hh(totDue)}</td><td>${diffTxt(totTot - totDue)}</td><td colspan="6"></td></tr></tfoot></table></div></section>
   </div></div>`;
 }
 /** Cambia le ore a settimana di una persona in un mese (minuti); se coincidono con il contratto base si torna a «vuoto». */
@@ -76,6 +80,7 @@ function viewMonth() {
   const c = src(), staff = staffMode(), me = meId();
   if (!st.month) st.month = (st.week > today() ? st.week : today()).slice(0, 7);
   if (!staff && st.mtab === 'ore') return viewHours();
+  if (!staff && (!st.mtab || st.mtab === 'passi')) return viewSteps();
   const [y, m] = st.month.split('-').map(Number);
   const first = st.month + '-01', last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
   const start = E.weekStartOf(first, 0), stores = c.stores.filter(s => s.active !== false), only = stores.find(s => s.id === st.store);
@@ -159,3 +164,104 @@ function viewMonth() {
   </div></div>`;
 }
 
+
+// ---------- Registro delle ore: saldo da recuperare, correzioni, chiusura del mese ----------
+st.ledger = st.ledger || { cid: null, data: null };
+const ledgerData = () => (st.ledger.cid === st.cid ? st.ledger.data : null);
+async function loadLedger(force) {
+  if (staffMode() || !st.cid || !D.ledger) return;
+  if (!force && st.ledger.cid === st.cid) return;
+  const cid = st.cid; st.ledger = { cid, data: { entries: [], adjustments: [], closures: [] } };   // finché arriva, il registro è vuoto: niente richieste doppie
+  try { const d = await D.ledger(cid); if (st.cid === cid) { st.ledger = { cid, data: d }; if (st.view === 'month' && st.mtab === 'ore') render(); } }
+  catch (e) { /* il server non ha ancora il registro delle ore: resta vuoto */ }
+}
+const balTxt = p => p.balanceEnd < 0 ? `<span class="warnt" title="I recuperi superano le ore da recuperare">${sgn(p.balanceEnd)}</span>` : `<b>${hh(p.balanceEnd)}</b>`;
+function ledgerCells(p) {
+  return `<td>${hh(p.opening)}</td><td>${p.rec ? hh(p.rec) : '—'}</td><td>${p.adjust ? sgn(p.adjust) : '—'}</td><td>${p.extra ? '+' + hh(p.extra) : '—'}</td><td>${balTxt(p)}</td>
+    <td>${staffMode() ? '' : `<button type="button" data-ledg="${esc(p.id)}">Saldo…</button> <button type="button" data-adj="${esc(p.id)}">Correggi ore…</button>`}</td>`;
+}
+function ledgerBlock(p, can) {
+  return `<div class="hnums ledger"><div><small>Saldo prec.</small><b>${hh(p.opening)}</b></div><div><small>REC</small><b>${p.rec ? hh(p.rec) : '—'}</b></div><div><small>Extra</small><b>${p.extra ? '+' + hh(p.extra) : '—'}</b></div><div><small>Saldo a fine mese</small>${balTxt(p)}</div></div>
+    ${p.adjust ? `<p class="note" style="margin:2px 0">Correzione delle ore fatte: <b>${sgn(p.adjust)}</b></p>` : ''}
+    <div class="row"><button type="button" data-ledg="${esc(p.id)}">Saldo e movimenti…</button><button type="button" data-adj="${esc(p.id)}">Correggi ore…</button></div>`;
+}
+/** Chiusura del mese: fissa gli extra e i recuperi nel saldo di ognuno. */
+function closeCard(sh, title, can) {
+  if (staffMode()) return '';
+  if (sh.closed) return `<div class="band" style="padding:8px 0"><div class="page"><div class="panel closed" role="status"><b>${esc(title)} è chiuso.</b> Gli extra e i recuperi sono nel saldo di ognuno${sh.closed.by ? ` (chiuso da ${esc(sh.closed.by)}${sh.closed.at ? ' · ' + esc(sh.closed.at) : ''})` : ''}. Per cambiare le ore va riaperto.
+    ${isAdmin() ? `<div class="row"><button type="button" data-reopenm="${esc(sh.month)}">Riapri il mese</button></div>` : ''}</div></div></div>`;
+  return `<div class="band" style="padding:8px 0"><div class="page"><div class="row" style="justify-content:space-between"><span class="note">A fine mese, quando il conto torna, chiudilo: gli extra e i recuperi vanno nel saldo.</span>${can ? `<button type="button" data-closem="${esc(sh.month)}">Chiudi il mese</button>` : ''}</div></div></div>`;
+}
+const hoursNum = v => { const n = Number(String(v).replace(',', '.')); return Number.isFinite(n) ? n : NaN; };
+function ledgerReload() { return loadLedger(true); }
+function openLedger(empId) {
+  const c = co(), e = c.employees.find(x => x.id === empId); if (!e) return;
+  const m = st.month, L = ledgerData() || { entries: [] }, name = (e.firstName + ' ' + (e.lastName || '')).trim();
+  const mine = L.entries.filter(x => x.empId === empId).slice().sort((a, b) => a.month.localeCompare(b.month) || String(a.at).localeCompare(String(b.at)));
+  const kindTxt = { 'saldo-iniziale': 'Saldo iniziale', rettifica: 'Rettifica', extra: 'Extra del mese', recupero: 'Recupero' };
+  const f = $('#dlgF'); f.oninput = null; f.onchange = null;
+  const draw = () => {
+    f.innerHTML = `<h2 id="dlgT">Saldo ore di ${esc(name)}</h2>
+      <p class="note" style="margin:0">Le ore da recuperare si portano avanti di mese in mese, senza scadenza. Gli extra e i recuperi li scrive la chiusura del mese; qui si scrivono il saldo di partenza e le rettifiche.</p>
+      <ul class="abslist">${mine.map(x => `<li><b>${esc(kindTxt[x.kind] || x.kind)}</b> ${esc(monthName(x.month))} ${x.month.slice(0, 4)}: <b>${sgn(x.minutes)}</b>${x.note ? ` <span class="note">· ${esc(x.note)}</span>` : ''}${x.source === 'manuale' && isAdmin() ? ` <button type="button" class="linklike" data-ldel="${esc(x.id)}">Togli</button>` : ''}</li>`).join('') || '<li class="note">Nessun movimento: il saldo è zero.</li>'}</ul>
+      ${staffMode() ? '' : `<div class="panel"><div class="row"><label>Tipo <select id="lgK"><option value="saldo-iniziale">Saldo iniziale</option><option value="rettifica">Rettifica</option></select></label>
+        <label>Ore (− per togliere) <input type="number" id="lgH" inputmode="decimal" step="0.25" style="width:6em"></label></div>
+        <label>Nota <input type="text" id="lgN" maxlength="300" placeholder="Obbligatoria per una rettifica"></label>
+        <p class="warn" id="lgE" role="alert"></p><div class="row"><button type="button" class="pri" id="lgAdd">Aggiungi</button><button type="button" id="lgX">Chiudi</button></div></div>`}`;
+  };
+  draw();
+  f.onclick = async ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    if (b.id === 'lgX') return $('#dlg').close();
+    if (b.dataset.ldel) { try { await D.deleteLedger(b.dataset.ldel); await ledgerReload(); toast('Movimento tolto'); $('#dlg').close(); render(); } catch (ex) { toast(ex.message, null, true); } return; }
+    if (b.id === 'lgAdd') {
+      const err = $('#lgE'), h = hoursNum($('#lgH').value), kind = $('#lgK').value, note = $('#lgN').value.trim();
+      if (!Number.isFinite(h) || h === 0) { err.textContent = 'Scrivi le ore, diverse da zero.'; return; }
+      if (kind === 'rettifica' && !note) { err.textContent = 'Scrivi il motivo della rettifica.'; return; }
+      try { await D.addLedger(st.cid, { empId, month: m, kind, minutes: Math.round(h * 60), note }); await ledgerReload(); $('#dlg').close(); render(); toast('Saldo aggiornato'); }
+      catch (ex) { err.textContent = ex.message; }
+    }
+  };
+  $('#dlg').showModal();
+}
+function openAdjust(empId) {
+  const c = co(), e = c.employees.find(x => x.id === empId); if (!e) return;
+  const m = st.month, L = ledgerData() || { adjustments: [] }, cur = L.adjustments.find(a => a.empId === empId && a.month === m), name = (e.firstName + ' ' + (e.lastName || '')).trim();
+  const f = $('#dlgF'); f.oninput = null; f.onchange = null;
+  f.innerHTML = `<h2 id="dlgT">Correggi le ore di ${esc(name)}</h2>
+    <p class="note" style="margin:0">Di base le ore fatte sono quelle dei turni più le ferie e i permessi. Se ${esc(name)} ha lavorato di più o di meno (per esempio una chiusura in ritardo), scrivi la differenza di ${esc(monthName(m))}: si somma al totale del mese.</p>
+    <div class="row"><label>Ore (− per togliere) <input type="number" id="adH" inputmode="decimal" step="0.25" style="width:6em" value="${cur ? cur.minutes / 60 : ''}"></label></div>
+    <label>Motivo <input type="text" id="adN" maxlength="300" value="${cur ? esc(cur.note) : ''}" placeholder="Obbligatorio"></label>
+    <p class="warn" id="adE" role="alert"></p>
+    <div class="row" style="justify-content:flex-end">${cur ? '<button type="button" id="adDel">Togli la correzione</button>' : ''}<button type="button" id="adX">Annulla</button><button type="button" class="pri" id="adOk">Salva</button></div>`;
+  const save = async minutes => {
+    try { await D.setAdjustment(st.cid, empId, m, minutes, $('#adN').value.trim()); await ledgerReload(); $('#dlg').close(); render(); toast(minutes ? 'Correzione salvata' : 'Correzione tolta'); }
+    catch (ex) { $('#adE').textContent = ex.message; }
+  };
+  f.onclick = ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    if (b.id === 'adX') return $('#dlg').close();
+    if (b.id === 'adDel') { $('#adN').value = $('#adN').value || 'tolta'; return save(0); }
+    if (b.id === 'adOk') {
+      const h = hoursNum($('#adH').value);
+      if (!Number.isFinite(h)) { $('#adE').textContent = 'Scrivi le ore.'; return; }
+      if (h !== 0 && !$('#adN').value.trim()) { $('#adE').textContent = 'Scrivi il motivo della correzione.'; return; }
+      return save(Math.round(h * 60));
+    }
+  };
+  $('#dlg').showModal(); $('#adH').focus();
+}
+async function closeMonthDlg(m) {
+  const c = co(), L = ledgerData() || { entries: [], adjustments: [], closures: [] }, sh = E.monthSheet(c, m, L), title = monthName(m);
+  const rows = sh.people.filter(p => p.extra > 0 || p.rec > 0);
+  const text = rows.length ? 'Nel saldo ore andranno: ' + rows.map(p => `${p.name} ${[p.extra ? '+' + hh(p.extra) + ' extra' : '', p.rec ? '−' + hh(p.rec) + ' recupero' : ''].filter(Boolean).join(', ')}`).join('; ') + '. Poi le ore del mese non si cambiano finché non lo riapri.'
+    : 'Non ci sono extra né recuperi da registrare nel saldo. Poi le ore del mese non si cambiano finché non lo riapri.';
+  if (!await askConfirm(`Chiudere ${title}?`, text, 'Chiudi il mese')) return;
+  try { await D.closeMonth(st.cid, m, rows.map(p => ({ empId: p.id, extra: p.extra, recupero: p.rec }))); await ledgerReload(); render(); toast(`${title} chiuso`); }
+  catch (ex) { toast(ex.message, null, true); }
+}
+async function reopenMonthDlg(m) {
+  if (!await askConfirm(`Riaprire ${monthName(m)}?`, 'I movimenti di extra e recuperi di questo mese tornano da calcolare. Il saldo iniziale e le rettifiche restano.', 'Riapri il mese')) return;
+  try { await D.reopenMonth(st.cid, m); await ledgerReload(); render(); toast('Mese riaperto'); }
+  catch (ex) { toast(ex.message, null, true); }
+}

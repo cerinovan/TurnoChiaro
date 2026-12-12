@@ -30,9 +30,9 @@ function showOnboarding(canCancel) {
 }
 async function openCompany(id) {
   setSync('Caricamento…');
-  const dip = data.user.memberships[id] === 'dipendente';
+  const dip = data.user.memberships[id] === 'dipendente', fresh = st.cid !== id;   // ricaricare la stessa azienda non cambia schermata
   const c = dip ? await D.loadRoster(id) : await D.loadCompany(id);
-  if (dip) st.view = 'mine';
+  if (dip) st.view = 'mine'; else if (fresh && st.view !== 'setup') { st.view = 'month'; st.mtab = 'passi'; }   // chi gestisce i turni parte dal mese
   if (D.actAs) D.actAs(null);
   data.companies = [c]; st.cid = id; st.preview = null; st.members = null; st.pubError = null; st.self = null;
   if (cloud) try { localStorage.setItem('tc-company', id); } catch (e) { /* non disponibile */ }
@@ -116,6 +116,10 @@ $('#main').addEventListener('click', e => {
     setMonthHours(id, mm, d.mhstep ? cur + Number(x) : Number(x));
   });
   if (d.mtab) { st.mtab = d.mtab; return render(); }
+  if (d.ledg) return openLedger(d.ledg);
+  if (d.adj) return openAdjust(d.adj);
+  if (d.closem) return closeMonthDlg(d.closem);
+  if (d.reopenm) return reopenMonthDlg(d.reopenm);
   if (d.mprop) { const [sid, mm] = d.mprop.split('|'); return proposeHours(sid, mm); }
   if (d.gohours) { st.view = 'month'; st.month = d.gohours; st.mtab = 'ore'; return render(); }
   if (d.wkgo) { st.view = 'plan'; st.week = d.wkgo; st.preview = null; st.mday = null; render(); return window.scrollTo({ top: 0, behavior: 'smooth' }); }
@@ -127,7 +131,7 @@ $('#main').addEventListener('click', e => {
   if (b.id === 'lvcancel') { st.lvForm = false; return render(); }
   if (b.id === 'lvsend') return (async () => {
     const err = $('#lverr');
-    try { st.lvBusy = true; await submitLeave({ kind: $('#lvk').value, from: $('#lvf').value, to: $('#lvt').value, note: $('#lvn').value.trim() }); st.lvForm = false; st.lvBusy = false; render(); toast('Richiesta inviata: ti avviso appena risponde la pianificatrice.'); }
+    try { st.lvBusy = true; const lh = Number(String(($('#lvh') || {}).value || '').replace(',', '.')); await submitLeave({ kind: $('#lvk').value, from: $('#lvf').value, to: $('#lvt').value, note: $('#lvn').value.trim(), minutes: Number.isFinite(lh) && lh > 0 ? Math.round(lh * 60) : 0 }); st.lvForm = false; st.lvBusy = false; render(); toast('Richiesta inviata: ti avviso appena risponde la pianificatrice.'); }
     catch (ex) { st.lvBusy = false; if (err) err.textContent = ex.message; }
   })();
   if (d.lvcancel) return (async () => { try { await cancelLeaveReq(d.lvcancel); render(); toast('Richiesta annullata'); } catch (ex) { toast(ex.message, null, true); } })();
@@ -167,7 +171,9 @@ $('#main').addEventListener('click', e => {
     if (to < from) throw new Error('L\'ultimo giorno non può essere prima del primo.');
     if (E.addDays(from, 366) < to) throw new Error('Un\'assenza può durare al massimo un anno.');
     const kind = box.querySelector('[data-ak]').value, note = box.querySelector('[data-an]').value.trim();
-    em.absences = (em.absences || []).concat([{ id: newId(), from, to, kind, note }]);
+    const ah = box.querySelector('[data-ah]') ? Number(String(box.querySelector('[data-ah]').value).replace(',', '.')) : 0, mins = Number.isFinite(ah) && ah > 0 ? Math.round(ah * 60) : 0;
+    if (mins && (to !== from || mins < 15 || mins > 1440)) throw new Error('Le ore valgono per un solo giorno (Dal e Al uguali), da 15 minuti a 24 ore.');
+    em.absences = (em.absences || []).concat([Object.assign({ id: newId(), from, to, kind, note }, mins ? { minutes: mins } : {})]);
     audit(`${(em.firstName + ' ' + (em.lastName || '')).trim()}: ${E.ABSENCE_KINDS[kind][0].toLowerCase()} dal ${from} al ${to}${note ? ' (' + note + ')' : ''}`);
     toast(`${E.ABSENCE_KINDS[kind][0]} registrata: ${(em.firstName + ' ' + (em.lastName || '')).trim()}.`);
   });
