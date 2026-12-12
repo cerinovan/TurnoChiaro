@@ -285,7 +285,10 @@ body.brushmode .boardwrap [data-new],body.brushmode .agenda [data-new]{outline:2
 fieldset.optset{border:1px solid var(--line, #e3e6ee);border-radius:12px;padding:10px 12px;margin:10px 0;display:grid;gap:8px}fieldset.optset legend{font-weight:700;font-size:14px;padding:0 6px}fieldset.optset label{display:flex;gap:8px;align-items:flex-start;font-size:14px}fieldset.optset .note{display:block}
 fieldset.optset label.selrow{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}fieldset.optset label.selrow select{min-width:14em}
 .rulepv{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;background:var(--okbg);color:var(--ink);border-radius:12px;padding:8px 12px;margin:8px 0;font-size:14px}
-details.adv{margin-top:12px}details.adv>summary{cursor:pointer;font-weight:600;color:var(--brand)}
+details.adv{margin-top:12px}
+.steps{list-style:none;display:flex;gap:6px;flex-wrap:wrap;padding:0;margin:0 0 14px;font-size:13px}.steps li{display:flex;align-items:center;gap:6px;color:var(--mute);padding:4px 10px 4px 4px;border-radius:99px;background:var(--soft)}.steps li>span{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:12px;background:#fff}.steps li.on{background:var(--brand);color:#fff;font-weight:700}.steps li.on>span{color:var(--brand)}.steps li.done>span{background:var(--okbg);color:var(--ok)}
+.auth.setup{max-width:640px}.auth.setup .grid7{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}.auth.setup .grid7 label{display:grid;gap:2px}.auth.setup .grid7 input{width:100%}.auth.setup textarea{width:100%;font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px}
+.checklist{list-style:none;margin:0;padding:0;display:grid;gap:6px}.checklist li{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}.checklist li.ok{color:var(--mute)}.checklist li.ok>span:first-child{color:var(--ok)}details.adv>summary{cursor:pointer;font-weight:600;color:var(--brand)}
 fieldset.clr{border:0;padding:0;margin:4px 0;display:grid;gap:8px}fieldset.clr label{display:flex;gap:8px;align-items:flex-start;font-size:14px}
 .chip.dragghost{position:fixed;left:0;top:0;z-index:60;pointer-events:none;margin:0;box-shadow:0 14px 34px rgb(20 20 60/.28);cursor:grabbing}
 .dragmode,.dragmode *{cursor:grabbing!important}
@@ -696,7 +699,7 @@ function viewPlan() {
   const c0 = co();
   if (!c0.stores.some(s => s.active !== false) || !c0.employees.some(e => e.active !== false)) {
     return `<section class="band"><div class="empty card">${LOGO.replace('<svg', '<svg width="64" height="64"')}<h1 style="margin-top:14px">Iniziamo</h1><p>Per preparare i turni servono almeno un negozio e una persona.</p>
-      <div class="row"><button data-goto="stores" class="pri">Aggiungi un negozio</button><button data-goto="people">Aggiungi una persona</button></div>
+      <div class="row">${isAdmin() ? '<button id="startSetup" class="pri">Avvia la configurazione guidata</button>' : ''}<button data-goto="stores"${isAdmin() ? '' : ' class="pri"'}>Aggiungi un negozio</button><button data-goto="people">Aggiungi una persona</button></div>
       <p class="note">Orari e turni predefiniti (09:00–15:00, 15:00–21:00, compresenza 13:00–19:00) si cambiano in Impostazioni.</p></div></section>`;
   }
   const c = co(), p = plan(), inp = input(), sum = E.summary(inp, p.shifts);
@@ -790,7 +793,7 @@ function viewPlan() {
       <p class="note palhint" aria-live="polite">${bp ? `<b>${esc(bp.name)}:</b> tocca le caselle (Scoperto o +) per assegnare. Tocca di nuovo il nome per smettere.` : `${dndOn() ? 'Trascina un nome su una casella per assegnarlo, quante volte vuoi. ' : ''}Oppure tocca un nome e poi le caselle: lo assegni a ripetizione.`}</p>
     </div>` : '';
   const title = block.length ? `${block.length} ${block.length === 1 ? 'problema da risolvere' : 'problemi da risolvere'}` : p.status === 'pubblicato' ? 'Turni pubblicati' : p.shifts.length ? 'Turni pronti da pubblicare' : 'Settimana da preparare';
-  return `
+  return `${startCard()}
   <section class="band hero" aria-labelledby="t1"><div class="page">
     <div><h1 id="t1">${title}</h1>
     <p>${esc(c.name)} · ${weekRange(dates[0], dates[6])}${p.algo ? ' · proposta generata e verificata dai controlli (non dichiarata ottima)' : p.shifts.length ? '' : ' · tocca «Genera proposta» per iniziare'}</p></div>
@@ -1010,6 +1013,21 @@ function copyParts(c, withShifts) {
     return { stores, employees, plans };
   } };
 }
+/** Azienda di esempio già riempita (dati dimostrativi), segnata come «di prova»: si può eliminare dalle Impostazioni. */
+async function createExample() {
+  const dc = window.TurnoDemo.build().companies[0], settings = Object.assign(clone(dc.settings), { isTest: true, onboardingDismissed: true });
+  setSync('Preparo l\'esempio…');
+  const id = await D.createCompany('Azienda di esempio', settings, dc.templates.map(({ name, start, end, type }) => ({ name, start, end, type })));
+  const n = await D.loadCompany(id), parts = copyParts(dc, true), free = n.templates.slice(), tMap = {};
+  dc.templates.forEach(t => { const i = free.findIndex(y => y.name === t.name && y.start === t.start && y.end === t.end && y.type === t.type);
+    if (i >= 0) { const y = free.splice(i, 1)[0]; tMap[t.id] = y.id; y.enabled = t.enabled; y.storeId = t.storeId ? parts.sMap[t.storeId] || null : null; } });
+  const b = parts.build(tMap);
+  n.stores = b.stores; n.employees = b.employees; n.plans = Object.assign(n.plans || {}, b.plans);
+  await D.save(n);
+  st.store = ''; st.view = 'plan'; st.setup = null;
+  await boot(id);
+  toast('Questa è un\'azienda di esempio. Quando vuoi, eliminala da Impostazioni e crea la tua.');
+}
 async function createTestCopy(withShifts) {
   const c = co(), name = c.name.replace(/\s*\(prova\)$/, '') + ' (prova)', settings = Object.assign(clone(c.settings), { isTest: true });
   const parts = copyParts(c, withShifts);
@@ -1174,6 +1192,118 @@ function setRules(patch, what) {
   } catch (e) { html = '<b>Fatto.</b>'; }
   st.rulePv = { html, undo: before };
   audit('Regole dei turni: ' + what);
+}
+
+// ---------- Configurazione guidata (primo accesso) e scheda «Per iniziare» ----------
+const SETUP_STEPS = ['Azienda', 'Negozio', 'Persone', 'Regole'];
+const setupHeader = n => `<ol class="steps" aria-label="Passi della configurazione">${SETUP_STEPS.map((t, i) => `<li class="${i + 1 === n ? 'on' : i + 1 < n ? 'done' : ''}"${i + 1 === n ? ' aria-current="step"' : ''}><span aria-hidden="true">${i + 1 < n ? '✓' : i + 1}</span>${t}</li>`).join('')}</ol>`;
+/** «Anna Rossi 30», «Anna Rossi, 30 ore»: una persona per riga; il numero finale sono le ore a settimana (facoltativo). */
+function parsePeople(txt, defH) {
+  return String(txt || '').split(/\n/).map(l => l.trim()).filter(Boolean).map(l => {
+    const m = l.match(/^(.*?)[\s,;:\-–]+(\d+(?:[.,]\d+)?)\s*(?:h|ore)?$/i);
+    let name = l, h = null;
+    if (m && m[1].trim()) { name = m[1].trim(); h = Number(m[2].replace(',', '.')); }
+    const parts = name.replace(/[,;]+$/, '').trim().split(/\s+/), first = parts.shift() || '';
+    return { first, last: parts.join(' '), hours: h && h > 0 && h <= 60 ? h : defH, own: !!(h && h > 0 && h <= 60) };
+  }).filter(p => p.first);
+}
+const peoplePreview = (txt, defH) => { const l = parsePeople(txt, defH); return l.length ? `<p class="note" style="margin:6px 0 2px">Ho trovato ${l.length} ${l.length === 1 ? 'persona' : 'persone'}:</p><ul class="hourlist">${l.map(p => `<li><b>${esc(p.first)}</b> ${esc(p.last)} · ${p.hours} ore${p.own ? '' : ' (predefinite)'}</li>`).join('')}</ul>` : '<p class="note">Scrivi una persona per riga.</p>'; };
+function viewSetup() {
+  const c = co(), S = st.setup = st.setup || { step: 2 }, n = S.step;
+  const defH = E.employeeTarget(c, { profile: {} }, st.week).value / 60;
+  let body = '';
+  if (n === 2) {
+    const ov = c.templates.find(t => t.type === 'overlap' && t.enabled !== false);
+    S.open = S.open || {};
+    body = `<h1>Il tuo primo negozio</h1><p class="note">Orari e compresenza si cambiano quando vuoi in <b>Negozi</b>.</p>
+      <label>Nome del negozio<input type="text" id="wsn" value="${esc(S.sname || '')}" placeholder="Es. Centro" autocomplete="off"></label>
+      <fieldset class="optset"><legend>Orari di apertura</legend><div class="grid7">${[0, 1, 2, 3, 4, 5, 6].map(d => `<label>${E.GIORNI[d].slice(0, 3)}<input type="text" data-wopen="${d}" value="${esc(S.open[d] !== undefined ? S.open[d] : rangesTxt(c.settings.opening[d]))}" aria-label="Orario di ${E.GIORNI[d]}"></label>`).join('')}</div>
+        <p class="note">Scrivi per esempio <b>09:00-21:00</b>, oppure <b>chiuso</b>. <button type="button" class="linklike" id="wcopy">Copia il lunedì su tutti i giorni</button></p></fieldset>
+      ${ov ? `<fieldset class="optset"><legend>Compresenza ${E.fmtRange(ov.start, ov.end)}</legend><p class="note" style="margin:0">Segna i giorni in cui, in quella fascia, servono due persone insieme. Se non ti serve, lascia tutto spento.</p>
+        <div class="row">${[0, 1, 2, 3, 4, 5, 6].map(d => `<label class="inl"><input type="checkbox" data-wov="${d}"${(S.ov || {})[d] ? ' checked' : ''}> ${E.GIORNI[d].slice(0, 3)}</label>`).join('')}</div></fieldset>` : ''}`;
+  } else if (n === 3) {
+    const stores = c.stores.filter(x => x.active !== false);
+    body = `<h1>Le persone</h1><p class="note">Una persona per riga, con le ore a settimana se vuoi: <b>Anna Rossi 30</b>. Senza ore valgono quelle predefinite (${defH}). Il cognome è tutto ciò che segue la prima parola; potrai correggere i nomi nella scheda.</p>
+      <label>Elenco<textarea id="wpp" rows="6" placeholder="Anna Rossi 30&#10;Marco Verdi 24&#10;Giulia Neri 36">${esc(S.people || '')}</textarea></label>
+      <div id="wpprev">${peoplePreview(S.people, defH)}</div>
+      <label>Negozio abituale <select id="wpb"><option value="">Nessuno (jolly: ovunque)</option>${stores.map(x => `<option value="${esc(x.id)}"${(S.base !== undefined ? S.base : S.storeId) === x.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+      <p class="note">Il generatore mette ognuno solo nel suo negozio abituale; chi non ne ha è un «jolly». Si cambia per persona in <b>Persone</b>.</p>`;
+  } else {
+    S.profile = S.profile || 'consigliata';
+    body = `<h1>Come vuoi i turni?</h1><p class="note">Scegli un profilo: è solo il punto di partenza, le regole si cambiano una per una in <b>Impostazioni</b>.</p>
+      <fieldset class="optset" style="border:0;padding:0">${Object.entries(RULE_PRESETS).map(([k, p]) => `<label class="opt"><input type="radio" name="wprof" value="${k}"${S.profile === k ? ' checked' : ''}><span><b>${esc(p.label)}</b><span class="note">${esc(p.hint)}</span></span></label>`).join('')}</fieldset>`;
+  }
+  const last = n === 4;
+  return `<section class="authpage"><div class="auth setup">${setupHeader(n)}${body}<p class="warn" id="werr" role="alert"></p>
+    <div class="row" style="justify-content:space-between;margin-top:6px"><span>${n > 2 ? '<button type="button" id="wback">Indietro</button>' : ''}<button type="button" class="linklike" id="wskip">Salta, ci penso dopo</button></span>
+      <button type="button" class="pri" id="wnext">${last ? 'Fine: vai ai turni' : 'Avanti'}</button></div></div></section>`;
+}
+function setupInput(e) {
+  const t = e.target, S = st.setup; if (!S) return;
+  if (t.id === 'wsn') S.sname = t.value;
+  else if (t.dataset.wopen !== undefined) (S.open = S.open || {})[t.dataset.wopen] = t.value;
+  else if (t.dataset.wov !== undefined) (S.ov = S.ov || {})[t.dataset.wov] = t.checked;
+  else if (t.id === 'wpp') { S.people = t.value; const el = $('#wpprev'); if (el) el.innerHTML = peoplePreview(S.people, E.employeeTarget(co(), { profile: {} }, st.week).value / 60); }
+  else if (t.id === 'wpb') S.base = t.value;
+  else if (t.name === 'wprof') S.profile = t.value;
+}
+function setupClick(e) {
+  const b = e.target.closest('button'); if (!b) return;
+  const c = co(), S = st.setup, err = m => { const el = $('#werr'); if (el) el.textContent = m || ''; };
+  if (b.id === 'wskip') { st.setup = null; st.view = 'plan'; return render(); }
+  if (b.id === 'wback') { S.step = Math.max(2, S.step - 1); return render(); }
+  if (b.id === 'wcopy') { const v = (document.querySelector('[data-wopen="0"]') || {}).value || ''; S.open = S.open || {}; for (let d = 0; d < 7; d++) S.open[d] = v; return render(); }
+  if (b.id !== 'wnext') return;
+  try {
+    if (S.step === 2) {
+      const name = (S.sname || '').trim(); if (!name) throw new Error('Scrivi il nome del negozio.');
+      const open = {};
+      for (let d = 0; d < 7; d++) {
+        const txt = S.open && S.open[d] !== undefined ? S.open[d] : rangesTxt(c.settings.opening[d]);
+        const r = parseRanges(txt); if (r !== null && rangesTxt(r) !== rangesTxt(c.settings.opening[d])) open[d] = r;
+      }
+      const ovd = {}; Object.entries(S.ov || {}).forEach(([d, v]) => { if (v) ovd[d] = true; });
+      let s = S.storeId && c.stores.find(x => x.id === S.storeId);
+      if (!s) { const code = (name.replace(/[^A-Za-z]/g, '').slice(0, 3) || 'NEG').toUpperCase(); s = { id: newId(), code: c.stores.some(x => x.code === code) ? code + (c.stores.length + 1) : code, name, address: '', active: true, exceptions: {}, templateIds: null }; c.stores.push(s); S.storeId = s.id; audit(`Negozio aggiunto: ${name}`); }
+      s.name = name; s.opening = open; s.overlapDays = ovd;
+      S.step = 3; return render();
+    }
+    if (S.step === 3) {
+      const list = parsePeople(S.people, E.employeeTarget(c, { profile: {} }, st.week).value / 60);
+      if (!list.length) throw new Error('Scrivi almeno una persona (una per riga).');
+      (S.pids || []).forEach(id => { c.employees = c.employees.filter(x => x.id !== id); });
+      S.pids = []; const base = S.base !== undefined ? S.base : (S.storeId || '');
+      list.forEach(p => {
+        let n = c.employees.length + 1, code; do { code = 'P' + String(n++).padStart(3, '0'); } while (c.employees.some(x => x.code === code));
+        const id = newId(); S.pids.push(id);
+        c.employees.push({ id, code, firstName: p.first, lastName: p.last, baseStoreId: base || null, role: '', active: true, profile: { defaultTarget: p.own ? hoursToMin(p.hours) : null, templateIds: null }, availability: {}, weeks: {},
+          limits: { maxDays: { enabled: false, value: 6 }, minRestMinutes: { enabled: false, value: 660 }, maxConsecutiveDays: { enabled: false, value: 6 } } });
+      });
+      audit(`Persone aggiunte: ${list.length}`);
+      S.step = 4; return render();
+    }
+    const p = RULE_PRESETS[S.profile || 'consigliata']; applyRules(c, p.v); audit(`Regole dei turni: profilo «${p.label}»`);
+    st.setup = null; st.view = 'plan'; render(); toast('Tutto pronto. Premi «Genera proposta» per la prima settimana.');
+  } catch (ex) { err(ex.message); }
+}
+/** Scheda «Per iniziare» in Turni: cosa resta da fare, con un collegamento per ogni voce. Si chiude con la X. */
+function startCard() {
+  const c = co();
+  if (!isAdmin() || staffMode() || st.preview || c.settings.onboardingDismissed || (c.settings.isTest)) return '';
+  const plans = Object.values(c.plans || {});
+  const steps = [
+    ['Un negozio con i suoi orari', c.stores.some(x => x.active !== false), 'stores', 'Aggiungi il negozio'],
+    ['Almeno due persone, con le loro ore', c.employees.filter(x => x.active !== false).length >= 2, 'people', 'Aggiungi le persone'],
+    ['Preparare la prima settimana', plans.some(p => p.shifts && p.shifts.length), 'plan', 'Genera una proposta'],
+    ['Pubblicare il primo mese', plans.some(p => p.status === 'pubblicato' || (p.versions || []).some(v => v.state === 'pubblicato')), 'plan', 'Pubblica…'],
+    ['Dare l\'accesso alle colleghe', c.employees.some(x => x.email), 'people', 'Scrivi le email']
+  ];
+  const left = steps.filter(x => !x[1]).length;
+  if (!left) return '';
+  return `<section class="band startcard"><div class="page"><div class="card" style="position:relative"><button type="button" class="linklike" id="startX" style="position:absolute;right:10px;top:8px" aria-label="Nascondi questa scheda">Nascondi</button>
+    <h2 style="margin:0 0 4px">Per iniziare</h2><p class="note" style="margin:0 0 8px">${left === steps.length ? 'Cinque passi per avere i primi turni.' : `Ancora ${left} ${left === 1 ? 'passo' : 'passi'}.`}
+    <button type="button" class="linklike" id="startSetup">Avvia la configurazione guidata</button></p>
+    <ul class="checklist">${steps.map(([t, ok, v, go]) => `<li class="${ok ? 'ok' : ''}"><span aria-hidden="true">${ok ? '✓' : '○'}</span><span>${esc(t)}</span>${ok ? '' : `<button type="button" class="linklike" data-goto="${v}">${esc(go)} →</button>`}</li>`).join('')}</ul></div></div></section>`;
 }
 
 function viewSettings() {
@@ -1684,7 +1814,9 @@ function render() {
   const list = cloud ? data.list.map(m => ({ id: m.companyId, name: m.name })) : data.companies;
   sel.innerHTML = list.map(c => `<option value="${esc(c.id)}"${c.id === st.cid ? ' selected' : ''}>${esc(c.name)}</option>`).join('') + (cloud ? '<option value="__new">+ Nuova azienda…</option>' : '');
   const staff = staffMode(), views = staff ? STAFF_VIEWS : teamViews();
-  if (!views.includes(st.view)) st.view = views[0];
+  const inSetup = st.view === 'setup' && isAdmin() && !staff;
+  if (st.view === 'setup' && !inSetup) st.view = views[0];
+  if (!inSetup && !views.includes(st.view)) st.view = views[0];
   $('#role').textContent = st.preview ? 'Anteprima dipendente' : { amministratore: 'Amministratore', pianificatore: 'Pianificatore', dipendente: 'Dipendente' }[role()] || '';
   sel.disabled = !!st.preview;
   const pv = $('#pv'); pv.hidden = !st.preview;
@@ -1692,7 +1824,8 @@ function render() {
   if (st.preview) pv.innerHTML = `<span>Anteprima: stai vedendo l'app come la vede <b>${esc(empLabel(st.preview.data, st.preview.empId))}</b> (dipendente). Solo turni pubblicati, nessuna modifica.</span><button type="button" id="pvExit">Esci dall'anteprima</button>`;
   document.querySelectorAll('#nav button').forEach(b => { b.hidden = !views.includes(b.dataset.v); if (b.dataset.v === st.view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   document.body.classList.toggle('staff', staff);
-  $('#main').innerHTML = { mine: viewMine, month: viewMonth, plan: viewPlan, people: viewPeople, stores: viewStores, settings: viewSettings, history: viewHistory }[st.view]();
+  $('#main').innerHTML = { mine: viewMine, month: viewMonth, plan: viewPlan, people: viewPeople, stores: viewStores, settings: viewSettings, history: viewHistory, setup: viewSetup }[st.view]();
+  $('#nav').hidden = inSetup; document.body.classList.toggle('setup', inSetup);
   document.body.classList.toggle('brushmode', st.view === 'plan' && !!st.brush && !!$('.palette.on'));
   const bar = $('.bar'); if (bar) document.documentElement.style.setProperty('--barh', bar.offsetHeight + 'px');
   persist();
@@ -1721,11 +1854,11 @@ function showNoAccess(email) {
 }
 function showOnboarding(canCancel) {
   showApp(false); $('#who').hidden = false;
-  $('#main').innerHTML = `<section class="authpage"><form class="auth" id="newCo" novalidate>${LOGO.replace('<svg', '<svg class="mark"')}<h1>Crea la tua azienda</h1>
+  $('#main').innerHTML = `<section class="authpage"><form class="auth" id="newCo" novalidate>${LOGO.replace('<svg', '<svg class="mark"')}${canCancel ? '' : setupHeader(1)}<h1>Crea la tua azienda</h1>
     <p class="note">Sarai l'amministratore. Partirai con gli orari predefiniti (09:00–21:00, turni 09:00–15:00 e 15:00–21:00, compresenza 13:00–19:00, target 24/30/36 ore), tutti modificabili.</p>
     <label>Nome dell'azienda<input type="text" id="cn" required placeholder="Es. Bottega Aurora"></label>
     <p class="warn" id="aerr" role="alert"></p>
-    <button class="pri" type="submit">Crea azienda</button>${canCancel ? '<button type="button" id="cancelNew">Annulla</button>' : ''}</form></section>`;
+    <button class="pri" type="submit">Crea azienda</button>${canCancel ? '<button type="button" id="cancelNew">Annulla</button>' : '<button type="button" id="mkexample">Guarda prima un esempio</button><p class="note" style="margin:0">L\'esempio è un\'azienda già riempita (negozi, persone, turni): serve a provare l\'app. Poi la elimini e crei la tua.</p>'}</form></section>`;
   $('#cn').focus();
 }
 async function openCompany(id) {
@@ -1776,7 +1909,7 @@ $('#main').addEventListener('submit', async e => {
       const name = $('#cn').value.trim(); if (!name) throw new Error('Inserisci il nome dell\'azienda.');
       const tpls = window.TurnoDemo.defaultTemplates('n').map(({ name, start, end, type }) => ({ name, start, end, type }));
       const id = await D.createCompany(name, window.TurnoDemo.defaultSettings(), tpls);
-      st.view = 'stores'; return boot(id);
+      st.view = 'setup'; st.setup = { step: 2 }; return boot(id);
     }
     const mode = f.dataset.mode, email = $('#ae')?.value.trim(), pw = $('#ap')?.value;
     if (mode !== 'newpass' && !/^\S+@\S+\.\S+$/.test(email || '')) throw new Error('Inserisci un\'email valida.');
@@ -1791,7 +1924,9 @@ $('#main').addEventListener('submit', async e => {
   }
 });
 $('#nav').onclick = e => { const v = e.target.closest('button')?.dataset.v; if (v) { st.addPerson = false; st.addStore = false; st.rulePv = null; if (v === 'mine') st.self = null; st.view = v; render(); $('#main h1')?.setAttribute('tabindex', '-1'); $('#main h1')?.focus(); } };
+$('#main').addEventListener('input', e => { if (st.view === 'setup') setupInput(e); });
 $('#main').addEventListener('click', e => {
+  if (st.view === 'setup') return setupClick(e);
   const md = e.target.closest('[data-mday]');
   if (md && !e.target.closest('button')) { st.mday = md.dataset.mday; render(); return $('#mdet')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
   const b = e.target.closest('button'); if (!b) return;
@@ -1799,7 +1934,10 @@ $('#main').addEventListener('click', e => {
   if (d.authMode) return showAuth(d.authMode);
   if (b.id === 'retry') return boot();
   if (b.id === 'cancelNew') return boot(st.cid);
+  if (b.id === 'mkexample') return createExample().catch(ex => { setSync(ex.message, true); });
   if (!c) return;
+  if (b.id === 'startSetup') { st.setup = { step: 2 }; st.view = 'setup'; return render(); }
+  if (b.id === 'startX') return guard(() => { c.settings.onboardingDismissed = true; audit('Scheda «Per iniziare» nascosta'); });
   if (d.goto) { st.view = d.goto; return render(); }
   if (b.id === 'mprev' || b.id === 'mnext') { const [y, m] = st.month.split('-').map(Number), n = new Date(Date.UTC(y, m - 1 + (b.id === 'mprev' ? -1 : 1), 1)); st.month = n.toISOString().slice(0, 7); return render(); }
   if (b.id === 'print') return printMonth(false);
