@@ -563,7 +563,8 @@ test('ore del mese: la proroga diventa il target delle settimane, le ferie conta
   assert.equal(E.employeeTarget(c, giu, WEEK).source, 'settimana', 'la settimana singola vince sul mese');
   delete giu.weeks[WEEK];
   const sh = E.monthSheet(c, M), g = sh.people.find(p => p.id === 'e-giu');
-  assert.equal(g.weekly, 2160); assert.equal(g.due, 2160 * 5); assert.equal(g.prorogated, true);
+  assert.equal(g.weekly, 2160); assert.equal(g.due, Math.round(2160 * 31 / 7), 'ore a settimana × giorni del mese / 7: il monte ore è mensile'); assert.equal(g.prorogated, true);
+  assert.equal(sh.days, 31); assert.deepEqual(sh.weekInfo.map(x => x.partial), [true, false, false, false, true], 'la prima e l\'ultima settimana sono a cavallo');
   assert.equal(g.cells.length, 5);
   assert.equal(g.total, g.cells.reduce((n, x) => n + x.planned + x.credit, 0));
   assert.equal(g.diff, g.total - g.due);
@@ -584,14 +585,15 @@ test('proposta delle ore del mese: parte dal contratto base e aggiunge un turno 
   const people = c.employees.filter(e => e.active !== false && e.baseStoreId === 'st-cen');
   const base = people.reduce((n, e) => n + E.baseHours(c, e), 0);
   assert.deepEqual(E.proposeMonthHours(c, M, 'st-cen'), { error: 'monte' }, 'senza monte ore non si propone nulla');
-  cen.monthBudgets = { [M]: (base + 2 * 360) * 5 };   // due turni a settimana in più rispetto ai contratti base
+  const eq = 31 / 7;   // dicembre: 31 giorni = 4,43 settimane
+  cen.monthBudgets = { [M]: Math.ceil((base + 2 * 360) * eq) };   // due turni a settimana in più rispetto ai contratti base
   const r = E.proposeMonthHours(c, M, 'st-cen');
-  assert.equal(r.total, cen.monthBudgets[M]); assert.equal(r.left, 0);
+  assert.ok(Math.abs(r.total - cen.monthBudgets[M]) <= 1 && Math.abs(r.left) <= 1);
   const added = people.map(e => r.weekly[e.id] - E.baseHours(c, e));
   assert.equal(added.reduce((n, x) => n + x, 0), 720); assert.ok(added.every(x => x === 0 || x === 360), 'si aggiunge un turno intero a settimana');
-  cen.monthBudgets = { [M]: (base + 2 * 360) * 5 + 600 };   // 10 ore del mese non distribuibili
-  assert.equal(E.proposeMonthHours(c, M, 'st-cen').left, 600, 'il resto non si inventa: diventa ore da recuperare');
-  cen.monthBudgets = { [M]: (base - 360) * 5 };
+  cen.monthBudgets = { [M]: Math.ceil((base + 2 * 360) * eq) + 600 };   // 10 ore del mese non distribuibili
+  assert.ok(Math.abs(E.proposeMonthHours(c, M, 'st-cen').left - 600) <= 1, 'il resto non si inventa: diventa ore da recuperare');
+  cen.monthBudgets = { [M]: Math.round((base - 360) * eq) };
   assert.ok(E.proposeMonthHours(c, M, 'st-cen').left < 0, 'se i contratti base superano il monte ore lo dice');
 });
 
@@ -647,4 +649,27 @@ test('ore fatte in un altro negozio: contano per la persona e per il negozio dov
   const pa = E.proposeMonthHours(c, m, A.id), pb = E.proposeMonthHours(c, m, B.id);
   assert.deepStrictEqual([pa.incoming, pa.outgoing, pb.incoming, pb.outgoing], [0, dur, dur, 0]);
   assert.strictEqual(pa.target, 40 * 3600 + dur); assert.strictEqual(pb.target, 40 * 3600 - dur);
+});
+
+test('monte ore mensile: contano solo i giorni del mese, anche per le settimane a cavallo', () => {
+  const c = A(), w = '2026-11-30', M = '2026-12', N = '2026-11';
+  const cen = c.stores.find(s => s.id === 'st-cen'), e = c.employees.find(x => x.baseStoreId === 'st-cen' && x.active !== false);
+  const tpl = c.templates.find(t => t.type === 'standard'), dur = tpl.end - tpl.start;
+  const sh = (date, i) => ({ id: 'q' + i, empId: e.id, storeId: cen.id, date, templateId: tpl.id, start: tpl.start, end: tpl.end, kind: 'required' });
+  // settimana 30/11–6/12: il 30/11 è di novembre, 1–3/12 sono di dicembre
+  c.plans = { [w]: { status: 'bozza', version: 1, versions: [], shifts: [sh('2026-11-30', 1), sh('2026-12-01', 2), sh('2026-12-03', 3)] },
+    '2026-12-28': { status: 'bozza', version: 1, versions: [], shifts: [sh('2026-12-31', 4), sh('2027-01-01', 5), sh('2027-01-02', 6)] } };
+  const dic = E.monthSheet(c, M), p = dic.people.find(x => x.id === e.id);
+  assert.equal(dic.stores.find(s => s.id === cen.id).planned, 3 * dur, 'il negozio: solo i giorni di dicembre');
+  assert.equal(p.planned, 3 * dur, 'solo 1/12, 3/12 e 31/12');
+  assert.deepEqual(p.cells.map(x => x.planned / dur), [2, 0, 0, 0, 1], 'per settimana, solo i giorni di dicembre');
+  const gen = E.monthSheet(c, '2027-01'), pj = gen.people.find(x => x.id === e.id);
+  assert.equal(pj.planned, 2 * dur, 'gennaio: 1/1 e 2/1, anche se stanno nella settimana del 28/12');
+  assert.deepEqual(gen.weekInfo.map(x => x.partial), [true, false, false, false, false], 'gennaio 2027 finisce di domenica: solo la prima settimana è a cavallo');
+  const nov = E.monthSheet(c, N);
+  assert.equal(nov.people.find(x => x.id === e.id).planned, 1 * dur, 'novembre: il 30/11, anche se la sua settimana è di dicembre');
+  // nessun giorno si perde e nessuno si conta due volte
+  assert.equal(nov.people.find(x => x.id === e.id).planned + p.planned + pj.planned, 6 * dur);
+  // le ore dovute si riducono ai giorni del mese
+  assert.equal(p.due, Math.round(p.weekly * 31 / 7)); assert.equal(pj.due, Math.round(pj.weekly * 31 / 7)); assert.equal(nov.people[0].due, Math.round(nov.people[0].weekly * 30 / 7));
 });

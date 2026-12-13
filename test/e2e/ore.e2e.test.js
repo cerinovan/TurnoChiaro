@@ -8,7 +8,7 @@ test('Ore (computer): monte ore, proposta con annulla, modifica a mano', async (
   await openOre(page);
   assert.deepEqual((await page.locator('.mtabs button').allTextContents()).map(t => t.trim()), ['Passi', 'Calendario', 'Ore']);
   const wide = page.locator('.hours-wide');
-  await wide.locator('[data-mb]').first().fill('270'); await wide.locator('[data-mb]').first().press('Tab'); await page.waitForTimeout(150);
+  await wide.locator('[data-mb]').first().fill('258'); await wide.locator('[data-mb]').first().press('Tab'); await page.waitForTimeout(150);
   assert.match(await text(page, '.hours-wide table.hours tbody tr'), /torna ✓/, 'pianificate = monte ore');
   await wide.locator('[data-mprop]').first().click(); await page.waitForTimeout(200);
   assert.match(await text(page, '#toast'), /Giulia 30 h, Marco 36 h, Sofia 30 h/);

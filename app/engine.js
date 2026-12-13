@@ -92,6 +92,9 @@
     for (let i = 0; i < 7; i++, w = addDays(w, 7)) if (monthOfWeek(w) === m) out.push(w);
     return out;
   }
+  /** Giorni del mese (YYYY-MM-DD) e settimane che li contengono: il monte ore è mensile, quindi contano solo i giorni del mese. */
+  const monthDays = m => { const [y, mo] = m.split('-').map(Number), n = new Date(Date.UTC(y, mo, 0)).getUTCDate(), out = []; for (let d = 1; d <= n; d++) out.push(m + '-' + String(d).padStart(2, '0')); return out; };
+  const weeksTouching = m => { const d = monthDays(m), out = []; for (let w = weekStartOf(d[0], 0); w <= d[d.length - 1]; w = addDays(w, 7)) out.push(w); return out; };
   /** Ore a settimana del contratto base: quelle della persona, oppure quelle dell'azienda. */
   function baseHours(company, emp) {
     if (emp.profile && emp.profile.defaultTarget != null) return emp.profile.defaultTarget;
@@ -102,21 +105,24 @@
    *  le ore dovute (ore a settimana del mese × settimane) e la differenza; per ogni negozio, monte ore e ore pianificate. */
   function monthSheet(company, m, ledger) {
     ledger = ledger || {};
-    const weeks = weeksOfMonth(m), inputs = weeks.map(w => resolveInput(company, w)), stores = company.stores.filter(s => s.active !== false);
+    // Il monte ore è mensile: contano solo i giorni del mese (le settimane a cavallo contano per i giorni che cadono nel mese).
+    const days = monthDays(m), inM = d => d.startsWith(m + '-'), factor = days.length / 7;
+    const weeks = weeksTouching(m), inputs = weeks.map(w => resolveInput(company, w)), stores = company.stores.filter(s => s.active !== false);
     const live = new Set(stores.map(s => s.id)), minutes = l => l.reduce((n, x) => n + x.end - x.start, 0);
-    const shiftsOf = w => (company.plans[w] ? company.plans[w].shifts : []).filter(x => live.has(x.storeId));
+    const shiftsOf = w => (company.plans[w] ? company.plans[w].shifts : []).filter(x => live.has(x.storeId) && inM(x.date));
     const entries = ledger.entries || [], adjs = ledger.adjustments || [], closed = (ledger.closures || []).find(c => c.month === m) || null;
     const people = company.employees.filter(e => e.active !== false).map(e => {
       const base = baseHours(company, e), weekly = e.monthHours && e.monthHours[m] > 0 ? e.monthHours[m] : base;
       const cells = weeks.map((w, i) => {
         const planned = minutes(shiftsOf(w).filter(x => x.empId === e.id)), ie = inputs[i].employees.find(x => x.id === e.id);
         // ferie e permessi di giornata intera: contano come ore pagate, fino alle ore della settimana (ripartite per tipo di assenza)
-        const full = ie && !ie.exception && ie.targetSource === 'ridotto per assenza' ? Math.max(0, ie.baseTarget - ie.target) : 0;
-        const kinds = {}; Object.values((ie && ie.absentPaid) || {}).forEach(a => { kinds[a.kind] = (kinds[a.kind] || 0) + 1; });
+        const wd = weekDates(w).filter(inM), paid = Object.entries((ie && ie.absentPaid) || {}).filter(([d]) => inM(d));
+        const full = ie && !ie.exception && ie.targetSource === 'ridotto per assenza' ? Math.min(paid.length * (ie.absentDur || 0), Math.round(ie.baseTarget * wd.length / 7)) : 0;
+        const kinds = {}; paid.forEach(([, a]) => { kinds[a.kind] = (kinds[a.kind] || 0) + 1; });
         const nAbs = Object.values(kinds).reduce((n, v) => n + v, 0);
         let credit = full, rec = nAbs ? Math.round(full * (kinds.recupero || 0) / nAbs) : 0;
         // assenze «a ore» (permessi, recuperi di poche ore): le ore indicate, nei giorni di questa settimana
-        const dates = weekDates(w);
+        const dates = wd;
         (e.absences || []).filter(a => a && a.minutes > 0).forEach(a => dates.forEach(d => { if (a.from <= d && d <= (a.to || a.from)) { credit += a.minutes; if (a.kind === 'recupero') rec += a.minutes; } }));
         // ore fatte in un negozio diverso dal suo (copertura): contano per lui e per il negozio dove le fa
         const away = e.baseStoreId ? minutes(shiftsOf(w).filter(x => x.empId === e.id && x.storeId !== e.baseStoreId)) : 0;
@@ -124,7 +130,7 @@
       });
       const adjust = adjs.filter(a => a.empId === e.id && a.month === m).reduce((n, a) => n + a.minutes, 0);
       const planned = cells.reduce((n, c) => n + c.planned, 0), credit = cells.reduce((n, c) => n + c.credit, 0), rec = cells.reduce((n, c) => n + c.rec, 0);
-      const away = cells.reduce((n, c) => n + c.away, 0), total = planned + credit + adjust, due = weekly * weeks.length;
+      const away = cells.reduce((n, c) => n + c.away, 0), total = planned + credit + adjust, due = Math.round(weekly * factor);
       // registro delle ore: saldo all'inizio del mese (movimenti manuali del mese incluso; quelli automatici dei mesi precedenti)
       const mine = entries.filter(x => x.empId === e.id);
       const opening = mine.filter(x => (x.source === 'chiusura' ? x.month < m : x.month <= m)).reduce((n, x) => n + x.minutes, 0);
@@ -141,14 +147,14 @@
       const due = mine.reduce((n, p) => n + p.due, 0), incoming = planned - hereBase, outgoing = mine.reduce((n, p) => n + p.away, 0);
       return { id: s.id, name: s.name, budget, planned, diff: budget == null ? null : planned - budget, due, incoming, outgoing, expected: due + incoming - outgoing, people: mine.map(p => p.id) };
     });
-    return { month: m, weeks, people, stores: storeRows, closed };
+    return { month: m, weeks, days: days.length, weekInfo: weeks.map(w => { const d = weekDates(w).filter(inM); return { w, from: d[0], to: d[d.length - 1], partial: d.length < 7 }; }), people, stores: storeRows, closed };
   }
   /** Propone le ore a settimana del mese (le «proroghe») per le persone di un negozio, in modo che la somma delle ore del mese
    *  torni con il monte ore: si parte dal contratto base e si aggiunge un turno intero (il più lungo) a settimana, a turno,
    *  a chi ha meno ore. Quel che non si riesce a distribuire con numeri «firmabili» resta fuori (diventa ore da recuperare). */
   function proposeMonthHours(company, m, storeId) {
     const store = company.stores.find(s => s.id === storeId), budget = store && store.monthBudgets && store.monthBudgets[m];
-    const weeks = weeksOfMonth(m).length, people = company.employees.filter(e => e.active !== false && e.baseStoreId === storeId);
+    const dm = monthDays(m), weeks = dm.length / 7, people = company.employees.filter(e => e.active !== false && e.baseStoreId === storeId);   // «weeks» = settimane equivalenti (giorni del mese / 7)
     if (!budget) return { error: 'monte' };
     if (!people.length) return { error: 'persone' };
     const durs = company.templates.filter(t => t.enabled !== false && t.type === 'standard').map(t => t.end - t.start), step = durs.length ? Math.max(...durs) : 360;
@@ -156,11 +162,11 @@
     const baseSum = people.reduce((n, e) => n + weekly[e.id], 0);
     // le ore del monte ore fatte da persone di altri negozi in copertura non sono dei titolari; quelle dei titolari fatte altrove contano per loro
     const live = new Set(company.stores.filter(s => s.active !== false).map(s => s.id)), mine = new Set(people.map(e => e.id)); let hereMine = 0, here = 0, outMine = 0;
-    weeksOfMonth(m).forEach(w => ((company.plans[w] || {}).shifts || []).forEach(x => { if (!live.has(x.storeId)) return; const t = x.end - x.start; if (x.storeId === storeId) { here += t; if (mine.has(x.empId)) hereMine += t; } else if (mine.has(x.empId)) outMine += t; }));
+    Object.values(company.plans).forEach(pl => (pl.shifts || []).forEach(x => { if (!live.has(x.storeId) || !x.date.startsWith(m + '-')) return; const t = x.end - x.start; if (x.storeId === storeId) { here += t; if (mine.has(x.empId)) hereMine += t; } else if (mine.has(x.empId)) outMine += t; }));
     const incoming = here - hereMine, outgoing = outMine, target = budget - incoming + outgoing;
     let extra = Math.floor(target / weeks) - baseSum;
     while (extra >= step) { const id = order.slice().sort((a, b) => weekly[a] - weekly[b])[0]; weekly[id] += step; extra -= step; }
-    const total = Object.values(weekly).reduce((n, v) => n + v, 0) * weeks;
+    const total = Math.round(Object.values(weekly).reduce((n, v) => n + v, 0) * weeks);
     return { weekly, weeks, budget, step, baseWeekly: baseSum, total, incoming, outgoing, target, left: target - total };   // left > 0: ore non distribuibili; left < 0: i contratti base superano il monte ore
   }
   function employeeTarget(company, emp, weekKey) {
@@ -254,7 +260,7 @@
       return {
         id: emp.id, name: (emp.firstName + ' ' + (emp.lastName || '')).trim(), baseStoreId: emp.baseStoreId,
         // Con un'eccezione della settimana le ore sono quelle accettate: se i turni cambiano, i controlli tornano.
-        target: exc ? exc.targetMinutes : targetNow, targetSource: exc ? 'eccezione' : shrink ? 'ridotto per assenza' : t.source, baseTarget: t.value, exception: exc, absent, absentPaid, absentDays,
+        absentDur: maxDur, target: exc ? exc.targetMinutes : targetNow, targetSource: exc ? 'eccezione' : shrink ? 'ridotto per assenza' : t.source, baseTarget: t.value, exception: exc, absent, absentPaid, absentDays,
         allowedTemplateIds: allowedTpl, pref: emp.preferences || {},
         // Fasce concesse solo dall'eccezione (turno di durata diversa): le mette a mano l'amministratore, il generatore no.
         manualTemplateIds: new Set((exc ? exc.templateIds : []).filter(id => !base.includes(id) && !dayOnly.includes(id))),
@@ -799,7 +805,7 @@
     return out;
   }
 
-  return { monthOfWeek, weeksOfMonth, baseHours, monthSheet, proposeMonthHours, GIORNI, toMin, fmt, fmtRange, hours, addDays, dow, weekStartOf, weekDates, overlaps, within, compose,
+  return { monthOfWeek, weeksOfMonth, monthDays, weeksTouching, baseHours, monthSheet, proposeMonthHours, GIORNI, toMin, fmt, fmtRange, hours, addDays, dow, weekStartOf, weekDates, overlaps, within, compose,
     resolveOpening, resolveInput, employeeTarget, employeeAvailability, allowedTargets, exceptionFor, ABSENCE_KINDS, absenceOn, prefFor, overlapRequired, isGap, openSlots, GAP_CODES, restsUnited,
     reasonCannot, generate, validate, summary, validateConfig };
 });
