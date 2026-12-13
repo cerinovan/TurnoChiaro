@@ -11,7 +11,10 @@ function viewHours() {
   const c = co(), m = st.month, [y, mo] = m.split('-').map(Number), canEdit0 = !staffMode() && c.status === 'attiva';
   const title = new Date(Date.UTC(y, mo - 1, 15)).toLocaleDateString('it-IT', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   const L = ledgerData(); if (!L && canEdit0) loadLedger();
-  const sh = E.monthSheet(c, m, L || undefined), canEdit = canEdit0 && !sh.closed, nW = sh.weeks.length, eq = (sh.days / 7).toLocaleString('it-IT', { maximumFractionDigits: 1 }), dl = w => `${Number(w.slice(8))}/${Number(w.slice(5, 7))}`;
+  const full = E.monthSheet(c, m, L || undefined), only = c.stores.find(x => x.id === st.store && x.active !== false);
+  // Con un negozio scelto: solo quel negozio, i suoi titolari e chi ci fa dei turni in copertura (non le persone degli altri negozi)
+  const sh = only ? Object.assign({}, full, { stores: full.stores.filter(r => r.id === only.id), people: full.people.filter(p => p.baseStoreId === only.id || (p.byStore[only.id] || 0) > 0) }) : full;
+  const canEdit = canEdit0 && !sh.closed, nW = sh.weeks.length, eq = (sh.days / 7).toLocaleString('it-IT', { maximumFractionDigits: 1 }), dl = w => `${Number(w.slice(8))}/${Number(w.slice(5, 7))}`;
   const inp = (attr, val, ph) => `<input type="number" inputmode="decimal" min="0" max="${attr.startsWith('data-mb') ? 5000 : 60}" step="0.5" ${attr} value="${val ? val / 60 : ''}" placeholder="${ph || ''}" style="width:5.5em"${canEdit ? '' : ' disabled'}>`;
   const storeRows = sh.stores.map(r => `<tr><th scope="row">${esc(r.name)}</th><td>${inp(`data-mb="${esc(r.id)}|${m}" aria-label="Monte ore di ${esc(r.name)}"`, r.budget, '—')} h</td><td>${hh(r.planned)}</td>
     <td>${r.budget == null ? '<span class="note">scrivi il monte ore</span>' : diffTxt(r.planned - r.budget)}</td><td>${hh(r.expected)}${crossNote(r)}${r.budget != null && r.expected !== r.budget ? ` <span class="note">(${r.expected < r.budget ? 'mancano ' + hh(r.budget - r.expected) : hh(r.expected - r.budget) + ' in più'} rispetto al monte ore)</span>` : ''}</td>
@@ -44,8 +47,9 @@ function viewHours() {
         ${ledgerBlock(p, canEdit0)}
       </div></details>`;
   }).join('');
+  const actives = c.stores.filter(x => x.active !== false), fsel = actives.length > 1 ? `<select id="fstore" aria-label="Negozio"><option value="">Tutti i negozi</option>${actives.map(x => `<option value="${esc(x.id)}"${st.store === x.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : '';
   return `<div class="band toolbar noprint"><div class="page"><div class="row">${monthTabs()}
-      <div class="week"><button id="mprev" aria-label="Mese precedente">‹</button><strong class="cap">${esc(title)}</strong><button id="mnext" aria-label="Mese successivo">›</button></div></div></div></div>
+      <div class="week"><button id="mprev" aria-label="Mese precedente">‹</button><strong class="cap">${esc(title)}</strong><button id="mnext" aria-label="Mese successivo">›</button></div>${fsel}</div></div></div>
   <div class="band hours-narrow" style="padding-top:0"><div class="page">${closeCard(sh, title, canEdit0)}${summary}${nStores}<div class="hlist">${nPeople || '<p class="note">Nessuna persona.</p>'}</div>
     <p class="note">Tocca una persona per cambiare le ore del mese (un'ora alla volta) e vedere le ore di ogni settimana. Ferie e permessi contano come ore pagate.</p></div></div>
   <div class="band hours-wide" style="padding-top:0"><div class="page">

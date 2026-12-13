@@ -61,3 +61,19 @@ test('Ore: un turno in copertura in un altro negozio conta per la persona e per 
   assert.match((await wide.locator('table.hours').nth(1).locator('tbody tr', { hasText: 'Giulia' }).first().textContent()).replace(/\s+/g, ' '), /6 h altrove/, 'la persona vede dove le ha fatte');
   assert.deepEqual(errors, []);
 });
+
+test('Ore: con un negozio scelto si vedono solo quel negozio e i suoi titolari (non le persone degli altri negozi)', async () => {
+  const { page, errors } = await demo(env, { start: 'month' });
+  await openOre(page);
+  const wide = page.locator('.hours-wide'), names = async () => (await wide.locator('table.hours').nth(1).locator('tbody th').allTextContents()).map(t => t.replace(/\s+/g, ' ').trim());
+  const stores = async () => (await wide.locator('table.hours').first().locator('tbody th').allTextContents()).map(t => t.trim());
+  assert.deepEqual(await stores(), ['Centro', 'Stazione']);
+  assert.equal((await names()).length, 7, 'tutti i negozi: tutte le persone');
+  await page.selectOption('#fstore', { label: 'Centro' }); await page.waitForTimeout(150);
+  assert.deepEqual(await stores(), ['Centro']);
+  assert.deepEqual((await names()).map(n => n.split(' ')[0]).sort(), ['Giulia', 'Marco', 'Sofia'], 'solo i titolari di Centro');
+  assert.equal(await page.locator('details.pcard').count() > 0 && (await page.locator('.hours-narrow .hcard').count()), 1, 'anche sul telefono un solo negozio');
+  await page.selectOption('#fstore', ''); await page.waitForTimeout(100);
+  assert.equal((await names()).length, 7);
+  assert.deepEqual(errors, []);
+});

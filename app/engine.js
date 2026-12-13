@@ -130,6 +130,7 @@
       });
       const adjust = adjs.filter(a => a.empId === e.id && a.month === m).reduce((n, a) => n + a.minutes, 0);
       const planned = cells.reduce((n, c) => n + c.planned, 0), credit = cells.reduce((n, c) => n + c.credit, 0), rec = cells.reduce((n, c) => n + c.rec, 0);
+      const byStore = {}; weeks.forEach(w => shiftsOf(w).filter(x => x.empId === e.id).forEach(x => { byStore[x.storeId] = (byStore[x.storeId] || 0) + x.end - x.start; }));
       const away = cells.reduce((n, c) => n + c.away, 0), total = planned + credit + adjust;
       // Ore dovute = ore a settimana × giorni / 7, arrotondate per difetto all'ora: la parte che avanza (lo «sfalso», meno di un'ora) non è dovuta;
       // se la persona la lavora, finisce negli extra e quindi nel saldo da recuperare.
@@ -139,7 +140,7 @@
       const opening = mine.filter(x => (x.source === 'chiusura' ? x.month < m : x.month <= m)).reduce((n, x) => n + x.minutes, 0);
       const extra = Math.max(0, planned + (credit - rec) + adjust - due);
       const booked = mine.filter(x => x.source === 'chiusura' && x.month === m).reduce((n, x) => n + x.minutes, 0);
-      return { id: e.id, name: (e.firstName + ' ' + (e.lastName || '')).trim(), baseStoreId: e.baseStoreId || null, base, weekly, prorogated: weekly !== base, due, cells, away,
+      return { id: e.id, name: (e.firstName + ' ' + (e.lastName || '')).trim(), baseStoreId: e.baseStoreId || null, base, weekly, prorogated: weekly !== base, due, cells, away, byStore,
         planned, credit, rec, adjust, total, diff: total - due, sfalso, opening, extra, balanceEnd: opening + (closed ? booked : extra - rec) };
     });
     const storeRows = stores.map(s => {
