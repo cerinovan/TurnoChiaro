@@ -21,14 +21,16 @@ async function setup() {
 const PHONE = devices['iPhone 13'];
 /** Pagina «demo»: l'app con i dati di esempio. */
 /** `start: 'plan'` (di base) porta ai Turni; `start: 'month'` lascia la schermata di partenza (i passi del mese). */
-async function demo(env, { phone = false, size = { width: 1280, height: 1000 }, start = 'plan' } = {}) {
+async function demo(env, { phone = false, size = { width: 1280, height: 1000 }, start = 'plan', allStores = true } = {}) {
   const ctx = await env.browser.newContext(phone ? { ...PHONE } : { viewport: size });
   const page = await ctx.newPage(), errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.route(/cdn\.jsdelivr\.net/, r => r.fulfill({ contentType: 'text/javascript', body: 'window.supabase={createClient(){return {}}};' }));
   await page.goto(env.url); await page.waitForSelector('.psteps, #gen');
   await page.evaluate(() => { const x = document.querySelector('#startX'); if (x) x.click(); });
-  if (start === 'plan') { await page.click('[data-v="plan"]'); await page.waitForSelector('#gen'); }
+  // L'utente della demo è anche una persona di Centro: l'app parte con il filtro su Centro. Di base le prove lo tolgono.
+  if (allStores || start === 'plan') { await page.click('[data-v="plan"]'); await page.waitForSelector('#gen'); if (allStores && await page.locator('#fstore').count()) await page.selectOption('#fstore', ''); }
+  if (start === 'month' && allStores) { await page.click('[data-v="month"]'); await page.waitForSelector('.psteps'); }
   return { page, ctx, errors };
 }
 /** Pagina «cloud»: con il finto servizio dati (nessun account: si registra davvero un nuovo utente di prova). */

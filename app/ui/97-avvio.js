@@ -37,6 +37,8 @@ async function openCompany(id) {
   data.companies = [c]; st.cid = id; st.preview = null; st.members = null; st.pubError = null; st.self = null;
   if (cloud) try { localStorage.setItem('tc-company', id); } catch (e) { /* non disponibile */ }
   st.inbox = { leaves: [], notifs: [], loaded: false }; st.lvForm = false;
+  // Chi gestisce i turni ed è anche una persona di un negozio parte con il filtro già sul suo negozio (cambiabile in ogni momento)
+  if (fresh) { const me = dip ? null : c.employees.find(e => e.id === myEmp()), mine = me && c.stores.find(s => s.id === me.baseStoreId && s.active !== false); st.store = mine ? mine.id : ''; }
   applyGo(location.search);
   render(); setSync('Aggiornato'); loadInbox(); refreshPush();
 }

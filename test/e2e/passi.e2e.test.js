@@ -36,3 +36,16 @@ test('Passi (telefono): niente scorrimento laterale e il pulsante di ogni passo 
   assert.match(await text(page, '.mtabs [aria-selected=true]'), /Ore/);
   assert.deepEqual(errors, []);
 });
+
+test('Chi gestisce i turni ed è anche una persona di un negozio parte con il filtro sul suo negozio', async () => {
+  const { page, errors } = await demo(env, { start: 'plan', allStores: false });   // nella demo l'utente è Sofia Gallo, di Centro
+  assert.equal(await page.locator('#fstore').inputValue(), 'st-cen', 'il filtro parte su Centro');
+  assert.equal(await page.locator('.boardwrap .chip').count() > 0, true);
+  // si può cambiare e il suo cambio resta
+  await page.selectOption('#fstore', ''); await page.click('[data-v="month"]'); await page.click('[data-v="plan"]');
+  assert.equal(await page.locator('#fstore').inputValue(), '', 'il cambio resta finché non si cambia azienda');
+  // le Ore mostrano il negozio filtrato
+  await page.selectOption('#fstore', 'st-cen'); await page.click('[data-v="month"]'); await page.click('[data-mtab=ore]'); await page.waitForTimeout(150);
+  assert.deepEqual((await page.locator('.hours-wide table.hours').first().locator('tbody th').allTextContents()).map(t => t.trim()), ['Centro']);
+  assert.deepEqual(errors, []);
+});
