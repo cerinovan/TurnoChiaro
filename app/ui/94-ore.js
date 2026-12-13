@@ -1,6 +1,8 @@
 // ---------- Ore del mese: monte ore dei negozi, proroghe, ore di ognuno ----------
 const monthTabs = () => staffMode() ? '' : `<div class="ptabs mtabs" role="tablist" aria-label="Passi, calendario o ore"><button type="button" role="tab" data-mtab="passi" aria-selected="${!st.mtab || st.mtab === 'passi'}">Passi</button><button type="button" role="tab" data-mtab="cal" aria-selected="${st.mtab === 'cal'}">Calendario</button><button type="button" role="tab" data-mtab="ore" aria-selected="${st.mtab === 'ore'}">Ore</button></div>`;
 const hh = x => E.hours(x).replace(' ore', ' h');
+/** Ore di un negozio fatte da persone di altri negozi (in copertura) e ore dei suoi titolari fatte altrove. */
+const crossNote = r => (r.incoming || r.outgoing) ? `<small class="note"> (titolari ${hh(r.due)}${r.incoming ? ` + ${hh(r.incoming)} da altri negozi` : ''}${r.outgoing ? ` − ${hh(r.outgoing)} fatte altrove` : ''})</small>` : '';
 const sgn = x => x === 0 ? '0 h' : (x > 0 ? '+' : '−') + hh(Math.abs(x));
 const diffTxt = d => d === 0 ? '<span class="okt">torna ✓</span>' : d < 0 ? `<span class="warnt">mancano ${hh(-d)}</span>` : `<span class="warnt">${hh(d)} in più</span>`;
 function viewHours() {
@@ -10,12 +12,12 @@ function viewHours() {
   const sh = E.monthSheet(c, m, L || undefined), canEdit = canEdit0 && !sh.closed, nW = sh.weeks.length, dl = w => `${Number(w.slice(8))}/${Number(w.slice(5, 7))}`;
   const inp = (attr, val, ph) => `<input type="number" inputmode="decimal" min="0" max="${attr.startsWith('data-mb') ? 5000 : 60}" step="0.5" ${attr} value="${val ? val / 60 : ''}" placeholder="${ph || ''}" style="width:5.5em"${canEdit ? '' : ' disabled'}>`;
   const storeRows = sh.stores.map(r => `<tr><th scope="row">${esc(r.name)}</th><td>${inp(`data-mb="${esc(r.id)}|${m}" aria-label="Monte ore di ${esc(r.name)}"`, r.budget, '—')} h</td><td>${hh(r.planned)}</td>
-    <td>${r.budget == null ? '<span class="note">scrivi il monte ore</span>' : diffTxt(r.planned - r.budget)}</td><td>${hh(r.due)}${r.budget != null && r.due !== r.budget ? ` <span class="note">(${r.due < r.budget ? 'mancano ' + hh(r.budget - r.due) : hh(r.due - r.budget) + ' in più'} rispetto al monte ore)</span>` : ''}</td>
+    <td>${r.budget == null ? '<span class="note">scrivi il monte ore</span>' : diffTxt(r.planned - r.budget)}</td><td>${hh(r.expected)}${crossNote(r)}${r.budget != null && r.expected !== r.budget ? ` <span class="note">(${r.expected < r.budget ? 'mancano ' + hh(r.budget - r.expected) : hh(r.expected - r.budget) + ' in più'} rispetto al monte ore)</span>` : ''}</td>
     <td>${canEdit ? `<button type="button" data-mprop="${esc(r.id)}|${m}">Proponi le ore</button>` : ''}</td></tr>`).join('');
   const order = sh.people.slice().sort((a, b) => (c.stores.findIndex(s => s.id === a.baseStoreId) + 1 || 99) - (c.stores.findIndex(s => s.id === b.baseStoreId) + 1 || 99) || a.name.localeCompare(b.name));
   const rows = order.map(p => `<tr><th scope="row">${esc(p.name)}${p.baseStoreId ? `<small class="note"> ${esc((c.stores.find(s => s.id === p.baseStoreId) || {}).name || '')}</small>` : ''}</th>
     <td>${hh(p.base)}</td><td>${inp(`data-mh="${esc(p.id)}|${m}" aria-label="Ore a settimana di ${esc(p.name)} in ${esc(title)}"`, p.prorogated ? p.weekly : 0, hh(p.base).replace(' h', ''))} h${p.prorogated ? ` <span class="pill warn">proroga +${hh(p.weekly - p.base).replace(' h', '')}</span>` : ''}</td>
-    ${p.cells.map(x => `<td>${x.counted ? hh(x.counted) : '—'}${x.credit ? `<small class="note" title="Ferie e permessi contano come ore pagate"> (${hh(x.credit)} ferie)</small>` : ''}</td>`).join('')}
+    ${p.cells.map(x => `<td>${x.counted ? hh(x.counted) : '—'}${x.credit ? `<small class="note" title="Ferie e permessi contano come ore pagate"> (${hh(x.credit)} ferie)</small>` : ''}${x.away ? `<small class="note" title="Ore fatte in un altro negozio: contano per lui e per il negozio dove le fa"> (${hh(x.away)} altrove)</small>` : ''}</td>`).join('')}
     <td><b>${hh(p.total)}</b></td><td>${hh(p.due)}</td><td>${diffTxt(p.diff)}</td>${ledgerCells(p)}</tr>`).join('');
   const totDue = sh.people.reduce((n, p) => n + p.due, 0), totTot = sh.people.reduce((n, p) => n + p.total, 0);
   // ---- Telefono: un biglietto per negozio e uno per persona (si apre toccando) ----
@@ -23,7 +25,8 @@ function viewHours() {
   const summary = `<div class="hsum" role="status">${badP || badS ? `<b>${badP}</b> ${badP === 1 ? 'persona non torna' : 'persone non tornano'}${badS ? ` · <b>${badS}</b> ${badS === 1 ? 'negozio' : 'negozi'} da controllare` : ''}` : '<span class="okt">Tutto torna ✓</span>'}</div>`;
   const nStores = sh.stores.map(r => `<section class="card hcard" aria-label="${esc(r.name)}"><h3>${esc(r.name)}</h3>
       <label class="hbud">Monte ore di ${esc(title)} <span>${inp(`data-mb="${esc(r.id)}|${m}" aria-label="Monte ore di ${esc(r.name)}"`, r.budget, '—')} h</span></label>
-      <div class="hnums"><div><small>Pianificate</small><b>${hh(r.planned)}</b></div><div><small>Dovute dalle persone</small><b>${hh(r.due)}</b></div></div>
+      <div class="hnums"><div><small>Pianificate</small><b>${hh(r.planned)}</b></div><div><small>Dovute dalle persone</small><b>${hh(r.expected)}</b></div></div>
+      ${crossNote(r) ? `<p class="note" style="margin:2px 0">${crossNote(r)}</p>` : ''}
       <p class="hdiff">${r.budget == null ? '<span class="note">Scrivi il monte ore per vedere se torna.</span>' : diffTxt(r.planned - r.budget)}</p>
       ${canEdit ? `<button type="button" class="pri" data-mprop="${esc(r.id)}|${m}">Proponi le ore</button>` : ''}</section>`).join('');
   const nPeople = order.slice().sort((a, b) => (a.diff === 0) - (b.diff === 0) || a.name.localeCompare(b.name)).map(p => {
@@ -72,7 +75,7 @@ function proposeHours(storeId, m) {
   emps.forEach(e => { e.monthHours = Object.assign({}, e.monthHours, { [m]: r.weekly[e.id] }); });
   audit(`${name}: proposte le ore di ${monthName(m)} (${emps.map(e => e.firstName + ' ' + hh(r.weekly[e.id])).join(', ')})`);
   render();
-  toast(`${name}: ${emps.map(e => e.firstName + ' ' + hh(r.weekly[e.id])).join(', ')} a settimana. ${r.left > 0 ? `Restano ${hh(r.left)} che non si distribuiscono in turni interi: saranno ore da recuperare.` : r.left < 0 ? `I contratti base superano il monte ore di ${hh(-r.left)}.` : 'Il conto torna con il monte ore.'}`,
+  toast(`${name}: ${emps.map(e => e.firstName + ' ' + hh(r.weekly[e.id])).join(', ')} a settimana.${r.incoming || r.outgoing ? ` Tenuto conto di${r.incoming ? ' ' + hh(r.incoming) + ' in copertura da altri negozi' : ''}${r.incoming && r.outgoing ? ' e di' : ''}${r.outgoing ? ' ' + hh(r.outgoing) + ' dei titolari fatte altrove' : ''}.` : ''} ${r.left > 0 ? `Restano ${hh(r.left)} che non si distribuiscono in turni interi: saranno ore da recuperare.` : r.left < 0 ? `I contratti base superano il monte ore di ${hh(-r.left)}.` : 'Il conto torna con il monte ore.'}`,
     () => { prev.forEach(([e, v]) => { const mh = Object.assign({}, e.monthHours); if (v == null) delete mh[m]; else mh[m] = v; e.monthHours = mh; }); render(); }, r.left < 0);
 }
 

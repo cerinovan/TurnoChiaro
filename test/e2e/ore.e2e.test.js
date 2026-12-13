@@ -44,3 +44,20 @@ test('la scheda di pubblicazione ha la riga «Ore del mese» che porta alla sche
   await page.click('[data-gohours]'); await page.waitForTimeout(150);
   assert.equal(await text(page, '.mtabs [aria-selected=true]'), 'Ore');
 });
+
+test('Ore: un turno in copertura in un altro negozio conta per la persona e per il negozio, e si vede nel conto', async () => {
+  const { page, errors } = await demo(env, { start: 'month' });
+  // Giulia (di Centro) fa un turno a Stazione: lo metto con l'importazione da testo
+  await page.click('[data-impopen]'); await page.waitForSelector('#imT');
+  await page.fill('#imT', 'TURNOCHIARO-IMPORT 1\nmese: 2026-12\nnegozio: Centro\n2026-12-16: Giulia 9-15 @Stazione');
+  await page.click('#imGo'); await page.waitForTimeout(150);
+  await page.selectOption('select[data-impp]', await page.locator('select[data-impp] option', { hasText: 'Giulia Rossi' }).first().getAttribute('value'));
+  await page.click('#imOk'); await page.waitForTimeout(300);
+  await openOre(page);
+  const wide = page.locator('.hours-wide');
+  const storeRows = (await wide.locator('table.hours').first().locator('tbody tr').allTextContents()).map(t => t.replace(/\s+/g, ' '));
+  assert.match(storeRows.find(t => /^Stazione/.test(t)), /\+ 6 h da altri negozi/, 'Stazione riceve 6 h in copertura');
+  assert.match(storeRows.find(t => /^Centro/.test(t)), /− 6 h fatte altrove/, 'i titolari di Centro hanno fatto 6 h altrove');
+  assert.match((await wide.locator('table.hours').nth(1).locator('tbody tr', { hasText: 'Giulia' }).first().textContent()).replace(/\s+/g, ' '), /6 h altrove/, 'la persona vede dove le ha fatte');
+  assert.deepEqual(errors, []);
+});

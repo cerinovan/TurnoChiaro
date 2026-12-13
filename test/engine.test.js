@@ -622,3 +622,29 @@ test('registro delle ore: extra, recuperi (REC), correzioni e saldo che si porta
   assert.equal(pick().balanceEnd, 480 - 999 + 300 + 0, 'a mese chiuso si usano i movimenti registrati');
   assert.equal(E.monthSheet(c, M, led).closed.month, M);
 });
+
+test('ore fatte in un altro negozio: contano per la persona e per il negozio dove le fa, e il conto del negozio le tiene presenti', () => {
+  const c = D.build().companies[0], [A, B] = c.stores, w = '2026-12-14', m = '2026-12';
+  const emps = c.employees.filter(e => e.baseStoreId === A.id).slice(0, 1).concat(c.employees.filter(e => e.baseStoreId === B.id).slice(0, 1));
+  assert.strictEqual(emps.length, 2, 'una persona per negozio nei dati di prova');
+  const [ka, bo] = emps; c.plans = {};
+  const tpl = c.templates.find(t => t.type === 'standard'), sh = (e, store, date) => ({ id: e.id + store.id + date, empId: e.id, storeId: store.id, date, templateId: tpl.id, start: tpl.start, end: tpl.end, kind: 'required' });
+  // Ka (di A) fa 2 turni a A e 1 turno in copertura a B; Bo (di B) fa 2 turni a B
+  c.plans[w] = { status: 'bozza', version: 1, versions: [], shifts: [sh(ka, A, '2026-12-14'), sh(ka, A, '2026-12-15'), sh(ka, B, '2026-12-16'), sh(bo, B, '2026-12-14'), sh(bo, B, '2026-12-15')] };
+  const dur = tpl.end - tpl.start, sheet = E.monthSheet(c, m);
+  const pk = sheet.people.find(p => p.id === ka.id), sa = sheet.stores.find(s => s.id === A.id), sb = sheet.stores.find(s => s.id === B.id);
+  assert.strictEqual(pk.planned, 3 * dur, 'tutte le sue ore contano per lui');
+  assert.strictEqual(pk.away, dur, 'una è fatta altrove');
+  assert.strictEqual(pk.cells.find(x => x.w === w).away, dur);
+  assert.strictEqual(sb.planned, 3 * dur, 'le ore in copertura contano per il negozio dove sono fatte');
+  assert.strictEqual(sa.planned, 2 * dur);
+  assert.deepStrictEqual([sb.incoming, sb.outgoing, sa.incoming, sa.outgoing], [dur, 0, 0, dur]);
+  const dueA = sa.due, dueB = sb.due;
+  assert.strictEqual(sa.expected, dueA - dur, 'il negozio A «perde» le ore dei titolari fatte altrove');
+  assert.strictEqual(sb.expected, dueB + dur, 'il negozio B «riceve» le ore della copertura');
+  // la proposta delle ore tiene conto della copertura: monte ore uguale, le ore dei titolari scendono/salgono
+  A.monthBudgets = { [m]: 40 * 3600 }; B.monthBudgets = { [m]: 40 * 3600 };
+  const pa = E.proposeMonthHours(c, m, A.id), pb = E.proposeMonthHours(c, m, B.id);
+  assert.deepStrictEqual([pa.incoming, pa.outgoing, pb.incoming, pb.outgoing], [0, dur, dur, 0]);
+  assert.strictEqual(pa.target, 40 * 3600 + dur); assert.strictEqual(pb.target, 40 * 3600 - dur);
+});
