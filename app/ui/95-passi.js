@@ -38,5 +38,5 @@ function viewSteps() {
       <p class="note" role="status">${done} su ${steps.length} fatti${next ? ` · prossimo: <b>${esc(next.title)}</b>` : ' · tutto a posto ✓'}</p>
       <ol class="psteps">${steps.map((s, i) => `<li class="pstep ${s.st}${next && next.key === s.key ? ' next' : ''}"><span class="pn" aria-hidden="true">${s.st === 'ok' ? '✓' : i + 1}</span>
         <div class="pbd"><div class="row" style="justify-content:space-between;align-items:center"><h2>${esc(s.title)}</h2><span class="pill ${s.st}">${lbl[s.st]}</span></div>
-        <p>${s.text}</p>${canEdit && s.btn ? `<div class="row">${s.btn}</div>` : ''}</div></li>`).join('')}</ol></section></div></div>`;
+        <p>${s.text}</p>${canEdit && s.btn ? `<div class="row">${s.btn}</div>` : ''}</div></li>`).join('')}</ol>${canEdit ? importCard(m) : ''}</section></div></div>`;
 }

@@ -1,0 +1,36 @@
+TURNOCHIARO-IMPORT 1
+mese: 2026-12
+negozio: Grande Mela
+2026-11-30: Katia 9-15, Melissa 15-21, Anna 9-15 @Adigeo
+2026-12-01: Katia 9-15, Anna 15-21, Vittoria REC
+2026-12-02: Anna 9-15, Katia 15-21, Vittoria REC
+2026-12-03: Katia 9-15, Vittoria 15-21
+2026-12-04: Vittoria 9-15, Anna 15-21
+2026-12-05: Vittoria 9-15, Katia 15-21
+2026-12-06: Katia 9-15, Vittoria 13-19, Anna 15-21
+2026-12-07: Vittoria 9-15, Anna 15-21
+2026-12-08: Katia 9-15, Vittoria 13-19, Anna 15-21
+2026-12-09: Anna 9-15, Katia 15-21
+2026-12-10: Katia 9-15, Vittoria 15-21
+2026-12-11: Vittoria 9-15, Katia 15-21
+2026-12-12: Katia 9-15, Vittoria 13-19, Anna 15-21
+2026-12-13: Anna 9-15, Vittoria 13-19, Katia 15-21
+2026-12-14: Katia 9-15, Vittoria 15-21
+2026-12-15: Katia 9-15, Vittoria 15-21
+2026-12-16: Vittoria 9-15, Anna 15-21
+2026-12-17: Anna 9-15, Katia 15-21
+2026-12-18: Katia 9-15, Vittoria 13-19, Anna 15-21
+2026-12-19: Katia 9-15, Vittoria 13-19, Anna 15-21
+2026-12-20: Anna 9-15, Vittoria 13-19, Katia 15-21
+2026-12-21: Vittoria 9-15, Katia 15-21
+2026-12-22: Katia 9-15, Vittoria 15-21
+2026-12-23: Anna 9-15, Katia 15-21
+2026-12-24: Katia 9-14, Vittoria 13-19, Anna 14-20
+2026-12-25: chiuso Natale
+2026-12-26: Anna 9-15, Vittoria 15-21
+2026-12-27: Anna 9-15, Vittoria 13-19, Katia 15-21
+2026-12-28: Anna 9-15, Katia 15-21
+2026-12-29: Vittoria 9-15, Anna 15-21
+2026-12-30: Vittoria 9-15, Katia 15-21
+2026-12-31: Katia 9-15, Vittoria 12-18
+2027-01-01: chiuso Capodanno

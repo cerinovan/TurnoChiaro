@@ -116,6 +116,8 @@ $('#main').addEventListener('click', e => {
     setMonthHours(id, mm, d.mhstep ? cur + Number(x) : Number(x));
   });
   if (d.mtab) { st.mtab = d.mtab; return render(); }
+  if (d.impopen) return openImport(d.impopen);
+  if (d.impagain) return impAgain(d.impagain);
   if (d.ledg) return openLedger(d.ledg);
   if (d.adj) return openAdjust(d.adj);
   if (d.closem) return closeMonthDlg(d.closem);
