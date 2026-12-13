@@ -1,8 +1,10 @@
 // ---------- Ore del mese: monte ore dei negozi, proroghe, ore di ognuno ----------
 const monthTabs = () => staffMode() ? '' : `<div class="ptabs mtabs" role="tablist" aria-label="Passi, calendario o ore"><button type="button" role="tab" data-mtab="passi" aria-selected="${!st.mtab || st.mtab === 'passi'}">Passi</button><button type="button" role="tab" data-mtab="cal" aria-selected="${st.mtab === 'cal'}">Calendario</button><button type="button" role="tab" data-mtab="ore" aria-selected="${st.mtab === 'ore'}">Ore</button></div>`;
 const hh = x => E.hours(x).replace(' ore', ' h');
+/** Lo sfalso: la parte di un'ora che avanza arrotondando per difetto le ore dovute; se la persona la lavora, va nel saldo come recupero. */
+const sfalsoNote = p => p.sfalso ? `<small class="note" title="Ore dovute arrotondate per difetto all'ora: se la persona lavora anche questi ${p.sfalso} minuti, vanno negli extra e quindi nel saldo da recuperare"> (+${p.sfalso} min sfalso)</small>` : '';
 /** Ore di un negozio fatte da persone di altri negozi (in copertura) e ore dei suoi titolari fatte altrove. */
-const crossNote = r => (r.incoming || r.outgoing) ? `<small class="note"> (titolari ${hh(r.due)}${r.incoming ? ` + ${hh(r.incoming)} da altri negozi` : ''}${r.outgoing ? ` − ${hh(r.outgoing)} fatte altrove` : ''})</small>` : '';
+const crossNote = r => (r.incoming || r.outgoing) ? `<small class="note"> (titolari ${hh(r.due + (r.sfalso || 0))}${r.incoming ? ` + ${hh(r.incoming)} da altri negozi` : ''}${r.outgoing ? ` − ${hh(r.outgoing)} fatte altrove` : ''})</small>` : '';
 const sgn = x => x === 0 ? '0 h' : (x > 0 ? '+' : '−') + hh(Math.abs(x));
 const diffTxt = d => d === 0 ? '<span class="okt">torna ✓</span>' : d < 0 ? `<span class="warnt">mancano ${hh(-d)}</span>` : `<span class="warnt">${hh(d)} in più</span>`;
 function viewHours() {
@@ -18,7 +20,7 @@ function viewHours() {
   const rows = order.map(p => `<tr><th scope="row">${esc(p.name)}${p.baseStoreId ? `<small class="note"> ${esc((c.stores.find(s => s.id === p.baseStoreId) || {}).name || '')}</small>` : ''}</th>
     <td>${hh(p.base)}</td><td>${inp(`data-mh="${esc(p.id)}|${m}" aria-label="Ore a settimana di ${esc(p.name)} in ${esc(title)}"`, p.prorogated ? p.weekly : 0, hh(p.base).replace(' h', ''))} h${p.prorogated ? ` <span class="pill warn">proroga +${hh(p.weekly - p.base).replace(' h', '')}</span>` : ''}</td>
     ${p.cells.map(x => `<td>${x.counted ? hh(x.counted) : '—'}${x.credit ? `<small class="note" title="Ferie e permessi contano come ore pagate"> (${hh(x.credit)} ferie)</small>` : ''}${x.away ? `<small class="note" title="Ore fatte in un altro negozio: contano per lui e per il negozio dove le fa"> (${hh(x.away)} altrove)</small>` : ''}</td>`).join('')}
-    <td><b>${hh(p.total)}</b></td><td>${hh(p.due)}</td><td>${diffTxt(p.diff)}</td>${ledgerCells(p)}</tr>`).join('');
+    <td><b>${hh(p.total)}</b></td><td>${hh(p.due)}${sfalsoNote(p)}</td><td>${diffTxt(p.diff)}</td>${ledgerCells(p)}</tr>`).join('');
   const totDue = sh.people.reduce((n, p) => n + p.due, 0), totTot = sh.people.reduce((n, p) => n + p.total, 0);
   // ---- Telefono: un biglietto per negozio e uno per persona (si apre toccando) ----
   const badP = sh.people.filter(p => p.diff !== 0).length, badS = sh.stores.filter(r => r.budget != null && r.planned !== r.budget).length;
@@ -38,7 +40,7 @@ function viewHours() {
         <div class="stepper"><span class="slabel">Ore a settimana di ${esc(title)}</span>${stp(-60, "Un'ora in meno", '−')}<span class="sval"><b>${hh(p.weekly)}</b></span>${stp(60, "Un'ora in più", '+')}</div>
         <div class="row quick" role="group" aria-label="Scorciatoie">${chip(p.base, 'Base ' + hh(p.base))}${chip(p.base + 360, '+6 → ' + hh(p.base + 360))}${chip(p.base + 720, '+12 → ' + hh(p.base + 720))}</div>
         <div class="wkchips" role="group" aria-label="Ore di ogni settimana">${p.cells.map(x => `<button type="button" class="wkchip" data-wkgo="${x.w}" aria-label="Settimana ${dl(x.w)}: ${x.counted ? hh(x.counted) : 'nessuna ora'}"><small>${dl(x.w)}</small><b>${x.counted ? hh(x.counted) : '—'}</b>${x.credit ? '<em>con ferie</em>' : ''}</button>`).join('')}</div>
-        <div class="hnums"><div><small>Dovute</small><b>${hh(p.due)}</b></div><div><small>Totale</small><b>${hh(p.total)}</b></div><div><small>Differenza</small><b>${diffTxt(p.diff)}</b></div></div>
+        <div class="hnums"><div><small>Dovute</small><b>${hh(p.due)}</b>${sfalsoNote(p)}</div><div><small>Totale</small><b>${hh(p.total)}</b></div><div><small>Differenza</small><b>${diffTxt(p.diff)}</b></div></div>
         ${ledgerBlock(p, canEdit0)}
       </div></details>`;
   }).join('');

@@ -563,7 +563,7 @@ test('ore del mese: la proroga diventa il target delle settimane, le ferie conta
   assert.equal(E.employeeTarget(c, giu, WEEK).source, 'settimana', 'la settimana singola vince sul mese');
   delete giu.weeks[WEEK];
   const sh = E.monthSheet(c, M), g = sh.people.find(p => p.id === 'e-giu');
-  assert.equal(g.weekly, 2160); assert.equal(g.due, Math.round(2160 * 31 / 7), 'ore a settimana × giorni del mese / 7: il monte ore è mensile'); assert.equal(g.prorogated, true);
+  assert.equal(g.weekly, 2160); assert.equal(g.due, Math.floor(2160 * 31 / 7 / 60) * 60, 'ore a settimana × giorni del mese / 7, per difetto all\'ora (36 h × 31/7 = 159,4 → 159 h)'); assert.equal(g.sfalso, Math.round(2160 * 31 / 7) - g.due); assert.equal(g.prorogated, true);
   assert.equal(sh.days, 31); assert.deepEqual(sh.weekInfo.map(x => x.partial), [true, false, false, false, true], 'la prima e l\'ultima settimana sono a cavallo');
   assert.equal(g.cells.length, 5);
   assert.equal(g.total, g.cells.reduce((n, x) => n + x.planned + x.credit, 0));
@@ -588,11 +588,13 @@ test('proposta delle ore del mese: parte dal contratto base e aggiunge un turno 
   const eq = 31 / 7;   // dicembre: 31 giorni = 4,43 settimane
   cen.monthBudgets = { [M]: Math.ceil((base + 2 * 360) * eq) };   // due turni a settimana in più rispetto ai contratti base
   const r = E.proposeMonthHours(c, M, 'st-cen');
-  assert.ok(Math.abs(r.total - cen.monthBudgets[M]) <= 1 && Math.abs(r.left) <= 1);
+  const n = people.length;   // ogni persona arrotonda per difetto all'ora: restano meno di n ore, lo sfalso
+  assert.ok(cen.monthBudgets[M] - r.total >= 0 && cen.monthBudgets[M] - r.total < 60 * n && r.left >= 0 && r.left < 60 * n);
   const added = people.map(e => r.weekly[e.id] - E.baseHours(c, e));
   assert.equal(added.reduce((n, x) => n + x, 0), 720); assert.ok(added.every(x => x === 0 || x === 360), 'si aggiunge un turno intero a settimana');
   cen.monthBudgets = { [M]: Math.ceil((base + 2 * 360) * eq) + 600 };   // 10 ore del mese non distribuibili
-  assert.ok(Math.abs(E.proposeMonthHours(c, M, 'st-cen').left - 600) <= 1, 'il resto non si inventa: diventa ore da recuperare');
+  const l2 = E.proposeMonthHours(c, M, 'st-cen').left;
+  assert.ok(l2 >= 600 && l2 < 600 + 60 * n, 'il resto non si inventa: diventa ore da recuperare');
   cen.monthBudgets = { [M]: Math.round((base - 360) * eq) };
   assert.ok(E.proposeMonthHours(c, M, 'st-cen').left < 0, 'se i contratti base superano il monte ore lo dice');
 });
@@ -642,8 +644,8 @@ test('ore fatte in un altro negozio: contano per la persona e per il negozio dov
   assert.strictEqual(sa.planned, 2 * dur);
   assert.deepStrictEqual([sb.incoming, sb.outgoing, sa.incoming, sa.outgoing], [dur, 0, 0, dur]);
   const dueA = sa.due, dueB = sb.due;
-  assert.strictEqual(sa.expected, dueA - dur, 'il negozio A «perde» le ore dei titolari fatte altrove');
-  assert.strictEqual(sb.expected, dueB + dur, 'il negozio B «riceve» le ore della copertura');
+  assert.strictEqual(sa.expected, dueA + sa.sfalso - dur, 'il negozio A «perde» le ore dei titolari fatte altrove');
+  assert.strictEqual(sb.expected, dueB + sb.sfalso + dur, 'il negozio B «riceve» le ore della copertura');
   // la proposta delle ore tiene conto della copertura: monte ore uguale, le ore dei titolari scendono/salgono
   A.monthBudgets = { [m]: 40 * 3600 }; B.monthBudgets = { [m]: 40 * 3600 };
   const pa = E.proposeMonthHours(c, m, A.id), pb = E.proposeMonthHours(c, m, B.id);
@@ -671,5 +673,19 @@ test('monte ore mensile: contano solo i giorni del mese, anche per le settimane 
   // nessun giorno si perde e nessuno si conta due volte
   assert.equal(nov.people.find(x => x.id === e.id).planned + p.planned + pj.planned, 6 * dur);
   // le ore dovute si riducono ai giorni del mese
-  assert.equal(p.due, Math.round(p.weekly * 31 / 7)); assert.equal(pj.due, Math.round(pj.weekly * 31 / 7)); assert.equal(nov.people[0].due, Math.round(nov.people[0].weekly * 30 / 7));
+  const fl = (w, d) => Math.floor(w * d / 7 / 60 + 1e-9) * 60;
+  assert.equal(p.due, fl(p.weekly, 31)); assert.equal(pj.due, fl(pj.weekly, 31)); assert.equal(nov.people[0].due, fl(nov.people[0].weekly, 30));
+  assert.ok(p.sfalso >= 0 && p.sfalso < 60, 'lo sfalso è meno di un\'ora');
+});
+
+test('sfalso: le ore dovute si arrotondano per difetto all\'ora e la parte che avanza, se lavorata, va nel saldo da recuperare', () => {
+  const c = A(), M = '2026-12', e = c.employees.find(x => x.active !== false);
+  e.monthHours = { [M]: 1800 };   // 30 h a settimana: 30 × 31/7 = 132,86 h
+  const at = min => E.monthSheet(c, M, { adjustments: [{ empId: e.id, month: M, minutes: min, note: 'prova' }] }).people.find(p => p.id === e.id);
+  const sh = at(0);
+  assert.equal(sh.due, 132 * 60, 'dovute: 132 h');
+  assert.equal(sh.sfalso, 51, 'lo sfalso: 51 minuti (132,86 − 132)');
+  assert.equal(sh.extra, 0, 'senza lavorare di più non c\'è nessun extra');
+  assert.equal(at(132 * 60).extra, 0, 'fatte 132 h: nessun extra');
+  assert.equal(at(133 * 60).extra, 60, 'fatte 133 h: 1 h di extra, che comprende i 51 minuti di sfalso');
 });

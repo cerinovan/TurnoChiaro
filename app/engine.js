@@ -130,22 +130,25 @@
       });
       const adjust = adjs.filter(a => a.empId === e.id && a.month === m).reduce((n, a) => n + a.minutes, 0);
       const planned = cells.reduce((n, c) => n + c.planned, 0), credit = cells.reduce((n, c) => n + c.credit, 0), rec = cells.reduce((n, c) => n + c.rec, 0);
-      const away = cells.reduce((n, c) => n + c.away, 0), total = planned + credit + adjust, due = Math.round(weekly * factor);
+      const away = cells.reduce((n, c) => n + c.away, 0), total = planned + credit + adjust;
+      // Ore dovute = ore a settimana × giorni / 7, arrotondate per difetto all'ora: la parte che avanza (lo «sfalso», meno di un'ora) non è dovuta;
+      // se la persona la lavora, finisce negli extra e quindi nel saldo da recuperare.
+      const exactDue = weekly * factor, due = Math.floor(exactDue / 60 + 1e-9) * 60, sfalso = Math.max(0, Math.round(exactDue) - due);
       // registro delle ore: saldo all'inizio del mese (movimenti manuali del mese incluso; quelli automatici dei mesi precedenti)
       const mine = entries.filter(x => x.empId === e.id);
       const opening = mine.filter(x => (x.source === 'chiusura' ? x.month < m : x.month <= m)).reduce((n, x) => n + x.minutes, 0);
       const extra = Math.max(0, planned + (credit - rec) + adjust - due);
       const booked = mine.filter(x => x.source === 'chiusura' && x.month === m).reduce((n, x) => n + x.minutes, 0);
       return { id: e.id, name: (e.firstName + ' ' + (e.lastName || '')).trim(), baseStoreId: e.baseStoreId || null, base, weekly, prorogated: weekly !== base, due, cells, away,
-        planned, credit, rec, adjust, total, diff: total - due, opening, extra, balanceEnd: opening + (closed ? booked : extra - rec) };
+        planned, credit, rec, adjust, total, diff: total - due, sfalso, opening, extra, balanceEnd: opening + (closed ? booked : extra - rec) };
     });
     const storeRows = stores.map(s => {
       const planned = weeks.reduce((n, w) => n + minutes(shiftsOf(w).filter(x => x.storeId === s.id)), 0), budget = s.monthBudgets && s.monthBudgets[m] > 0 ? s.monthBudgets[m] : null;
       const mine = people.filter(p => p.baseStoreId === s.id), ids = new Set(mine.map(p => p.id));
       // Le ore del negozio le fanno i suoi titolari e chi viene in copertura da altri negozi; i titolari possono fare ore altrove.
       const hereBase = weeks.reduce((n, w) => n + minutes(shiftsOf(w).filter(x => x.storeId === s.id && ids.has(x.empId))), 0);
-      const due = mine.reduce((n, p) => n + p.due, 0), incoming = planned - hereBase, outgoing = mine.reduce((n, p) => n + p.away, 0);
-      return { id: s.id, name: s.name, budget, planned, diff: budget == null ? null : planned - budget, due, incoming, outgoing, expected: due + incoming - outgoing, people: mine.map(p => p.id) };
+      const due = mine.reduce((n, p) => n + p.due, 0), sfalso = mine.reduce((n, p) => n + p.sfalso, 0), incoming = planned - hereBase, outgoing = mine.reduce((n, p) => n + p.away, 0);
+      return { id: s.id, name: s.name, budget, planned, diff: budget == null ? null : planned - budget, due, sfalso, incoming, outgoing, expected: due + sfalso + incoming - outgoing, people: mine.map(p => p.id) };
     });
     return { month: m, weeks, days: days.length, weekInfo: weeks.map(w => { const d = weekDates(w).filter(inM); return { w, from: d[0], to: d[d.length - 1], partial: d.length < 7 }; }), people, stores: storeRows, closed };
   }
@@ -166,7 +169,7 @@
     const incoming = here - hereMine, outgoing = outMine, target = budget - incoming + outgoing;
     let extra = Math.floor(target / weeks) - baseSum;
     while (extra >= step) { const id = order.slice().sort((a, b) => weekly[a] - weekly[b])[0]; weekly[id] += step; extra -= step; }
-    const total = Math.round(Object.values(weekly).reduce((n, v) => n + v, 0) * weeks);
+    const total = Object.values(weekly).reduce((n, v) => n + Math.floor(v * weeks / 60 + 1e-9) * 60, 0);
     return { weekly, weeks, budget, step, baseWeekly: baseSum, total, incoming, outgoing, target, left: target - total };   // left > 0: ore non distribuibili; left < 0: i contratti base superano il monte ore
   }
   function employeeTarget(company, emp, weekKey) {
