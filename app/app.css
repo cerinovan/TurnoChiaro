@@ -440,3 +440,28 @@ dialog label{display:grid;gap:4px;font-size:14px;font-weight:600}
   .toolbar .page>.row{width:100%}
   #gen,#pub{flex:1}
 }
+/* Turni: vista del mese (griglia modificabile) */
+.pmgrid{width:100%;border-collapse:separate;border-spacing:5px;table-layout:fixed}
+.pmgrid th{font-size:12px;color:var(--mute);font-weight:600;text-align:left;padding:2px 4px}
+.pmgrid th.wn{width:3.4rem;text-align:center;font-weight:700}.pmgrid th.wn small{display:block;font-weight:500}
+.pmgrid td{vertical-align:top;height:112px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:6px}
+.pmgrid td.out{opacity:.45}.pmgrid td.shut{background:var(--soft)}.pmgrid td.today{box-shadow:inset 0 0 0 2px var(--brand)}
+.pmgrid td.bad{border-color:var(--red);background:var(--redbg)}.pmgrid td.gap{border:1px dashed #d9a400;background:#fffaf0}.pmgrid td.warn{border-color:#e5c76b}
+.pmgrid td.sel{box-shadow:0 0 0 2px var(--brand)}
+.pmgrid .dh{display:flex;justify-content:space-between;align-items:center;margin-bottom:2px}
+.pmgrid .dn{border:0;background:none;font:inherit;font-weight:800;cursor:pointer;padding:0 2px;color:var(--ink)}.pmgrid .dw{display:none;font-weight:600;color:var(--mute)}
+.pmgrid .dadd{border:1px solid var(--line);border-radius:50%;width:22px;height:22px;min-height:0;padding:0;line-height:1;font-weight:700;background:var(--bg);cursor:pointer;color:var(--mute)}
+.pmgrid .dadd:hover,.pmgrid .dadd:focus-visible{color:var(--brand);border-color:var(--brand)}
+.pmgrid button.mk{width:100%;text-align:left;cursor:pointer;font-family:inherit;color:inherit;border-top:0;border-right:0;border-bottom:0;min-height:0}
+.pmgrid button.mk.lk::after{content:"\1F512";font-size:10px;margin-left:4px}.pmgrid .mk.dim{opacity:.35}
+.pmgrid .fl{margin-top:3px}.pmgrid .fl .pill{font-size:11px;padding:1px 7px}.pmgrid .closed,.pmgrid .why{font-size:12px;color:var(--mute)}
+.pmday{padding:14px;margin-top:12px;display:grid;gap:8px}
+@media(max-width:860px){
+  .pmgrid thead{display:none}.pmgrid,.pmgrid tbody,.pmgrid td{display:block}.pmgrid{border-spacing:0}
+  .pmgrid tr{display:flex;flex-direction:column;margin-bottom:10px}.pmgrid th.wn{order:-1;width:auto;text-align:left;padding:6px 2px}.pmgrid th.wn small{display:inline;margin-left:6px}
+  .pmgrid td{height:auto;margin:4px 0}.pmgrid td.out{display:none}.pmgrid .dw{display:inline}.pmgrid .dadd{width:30px;height:30px}
+}
+@media(max-width:860px){
+  .pmgrid button.mk{display:block;flex-direction:row;font-size:14px;line-height:1.4;padding:6px 8px;margin:4px 0;font-weight:600}
+  .pmgrid .mk b{order:0;font-weight:800}.pmgrid .mk .nm,.pmgrid .mk em{display:inline}.pmgrid .mk .in{display:none}
+}

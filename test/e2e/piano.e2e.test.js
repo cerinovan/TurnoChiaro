@@ -12,8 +12,8 @@ test('Turni: fascia «Settimana», scheda del mese con le settimane e niente riq
 
 test('la finestra dei controlli ha due schede e le voci del mese sono raggruppate per settimana', async () => {
   const { page } = await demo(env);
-  await page.click('.wkstatus'); await page.waitForSelector('.ptabs');
-  assert.equal(await page.locator('.ptabs button').count(), 2);
+  await page.click('.wkstatus'); await page.waitForSelector('#dlg .ptabs');
+  assert.equal(await page.locator('#dlg .ptabs button').count(), 2);
   await page.click('[data-ptab=month]');
   assert.ok(await page.locator('.wkh').count() >= 1);
   await page.keyboard.press('Escape');

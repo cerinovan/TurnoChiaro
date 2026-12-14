@@ -45,7 +45,7 @@ function goToIssue(key) {
   render();
   requestAnimationFrame(() => {
     const vis = sel => [...document.querySelectorAll(sel)].find(el => el.offsetParent !== null);
-    const el = (shiftId && vis(`[data-edit="${CSS.escape(shiftId)}"]`)) || (storeId && date && templateId && vis(`[data-cell="${CSS.escape(storeId + '|' + date + '|' + templateId)}"]`))
+    const el = (shiftId && vis(`[data-edit="${CSS.escape(shiftId)}"]`)) || (date && planMode() === 'month' && vis(`[data-mdcell="${date}"]`)) || (storeId && date && templateId && vis(`[data-cell="${CSS.escape(storeId + '|' + date + '|' + templateId)}"]`))
       || (empId && !date && vis(`.meter[data-emp="${CSS.escape(empId)}"]`)) || (date && vis('.days [aria-pressed="true"]')) || vis('#t1');
     if (!el) return;
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -95,6 +95,7 @@ function viewPlan() {
       <div class="row">${isAdmin() ? '<button id="startSetup" class="pri">Avvia la configurazione guidata</button>' : ''}<button data-goto="stores"${isAdmin() ? '' : ' class="pri"'}>Aggiungi un negozio</button><button data-goto="people">Aggiungi una persona</button></div>
       <p class="note">Orari e turni predefiniti (09:00–15:00, 15:00–21:00, compresenza 13:00–19:00) si cambiano in Impostazioni.</p></div></section>`;
   }
+  if (planMode() === 'month') return viewPlanMonth();
   const c = co(), p = plan(), inp = input(), sum = E.summary(inp, p.shifts);
   // Con un negozio scelto in alto, controlli e pubblicazione riguardano solo quel negozio.
   const actives = c.stores.filter(s => s.active !== false), scope = actives.some(s => s.id === st.store) ? st.store : '';
@@ -196,6 +197,7 @@ function viewPlan() {
   </div></section>
   <div class="band toolbar"><div class="page">
     <div class="row">
+      ${planModeTabs()}
       <div class="week"><button id="prev" aria-label="Settimana precedente">‹</button><strong class="num">${dlabel(dates[0])} – ${dlabel(dates[6])}</strong><button id="next" aria-label="Settimana successiva">›</button></div>
       ${c.stores.length > 1 ? `<select id="fstore" aria-label="Negozio"><option value="">Tutti i negozi</option>${c.stores.filter(s => s.active !== false).map(s => `<option value="${esc(s.id)}"${st.store === s.id ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}
     </div>

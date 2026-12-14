@@ -108,6 +108,7 @@ $('#main').addEventListener('click', e => {
   if (md && !e.target.closest('button')) { st.mday = md.dataset.mday; render(); return $('#mdet')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
   const b = e.target.closest('button'); if (!b) return;
   const c = co(), d = b.dataset;
+  if (d.mwk) st.week = d.mwk;   // un turno del mese: la modifica lavora sulla sua settimana
   if (d.authMode) return showAuth(d.authMode);
   if (b.id === 'retry') return boot();
   if (b.id === 'cancelNew') return boot(st.cid);
@@ -120,6 +121,10 @@ $('#main').addEventListener('click', e => {
   if (d.mtab) { st.mtab = d.mtab; return render(); }
   if (d.impopen) return openImport(d.impopen);
   if (d.impagain) return impAgain(d.impagain);
+  if (d.pmode) return setPlanMode(d.pmode);
+  if (d.tday) { st.tday = st.tday === d.tday ? null : d.tday; render(); return $('#pmday')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+  if (b.id === 'tdclose') { st.tday = null; return render(); }
+  if (d.madd) return addInMonth(d.madd);
   if (d.ledg) return openLedger(d.ledg);
   if (d.adj) return openAdjust(d.adj);
   if (d.closem) return closeMonthDlg(d.closem);
