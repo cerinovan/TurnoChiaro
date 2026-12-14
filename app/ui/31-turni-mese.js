@@ -24,6 +24,7 @@ function viewPlanMonth() {
   const rows = []; for (let d = E.weekStartOf(m + '-01', 0); d <= last || E.dow(d) !== 0; d = E.addDays(d, 1)) { if (E.dow(d) === 0) rows.push([]); rows[rows.length - 1].push(d); }
   const dayShifts = d => { const k = wk(d); return k.plan ? k.plan.shifts.filter(x => x.date === d && live.has(x.storeId) && (!only || x.storeId === only.id)).sort((a, b) => a.start - b.start || a.end - b.end) : []; };
   const canDrag = dndOn() && c.status === 'attiva' && !staff;
+  const canOv = c.status === 'attiva' && !staff && (role() === 'amministratore' || role() === 'pianificatore'), ovlTpl = c.templates.find(t => t.type === 'overlap' && t.enabled);
   const chip = (x, w) => { const [bg, dk] = pcol(x.empId), lk = lockedAt(c.plans[w], x.storeId, x.date), dim = hl && x.empId !== hl ? ' dim' : hl && x.empId === hl ? ' me' : '', sn = (c.stores.find(s => s.id === x.storeId) || {}).name || '';
     return `<button type="button" class="mk${x.kind === 'extra' ? ' ex' : ''}${lk ? ' lk' : ''}${canDrag && !lk ? ' dnd' : ''}${dim}" style="--pc:${bg};--pd:${dk}" data-edit="${esc(x.id)}" data-mwk="${w}" title="${esc(empLabel(c, x.empId) + ' · ' + E.fmtRange(x.start, x.end) + (sn ? ' · ' + sn : '') + (lk ? ' · pubblicato' : ''))}"${lk ? ' aria-label="' + esc(names[x.empId] + ' ' + E.fmtRange(x.start, x.end) + ', pubblicato') + '"' : ''}>${multi ? `<em>${esc((c.stores.find(s => s.id === x.storeId) || {}).code || '')}</em>` : ''}<b>${shortRange(x)}</b> <span class="nm">${esc(names[x.empId])}</span></button>`; };
   const cell = d => {
@@ -33,7 +34,7 @@ function viewPlanMonth() {
     const cls = [out ? 'out' : '', d === td ? 'today' : '', closedAll ? 'shut' : '', st0.err ? 'bad' : st0.gap ? 'gap' : st0.warn ? 'warn' : '', d === st.tday ? 'sel' : ''].filter(Boolean).join(' ');
     const flag = out ? '' : st0.err ? `<span class="pill bad">${st0.err} ${st0.err === 1 ? 'errore' : 'errori'}</span>` : st0.gap ? `<span class="pill warn">${st0.gap} da sistemare</span>` : st0.warn ? `<span class="pill">${st0.warn} ${st0.warn === 1 ? 'avviso' : 'avvisi'}</span>` : '';
     return `<td data-mdcell="${d}" class="${cls}"><div class="dh"><button type="button" class="dn" data-tday="${d}" aria-label="${esc(longDate(d))}${flag ? ': ' + (st0.err ? st0.err + ' errori' : st0.gap ? st0.gap + ' da sistemare' : st0.warn + ' avvisi') : ''}"><span class="dw">${E.GIORNI[E.dow(d)].slice(0, 3)}</span> ${Number(d.slice(8))}</button>${out || staff || closedAll ? '' : `<button type="button" class="dadd" data-madd="${d}" aria-label="Aggiungi un turno ${esc(longDate(d))}">+</button>`}</div>`
-      + (closedAll ? `<div class="closed">${esc(reason || 'Chiuso')}</div>` : (reason ? `<div class="why">${esc(reason)}</div>` : '') + sh.map(x => chip(x, k.w)).join('')) + (flag ? `<div class="fl">${flag}</div>` : '') + `</td>`;
+      + (closedAll ? `<div class="closed">${esc(reason || 'Chiuso')}</div>` : (reason ? `<div class="why">${esc(reason)}</div>` : '') + sh.map(x => chip(x, k.w)).join('') + ovBtns(d, k, only)) + (flag ? `<div class="fl">${flag}</div>` : '') + `</td>`;
   };
   const head = ['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato', 'Domenica'];
   const grid = `<table class="pmgrid"><thead><tr>${head.map(h => `<th scope="col">${h}</th>`).join('')}<th class="wn" scope="col">Sett.</th></tr></thead><tbody>${rows.map(r => { const w = wk(r[0]); return `<tr>${r.map(cell).join('')}<th class="wn" scope="row">${isoWeek(r[0])}${w.plan && w.plan.status === 'bozza' ? '<small>bozza</small>' : !w.plan ? '<small>—</small>' : ''}</th></tr>`; }).join('')}</tbody></table>`;
@@ -135,3 +136,15 @@ const statPills = (covered, reqTot, onTarget, nTeam, extras, tgt) => `<span clas
 /** Menu delle azioni meno usate: «⋯» con una tendina sopra la pagina (non sposta niente), si chiude toccando fuori o con Esc. */
 const moreMenu = items => `<span class="moremenu"><button type="button" id="moreBtn" class="morebtn" aria-haspopup="menu" aria-expanded="${st.menuOpen ? 'true' : 'false'}" aria-label="Altre azioni">⋯</button>${st.menuOpen ? `<div class="morepop" role="menu">${items}</div>` : ''}</span>`;
 addEventListener('keydown', e => { if (e.key === 'Escape' && st.menuOpen && !$('#dlg').open) { st.menuOpen = false; render(); $('#moreBtn')?.focus(); } });
+
+/** «Serve compresenza» / «togli» per ogni negozio che quel giorno può avere la fascia di compresenza (come nella settimana). */
+function ovBtns(d, k, only) {
+  const c = co(), tpl = c.templates.find(t => t.type === 'overlap' && t.enabled);
+  const can = c.status === 'attiva' && !staffMode() && (role() === 'amministratore' || role() === 'pianificatore');
+  if (!tpl || !can || !k.inp || d.slice(0, 7) !== st.month) return '';
+  const list = k.inp.stores.filter(s => (!only || s.id === only.id) && s.days[d] && s.days[d].ranges.length && s.days[d].slots.includes(tpl.id) && !lockedAt(c.plans[k.w], s.id, d));
+  const multi = list.length > 1;
+  return list.map(s => { const on = s.days[d].reqs.some(r => r.templateId === tpl.id), tag = multi ? `<em>${esc((c.stores.find(z => z.id === s.id) || {}).code || '')}</em> ` : '';
+    return on ? `<span class="ovon">${tag}<b>Compresenza</b> <button type="button" class="ovd off" data-ovd="${esc(s.id)}|${d}|0" data-mwk="${k.w}" aria-label="Togli la compresenza ${esc(s.name)} ${esc(longDate(d))}">togli</button></span>`
+      : `<button type="button" class="ovd" data-ovd="${esc(s.id)}|${d}|1" data-mwk="${k.w}" aria-label="Richiedi la compresenza ${esc(s.name)} ${esc(longDate(d))}">${tag}Serve compresenza</button>`; }).join('');
+}

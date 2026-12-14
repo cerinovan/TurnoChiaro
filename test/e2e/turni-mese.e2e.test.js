@@ -140,3 +140,32 @@ test('Il menu «⋯» è una tendina: non sposta la pagina, si chiude toccando f
   assert.deepEqual((await page.locator('.morepop button, .morepop label').allTextContents()).map(t => t.trim()), ['Scarta tutte le bozze', 'Trascina i turni']);
   assert.deepEqual(errors, []);
 });
+
+test('Mese: «Serve compresenza» / «togli» per ogni giorno, come nella settimana', async () => {
+  const { page, errors } = await demo(env, { size: { width: 1280, height: 1700 } });
+  await page.click('.pmodes [data-pmode=month]'); await page.waitForSelector('.pmgrid');
+  const cell = page.locator('.pmgrid tbody tr:nth-child(4) td[data-mdcell="2026-12-22"]');   // martedì 22, settimana in bozza
+  const btn = cell.locator('button.ovd:not(.off)').first();
+  assert.equal(await btn.count(), 1, 'il giorno ha «Serve compresenza»');
+  const flag0 = (await cell.locator('.fl').allTextContents()).join(' '), on0 = await cell.locator('.ovon').count();
+  await btn.click(); await page.waitForTimeout(200);
+  assert.match(await text(page, '#toast'), /Compresenza richiesta/);
+  assert.equal(await page.locator('.pmgrid td[data-mdcell="2026-12-22"] .ovon').count(), on0 + 1, 'ora è richiesta');
+  const flag1 = (await page.locator('.pmgrid td[data-mdcell="2026-12-22"] .fl').allTextContents()).join(' ');
+  assert.notEqual(flag1, flag0, 'la compresenza scoperta compare tra le cose da sistemare');
+  await page.locator('.pmgrid td[data-mdcell="2026-12-22"] button.ovd.off').first().click(); await page.waitForTimeout(200);
+  assert.match(await text(page, '#toast'), /Compresenza tolta/);
+  assert.equal(await page.locator('.pmgrid td[data-mdcell="2026-12-22"] .ovon').count(), on0, 'tolta: com\'era prima');
+  assert.deepEqual(errors, []);
+});
+
+test('Telefono: la tendina «⋯» sta tutta dentro lo schermo, nel mese come nella settimana', async () => {
+  const { page, errors } = await demo(env, { phone: true });
+  const inside = async () => { const b = await page.locator('.morepop').boundingBox(), w = page.viewportSize().width; return b.x >= 0 && b.x + b.width <= w; };
+  await page.click('#moreBtn'); assert.equal(await inside(), true, 'settimana');
+  await page.mouse.click(5, 300); await page.waitForTimeout(100);
+  await page.click('.pmodes [data-pmode=month]'); await page.waitForSelector('.pmgrid');
+  await page.click('#moreBtn'); assert.equal(await inside(), true, 'mese');
+  assert.equal(await page.locator('.morepop button').first().isVisible(), true);
+  assert.deepEqual(errors, []);
+});

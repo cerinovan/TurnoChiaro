@@ -487,3 +487,8 @@ button.sm{min-height:34px;padding:0 12px}
 @media(max-width:700px){.xs-hide{display:none!important}.toolrow .tbend{margin-left:0}}
 .toolrow .wkstatus{flex:0 1 auto;white-space:nowrap!important;padding:6px 12px!important;border-radius:999px!important;line-height:1.2}
 @media(max-width:700px){.toolrow .wkstatus{white-space:normal!important;flex:1 1 100%;border-radius:12px!important}}
+.pmgrid .ovon{display:block;font-size:12px;margin:3px 0;color:var(--brand)}.pmgrid .ovon em{font-style:normal;font-weight:700;font-size:10px}
+.pmgrid button.ovd{font-size:11px;padding:3px 6px}
+/* menu «⋯» sul telefono: la tendina si apre sotto tutta la riga, mai fuori dallo schermo */
+.toolrow{position:relative}
+@media(max-width:700px){.moremenu{position:static}.morepop{left:0;right:0;top:calc(100% + 6px);min-width:0}}
