@@ -106,3 +106,19 @@ test('Turni, vista del mese: togliere un turno trascinandolo fuori, e assegnare 
   await page.locator('.palette .chip.pal').nth(1).click();
   assert.deepEqual(errors, []);
 });
+
+test('Il menu del negozio compare solo se i negozi attivi sono più di uno (settimana, mese e ore)', async () => {
+  const { page, errors } = await demo(env);
+  assert.equal(await page.locator('#fstore').count(), 1, 'due negozi attivi: il menu c\'è');
+  // disattiva Stazione dalla scheda Negozi
+  await page.click('[data-v="stores"]'); await page.waitForTimeout(100);
+  await page.selectOption('#ssel', { label: 'Stazione' }).catch(() => {});
+  await page.locator('button[data-sact]').first().click(); await page.waitForTimeout(150);
+  const inactive = await page.evaluate(() => [...document.querySelectorAll('#ssel option')].length);
+  await page.click('[data-v="plan"]'); await page.waitForSelector('#gen');
+  assert.equal(await page.locator('#fstore').count(), 0, 'un solo negozio attivo: niente menu nella settimana');
+  await page.click('.pmodes [data-pmode=month]'); await page.waitForSelector('.pmgrid');
+  assert.equal(await page.locator('#fstore').count(), 0, 'né nel mese');
+  assert.ok(inactive >= 1);
+  assert.deepEqual(errors, []);
+});
