@@ -129,6 +129,7 @@ $('#main').addEventListener('click', e => {
   if (d.tday) { st.tday = st.tday === d.tday ? null : d.tday; render(); return $('#pmday')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
   if (b.id === 'tdclose') { st.tday = null; return render(); }
   if (d.madd) return addInMonth(d.madd);
+  if (d.fest) return openHolidays(d.fest);
   if (d.ptoggle) { st.hopen = st.hopen || new Set(); if (st.hopen.has(d.ptoggle)) st.hopen.delete(d.ptoggle); else st.hopen.add(d.ptoggle); render(); return document.querySelector(`[data-ptoggle="${CSS.escape(d.ptoggle)}"]`)?.focus(); }
   if (d.ledg) return openLedger(d.ledg);
   if (d.adj) return openAdjust(d.adj);

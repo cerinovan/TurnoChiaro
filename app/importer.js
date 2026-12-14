@@ -140,7 +140,7 @@
         const ex = {};
         if (cl) { ex.ranges = []; ex.reason = cl.reason || 'Chiuso'; }
         else if (list.length) {
-          const prev = s.exceptions && s.exceptions[d], open = prev && Array.isArray(prev.ranges) ? prev.ranges : (s.opening[E.dow(d)] || []);
+          const prev = s.exceptions && s.exceptions[d], open = prev && Array.isArray(prev.ranges) ? prev.ranges : (E.resolveOpening(c, Object.assign({}, s, { exceptions: {} }), d).ranges || []);
           const outside = list.some(x => !open.some(([a, b]) => a <= x.start && b >= x.end));
           const tpls = list.map(x => tplFor(x.start, x.end, s)), custom = tpls.some(t => t.type === 'custom');
           const ovl = !!ovlTpl && list.some(x => x.start === ovlTpl.start && x.end === ovlTpl.end);

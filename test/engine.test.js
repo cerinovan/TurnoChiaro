@@ -689,3 +689,12 @@ test('sfalso: le ore dovute si arrotondano per difetto all\'ora e la parte che a
   assert.equal(at(132 * 60).extra, 0, 'fatte 132 h: nessun extra');
   assert.equal(at(133 * 60).extra, 60, 'fatte 133 h: 1 h di extra, che comprende i 51 minuti di sfalso');
 });
+
+test('festività italiane: Pasqua e Pasquetta calcolate, date fisse, giorni particolari a parte', () => {
+  assert.equal(E.easter(2026), '2026-04-05'); assert.equal(E.easter(2027), '2027-03-28'); assert.equal(E.easter(2025), '2025-04-20'); assert.equal(E.easter(2038), '2038-04-25');
+  const h = E.holidays(2027), by = n => h.find(x => x.name.startsWith(n));
+  assert.equal(by('Pasqua').date, '2027-03-28'); assert.equal(by('Lunedì dell').date, '2027-03-29');
+  assert.deepEqual(h.filter(x => x.kind === 'festivo').map(x => x.date.slice(5)).filter(d => !['03-28', '03-29'].includes(d)), ['01-01', '01-06', '04-25', '05-01', '06-02', '08-15', '11-01', '12-08', '12-25', '12-26']);
+  assert.deepEqual(h.filter(x => x.kind === 'particolare').map(x => x.date), ['2027-12-24', '2027-12-31']);
+  assert.ok(h.every((x, i) => i === 0 || h[i - 1].date <= x.date), 'in ordine di data');
+});

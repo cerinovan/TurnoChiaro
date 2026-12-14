@@ -95,6 +95,21 @@
   /** Giorni del mese (YYYY-MM-DD) e settimane che li contengono: il monte ore è mensile, quindi contano solo i giorni del mese. */
   const monthDays = m => { const [y, mo] = m.split('-').map(Number), n = new Date(Date.UTC(y, mo, 0)).getUTCDate(), out = []; for (let d = 1; d <= n; d++) out.push(m + '-' + String(d).padStart(2, '0')); return out; };
   const weeksTouching = m => { const d = monthDays(m), out = []; for (let w = weekStartOf(d[0], 0); w <= d[d.length - 1]; w = addDays(w, 7)) out.push(w); return out; };
+  /** Pasqua (calendario gregoriano, algoritmo di Meeus/Jones/Butcher): 'YYYY-MM-DD'. */
+  function easter(y) {
+    const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3),
+      h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451),
+      mo = Math.floor((h + l - 7 * m + 114) / 31), da = ((h + l - 7 * m + 114) % 31) + 1;
+    return y + '-' + String(mo).padStart(2, '0') + '-' + String(da).padStart(2, '0');
+  }
+  /** Festività italiane di un anno (più, a parte, i giorni particolari non festivi come la Vigilia e San Silvestro): [{ date, name, kind }]. */
+  function holidays(y) {
+    const p = easter(y), f = (md, name, kind) => ({ date: y + '-' + md, name, kind: kind || 'festivo' });
+    return [f('01-01', 'Capodanno'), f('01-06', 'Epifania'), { date: p, name: 'Pasqua', kind: 'festivo' }, { date: addDays(p, 1), name: 'Lunedì dell\'Angelo (Pasquetta)', kind: 'festivo' },
+      f('04-25', 'Festa della Liberazione'), f('05-01', 'Festa dei lavoratori'), f('06-02', 'Festa della Repubblica'), f('08-15', 'Ferragosto'), f('11-01', 'Ognissanti'),
+      f('12-08', 'Immacolata Concezione'), f('12-24', 'Vigilia di Natale', 'particolare'), f('12-25', 'Natale'), f('12-26', 'Santo Stefano'), f('12-31', 'San Silvestro', 'particolare')]
+      .sort((a, b) => a.date < b.date ? -1 : 1);
+  }
   /** Ore a settimana del contratto base: quelle della persona, oppure quelle dell'azienda. */
   function baseHours(company, emp) {
     if (emp.profile && emp.profile.defaultTarget != null) return emp.profile.defaultTarget;
@@ -809,7 +824,7 @@
     return out;
   }
 
-  return { monthOfWeek, weeksOfMonth, monthDays, weeksTouching, baseHours, monthSheet, proposeMonthHours, GIORNI, toMin, fmt, fmtRange, hours, addDays, dow, weekStartOf, weekDates, overlaps, within, compose,
+  return { easter, holidays, monthOfWeek, weeksOfMonth, monthDays, weeksTouching, baseHours, monthSheet, proposeMonthHours, GIORNI, toMin, fmt, fmtRange, hours, addDays, dow, weekStartOf, weekDates, overlaps, within, compose,
     resolveOpening, resolveInput, employeeTarget, employeeAvailability, allowedTargets, exceptionFor, ABSENCE_KINDS, absenceOn, prefFor, overlapRequired, isGap, openSlots, GAP_CODES, restsUnited,
     reasonCannot, generate, validate, summary, validateConfig };
 });

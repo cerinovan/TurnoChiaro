@@ -503,3 +503,8 @@ table.hours.people .prow.open th[scope=row],table.hours.people .prow.open td{bac
 table.hours.people tr.pdetail td{white-space:normal;background:#fafaff;padding:12px 16px}
 .pdt{display:grid;gap:10px}.pdt .hnums{display:flex;gap:10px;flex-wrap:wrap}.pdt .hnums div{min-width:7.5em}
 .pdact{align-items:center;gap:8px}.pdact .grow{flex:1}
+/* Festività */
+.fgrid{display:grid;gap:6px;max-height:50vh;overflow:auto;padding:2px}
+.frow{display:grid;grid-template-columns:4.2rem minmax(0,1fr) 15.5rem auto;gap:8px;align-items:center;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.frow.chg{border-color:var(--brand);background:var(--brandsoft)}.frow .ft input{width:6.2rem}
+@media(max-width:700px){.frow{grid-template-columns:3.6rem minmax(0,1fr)}.frow select,.frow .ft{grid-column:1/-1}}
