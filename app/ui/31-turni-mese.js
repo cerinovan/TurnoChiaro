@@ -62,8 +62,8 @@ function viewPlanMonth() {
   return `<div class="band toolbar"><div class="page"><div class="row toolrow">${planModeTabs()}
       <div class="week"><button id="mprev" aria-label="Mese precedente">‹</button><strong class="cap">${esc(title)}</strong><button id="mnext" aria-label="Mese successivo">›</button></div>
       ${stores.length > 1 ? `<select id="fstore" aria-label="Negozio"><option value="">Tutti i negozi</option>${stores.map(s => `<option value="${esc(s.id)}"${st.store === s.id ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}
-      ${mChip}${statPills(covered, reqTot, onTarget, team.length, extras, 'tornano')}
-      ${staff ? '' : `<span class="tbend">${moreMenu(`<button id="dropdrafts" type="button" role="menuitem">Scarta tutte le bozze</button><label class="switch"><input type="checkbox" id="dnd" role="switch"${dndOn() ? ' checked' : ''}><span class="knob" aria-hidden="true"></span>Trascina i turni</label>`)}</span>`}</div></div></div>
+      ${staff ? '' : `<span class="tbend">${moreMenu(`<button id="dropdrafts" type="button" role="menuitem">Scarta tutte le bozze</button><label class="switch"><input type="checkbox" id="dnd" role="switch"${dndOn() ? ' checked' : ''}><span class="knob" aria-hidden="true"></span>Trascina i turni</label>`)}</span>`}
+      <div class="toolpills">${mChip}${statPills(covered, reqTot, onTarget, team.length, extras, 'tornano')}</div></div></div></div>
   <section class="band pmonth" aria-label="Turni di ${esc(title)}"><div class="page">${palette}${grid}${detail}${pubPanel(m, scope)}</div></section>`;
 }
 

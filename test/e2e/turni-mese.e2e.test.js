@@ -169,3 +169,14 @@ test('Telefono: la tendina «⋯» sta tutta dentro lo schermo, nel mese come ne
   assert.equal(await page.locator('.morepop button').first().isVisible(), true);
   assert.deepEqual(errors, []);
 });
+
+test('Barra di Turni: «Genera proposta» e «⋯» allineati con i comandi in alto, le pastiglie sulla riga sotto', async () => {
+  const { page, errors } = await demo(env);
+  const top = sel => page.evaluate(s => Math.round(document.querySelector(s).getBoundingClientRect().top), sel);
+  assert.equal(await top('#gen'), await top('#moreBtn'), 'Genera proposta e ⋯ sulla stessa riga');
+  assert.equal(await top('#gen'), await top('.pmodes'), 'e sulla riga dell\'interruttore Settimana | Mese');
+  assert.ok(await top('.toolpills') > await top('#gen'), 'le pastiglie stanno sotto');
+  await page.click('.pmodes [data-pmode=month]'); await page.waitForSelector('.pmgrid');
+  assert.equal(await top('#moreBtn'), await top('.pmodes'), 'anche nel mese');
+  assert.deepEqual(errors, []);
+});

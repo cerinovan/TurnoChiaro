@@ -196,11 +196,11 @@ function viewPlan() {
       ${planModeTabs()}
       <div class="week"><button id="prev" aria-label="Settimana precedente">‹</button><strong class="num">${dlabel(dates[0])} – ${dlabel(dates[6])}</strong><button id="next" aria-label="Settimana successiva">›</button></div>
       ${actives.length > 1 ? `<select id="fstore" aria-label="Negozio"><option value="">Tutti i negozi</option>${c.stores.filter(s => s.active !== false).map(s => `<option value="${esc(s.id)}"${st.store === s.id ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}
-      ${weekChip}${statPills(covered, reqTot, onTarget, team.length, extras, 'a target')}${p.algo ? '<span class="pill stat xs-hide" title="Proposta verificata dai controlli, non dichiarata ottima">Proposta generata</span>' : ''}${lockPills}
       <span class="tbend"><button id="gen"${allLocked ? ' disabled title="Turni pubblicati: sbloccali per rigenerare"' : p.shifts.length ? '' : ' title="Tocca per iniziare: compila la settimana"'}>Genera proposta${(() => { const o = c.stores.find(s => s.id === st.store && s.active !== false); return o ? ' · ' + esc(o.name) : ''; })()}</button>
       ${moreMenu(`<button id="clearwk" type="button" role="menuitem"${allLocked || !p.shifts.some(x => (!scope || x.storeId === scope) && !lockedAt(p, x.storeId, x.date)) ? ' disabled' : ''}>Svuota settimana</button>
         <button id="dropdrafts" type="button" role="menuitem"${Object.values(c.plans).some(x => x.status === 'bozza' && (x.shifts.length || x.scheduleId || (x.versions || []).some(v => v.state === 'pubblicato'))) ? '' : ' disabled'}>Scarta tutte le bozze</button>
         <label class="switch"><input type="checkbox" id="dnd" role="switch"${dndOn() ? ' checked' : ''}><span class="knob" aria-hidden="true"></span>Trascina i turni</label>`)}</span>
+      <div class="toolpills">${weekChip}${statPills(covered, reqTot, onTarget, team.length, extras, 'a target')}${p.algo ? '<span class="pill stat xs-hide" title="Proposta verificata dai controlli, non dichiarata ottima">Proposta generata</span>' : ''}${lockPills}</div>
   </div></div></div>
   ${c.status !== 'attiva' ? '<p class="band note">Azienda sospesa: sola lettura.</p>' : ''}
   <div class="band" style="padding-top:0"><div class="page">

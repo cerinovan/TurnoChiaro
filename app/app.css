@@ -492,3 +492,5 @@ button.sm{min-height:34px;padding:0 12px}
 /* menu «⋯» sul telefono: la tendina si apre sotto tutta la riga, mai fuori dallo schermo */
 .toolrow{position:relative}
 @media(max-width:700px){.moremenu{position:static}.morepop{left:0;right:0;top:calc(100% + 6px);min-width:0}}
+.toolrow .toolpills{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
+@media(max-width:700px){.toolrow .toolpills{order:2}.toolrow .tbend{order:3}}
