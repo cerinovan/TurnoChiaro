@@ -42,6 +42,15 @@ function viewPlanMonth() {
   const detail = sel ? `<section class="card pmday" id="pmday" aria-labelledby="tmd"><div class="row" style="justify-content:space-between;align-items:center"><h2 id="tmd" style="margin:0">${esc(longDate(sel))}</h2><button type="button" id="tdclose" aria-label="Chiudi il giorno">×</button></div>
       ${(perDay[sel] && perDay[sel].items.length) ? `<ul class="issues">${perDay[sel].items.map(i => issueItem(i, selK.w, selK.plan ? selK.plan.shifts : [])).join('')}</ul>` : '<p class="note" style="margin:6px 0">Nessun problema in questo giorno.</p>'}
       ${staff ? '' : `<div class="row"><button type="button" data-madd="${sel}">+ Aggiungi un turno</button></div>`}</section>` : '<p class="note noprint" style="margin:8px 0">Tocca un turno per modificarlo, «+» per aggiungerne uno, un giorno per vedere cosa manca. Il bordo rosso è un errore, il giallo ciò che resta da sistemare.</p>';
+  // Intestazione blu: cosa resta da sistemare nel mese, turni coperti, persone che tornano con le ore, extra
+  let reqTot = 0, nSh = 0, extras = 0;
+  rows.flat().forEach(d => { if (!d.startsWith(m + '-')) return; const k = wk(d); if (k.inp) k.inp.stores.filter(s => !only || s.id === only.id).forEach(s => { const dd = s.days[d]; if (dd) reqTot += dd.reqs.reduce((n, r) => n + r.staff, 0); }); const sh = dayShifts(d); nSh += sh.length; extras += sh.filter(x => x.kind === 'extra').length; });
+  const covered = reqTot - chk.block.filter(i => i.code === 'copertura-mancante' || i.code === 'compresenza-scoperta').length, [pk] = pubState(chk);
+  const sheet = E.monthSheet(c, m, ledgerData() || undefined), team = sheet.people.filter(p => !only || p.baseStoreId === only.id || (p.byStore[only.id] || 0) > 0), onTarget = team.filter(p => p.diff === 0).length;
+  const heroTitle = chk.block.length ? `${chk.block.length} ${chk.block.length === 1 ? 'cosa da sistemare' : 'cose da sistemare'}` : pk === 'pubblicato' ? 'Turni pubblicati' : nSh ? 'Turni pronti da pubblicare' : 'Mese da preparare';
+  const hero = `<section class="band hero" aria-labelledby="t1"><div class="page"><div><h1 id="t1">${heroTitle}</h1>
+    <p>${esc(c.name)} · ${esc(title)}${only ? ' · ' + esc(only.name) : ''}${nSh ? '' : ' · nessun turno: apri una settimana e tocca «Genera proposta»'}</p></div>
+    <div class="stat"><div><span class="num">${covered}/${reqTot}</span><span>turni coperti</span></div><div><span class="num">${onTarget}/${team.length}</span><span>persone che tornano</span></div><div><span class="num">${extras}</span><span>extra</span></div></div></div></section>`;
   const people = c.employees.filter(e => e.active !== false);
   const hrs = {}; rows.flat().forEach(d => { if (d.startsWith(m + '-')) dayShifts(d).forEach(x => { hrs[x.empId] = (hrs[x.empId] || 0) + x.end - x.start; }); });
   const palOrder = people.slice().sort((a, b) => ((only && a.baseStoreId !== only.id) - (only && b.baseStoreId !== only.id)) || (a.firstName + a.lastName).localeCompare(b.firstName + b.lastName));
@@ -50,7 +59,8 @@ function viewPlanMonth() {
   const bp = st.brush && people.find(e => e.id === st.brush);
   const palette = !staff && c.status === 'attiva' ? `<div class="card palette${bp ? ' on' : ''}" role="group" aria-label="Persone da assegnare"><div class="palrow">${palOrder.map(palChip).join('')}</div>
       <p class="note palhint" aria-live="polite">${bp ? `<b>${esc(bp.firstName)}:</b> tocca un giorno (il numero o il +) per assegnarla alla prima casella scoperta. Tocca di nuovo il nome per smettere.` : `${dndOn() ? 'Trascina un nome su un giorno: va nella prima casella ancora scoperta. Trascina un turno su un altro giorno per spostarlo, fuori dal mese per toglierlo. ' : ''}Oppure tocca un nome e poi i giorni.`}</p></div>` : '';
-  return `<div class="band toolbar"><div class="page"><div class="row">${planModeTabs()}
+  return `${hero}
+  <div class="band toolbar"><div class="page"><div class="row">${planModeTabs()}
       <div class="week"><button id="mprev" aria-label="Mese precedente">‹</button><strong class="cap">${esc(title)}</strong><button id="mnext" aria-label="Mese successivo">›</button></div>
       ${stores.length > 1 ? `<select id="fstore" aria-label="Negozio"><option value="">Tutti i negozi</option>${stores.map(s => `<option value="${esc(s.id)}"${st.store === s.id ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}
       <select id="hl" aria-label="Evidenzia una persona"><option value="">Evidenzia: nessuno</option>${people.map(e => `<option value="${esc(e.id)}"${st.hl === e.id ? ' selected' : ''}>${esc(empLabel(c, e.id))}</option>`).join('')}</select>

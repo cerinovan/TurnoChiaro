@@ -7,6 +7,8 @@ test('Turni, vista del mese: griglia, problemi per giorno, modifica e aggiunta d
   assert.deepEqual((await page.locator('.pmodes button').allTextContents()).map(t => t.trim()), ['Settimana', 'Mese']);
   await page.click('.pmodes [data-pmode=month]'); await page.waitForSelector('.pmgrid');
   assert.match(await text(page, '.toolbar .cap'), /dicembre 2026/);
+  assert.match(await text(page, '.hero h1'), /da sistemare|pubblicat|pronti|preparare/, 'l\'intestazione blu c\'è anche nel mese');
+  assert.match(await text(page, '.hero .stat'), /turni coperti.*persone che tornano.*extra/);
   assert.equal(await page.locator('.pmgrid tbody tr').count(), 5, 'cinque settimane');
   assert.ok(await page.locator('.pmgrid button.mk').count() > 20, 'i turni del mese sono tessere');
   assert.ok(await page.locator('.pmgrid td.gap, .pmgrid td.bad').count() > 0, 'i giorni con qualcosa da sistemare sono evidenziati');
