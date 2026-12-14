@@ -21,9 +21,12 @@ test('telefono: la fascia «Settimana» non copre «Genera proposta» e le sched
 
 test('telefono: il menu «Altro» è chiuso di base e contiene le azioni secondarie', async () => {
   const { page } = await demo(env, { phone: true });
-  assert.equal(await page.locator('details.more').evaluate(d => d.open), false);
-  await page.click('details.more summary');
-  assert.equal(await page.locator('.morebox #clearwk').isVisible(), true);
+  assert.equal(await page.locator('.morepop').count(), 0);
+  await page.click('#moreBtn');
+  assert.equal(await page.locator('.morepop #clearwk').isVisible(), true);
+  assert.equal(await page.locator('.hero').count(), 0, 'sul telefono niente intestazione: resta la pastiglia dei problemi');
+  assert.equal(await page.locator('.toolrow .wkstatus').isVisible(), true);
+  assert.equal(await page.locator('.toolrow .pill.stat').first().isVisible(), false, 'le cifre di riepilogo non ci sono sul telefono');
 });
 
 test('telefono: la finestra degli avvisi si chiude con la × anche quando è alta', async () => {

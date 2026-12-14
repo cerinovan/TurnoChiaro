@@ -189,27 +189,19 @@ function viewPlan() {
   const wState = p.status === 'pubblicato' ? 'Pubblicata' + (p.provisional ? ' (da completare)' : '') : 'Bozza';
   const weekChip = wTxt ? `<button type="button" class="pill ${wErr ? 'bad' : wGap ? 'warn' : 'ok'} probbtn wkstatus" data-probs="week" aria-haspopup="dialog">Settimana: ${wState} · ${esc(wTxt)} · vedi</button>` : `<span class="pill ok wkstatus" role="status">Settimana: ${wState} · tutto a posto ✓</span>`;
   const title = block.length ? `${block.length} ${block.length === 1 ? 'cosa da sistemare' : 'cose da sistemare'}` : p.status === 'pubblicato' ? 'Turni pubblicati' : p.shifts.length ? 'Turni pronti da pubblicare' : 'Settimana da preparare';
+  const lockTip = (allLocked ? 'Turni pubblicati: bloccati. ' : `Giorni pubblicati bloccati: ${lkDates.length ? dlabel(lkDates[0]) + (lkDates.length > 1 ? ' – ' + dlabel(lkDates[lkDates.length - 1]) : '') : ''}. Gli altri giorni li puoi preparare e generare. `) + (isAdmin() ? 'Per cambiare i giorni pubblicati sbloccali: i dipendenti continuano a vedere la versione pubblicata finché non ripubblichi.' : 'Solo un amministratore può sbloccarli per modificarli.');
+  const lockPills = lkDates.length ? `<span class="pill lockp" role="status" title="${esc(lockTip)}">🔒 ${allLocked ? 'Pubblicata' : 'Giorni pubblicati bloccati'}</span>${isAdmin() ? '<button id="unlock" class="pri sm" type="button">Sblocca</button>' : ''}` : '';
   return `${startCard()}
-  <section class="band hero" aria-labelledby="t1"><div class="page">
-    <div><h1 id="t1">${title}</h1>
-    <p>${esc(c.name)} · ${weekRange(dates[0], dates[6])}${p.algo ? ' · proposta generata e verificata dai controlli (non dichiarata ottima)' : p.shifts.length ? '' : ' · tocca «Genera proposta» per iniziare'}</p></div>
-    <div class="stat"><div><span class="num">${covered}/${reqTot}</span><span>turni coperti</span></div><div><span class="num">${onTarget}/${team.length}</span><span>persone a target</span></div><div><span class="num">${extras}</span><span>extra</span></div></div>
-  </div></section>
-  <div class="band toolbar"><div class="page">
-    <div class="row">
+  <div class="band toolbar"><div class="page"><div class="row toolrow">
       ${planModeTabs()}
       <div class="week"><button id="prev" aria-label="Settimana precedente">‹</button><strong class="num">${dlabel(dates[0])} – ${dlabel(dates[6])}</strong><button id="next" aria-label="Settimana successiva">›</button></div>
       ${actives.length > 1 ? `<select id="fstore" aria-label="Negozio"><option value="">Tutti i negozi</option>${c.stores.filter(s => s.active !== false).map(s => `<option value="${esc(s.id)}"${st.store === s.id ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}
-    </div>
-    ${lkDates.length ? `<div class="lockbar" role="status"><span><b>${allLocked ? 'Turni pubblicati: bloccati.' : `Giorni pubblicati bloccati: ${dlabel(lkDates[0])}${lkDates.length > 1 ? ' – ' + dlabel(lkDates[lkDates.length - 1]) : ''}.`}</b> ${allLocked ? '' : 'Gli altri giorni li puoi preparare e generare. '}${isAdmin() ? 'Per cambiare i giorni pubblicati sbloccali: i dipendenti continuano a vedere la versione pubblicata finché non ripubblichi.' : 'Solo un amministratore può sbloccarli per modificarli.'}</span>${isAdmin() ? '<button id="unlock" class="pri">Sblocca per modificare</button>' : ''}</div>` : ''}
-    <div class="row">${weekChip}
-      <button id="gen"${allLocked ? ' disabled title="Turni pubblicati: sbloccali per rigenerare"' : ''}>Genera proposta${(() => { const o = c.stores.find(s => s.id === st.store && s.active !== false); return o ? ' · ' + esc(o.name) : ''; })()}</button>
-      <details class="more"${matchMedia('(min-width:701px)').matches ? ' open' : ''}><summary>Altro</summary><div class="morebox">
-        <button id="clearwk" type="button"${allLocked || !p.shifts.some(x => (!scope || x.storeId === scope) && !lockedAt(p, x.storeId, x.date)) ? ' disabled' : ''}>Svuota settimana</button>
-        <button id="dropdrafts" type="button"${Object.values(c.plans).some(x => x.status === 'bozza' && (x.shifts.length || x.scheduleId || (x.versions || []).some(v => v.state === 'pubblicato'))) ? '' : ' disabled'}>Scarta tutte le bozze</button>
-        <label class="switch"><input type="checkbox" id="dnd" role="switch"${dndOn() ? ' checked' : ''}><span class="knob" aria-hidden="true"></span>Trascina i turni</label>
-      </div></details></div>
-  </div></div>
+      ${weekChip}${statPills(covered, reqTot, onTarget, team.length, extras, 'a target')}${p.algo ? '<span class="pill stat xs-hide" title="Proposta verificata dai controlli, non dichiarata ottima">Proposta generata</span>' : ''}${lockPills}
+      <span class="tbend"><button id="gen"${allLocked ? ' disabled title="Turni pubblicati: sbloccali per rigenerare"' : p.shifts.length ? '' : ' title="Tocca per iniziare: compila la settimana"'}>Genera proposta${(() => { const o = c.stores.find(s => s.id === st.store && s.active !== false); return o ? ' · ' + esc(o.name) : ''; })()}</button>
+      ${moreMenu(`<button id="clearwk" type="button" role="menuitem"${allLocked || !p.shifts.some(x => (!scope || x.storeId === scope) && !lockedAt(p, x.storeId, x.date)) ? ' disabled' : ''}>Svuota settimana</button>
+        <button id="dropdrafts" type="button" role="menuitem"${Object.values(c.plans).some(x => x.status === 'bozza' && (x.shifts.length || x.scheduleId || (x.versions || []).some(v => v.state === 'pubblicato'))) ? '' : ' disabled'}>Scarta tutte le bozze</button>
+        <label class="switch"><input type="checkbox" id="dnd" role="switch"${dndOn() ? ' checked' : ''}><span class="knob" aria-hidden="true"></span>Trascina i turni</label>`)}</span>
+  </div></div></div>
   ${c.status !== 'attiva' ? '<p class="band note">Azienda sospesa: sola lettura.</p>' : ''}
   <div class="band" style="padding-top:0"><div class="page">
     ${palette}

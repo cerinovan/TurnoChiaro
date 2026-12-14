@@ -46,8 +46,8 @@ test('scartare le bozze: una settimana pubblicata sbloccata e svuotata torna ai 
   assert.match(await text(page, '.wkstatus'), /Pubblicata/);
   const n = await page.locator('.boardwrap .chip').count();
   await page.click('#unlock'); await page.waitForTimeout(200);
-  await page.click('#clearwk'); await page.waitForSelector('#clrOk'); await page.click('#clrOk'); await page.waitForTimeout(250);
+  await page.click('#moreBtn'); await page.click('#clearwk'); await page.waitForSelector('#clrOk'); await page.click('#clrOk'); await page.waitForTimeout(250);
   assert.equal(await page.locator('.boardwrap .chip').count(), 0);
-  await page.click('#dropdrafts'); await page.waitForSelector('#ddOk'); await page.check('input[name=ddw][value=all]'); await page.click('#ddOk'); await page.waitForTimeout(700);
+  await page.click('#moreBtn'); await page.click('#dropdrafts'); await page.waitForSelector('#ddOk'); await page.check('input[name=ddw][value=all]'); await page.click('#ddOk'); await page.waitForTimeout(700);
   assert.equal(await page.locator('.boardwrap .chip').count(), n, 'tornati i turni pubblicati');
 });

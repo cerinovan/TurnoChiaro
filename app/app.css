@@ -473,3 +473,17 @@ dialog label{display:grid;gap:4px;font-size:14px;font-weight:600}
 .dragmode .pmgrid td[data-mdcell]{outline:2px dashed #c7c2ff;outline-offset:-2px}
 .dragmode .pmgrid td[data-mdcell].over{outline:2px solid var(--brand);background:#eef0ff}
 .pmonth .palette{position:static}
+/* Barra degli strumenti a una riga (Turni): pastiglie al posto dell'intestazione, menu «⋯» come tendina */
+.toolrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
+.toolrow .tbend{margin-left:auto;display:inline-flex;gap:8px;align-items:center}
+.pill.stat{background:var(--soft);color:var(--ink);font-weight:600}.pill.lockp{background:var(--brandsoft);color:var(--brand);font-weight:700}
+button.sm{min-height:34px;padding:0 12px}
+.moremenu{position:relative}
+.morebtn{min-width:44px;min-height:44px;padding:0;border:1px solid var(--line);border-radius:12px;background:#fff;font-size:20px;line-height:1;font-weight:800;cursor:pointer}
+.morepop{position:absolute;right:0;top:calc(100% + 6px);z-index:30;min-width:240px;display:grid;gap:2px;padding:8px;border:1px solid var(--line);border-radius:12px;background:#fff;box-shadow:0 12px 32px rgb(20 20 60/.18)}
+.morepop button{width:100%;text-align:left;border:0;background:none;min-height:40px;padding:0 10px;border-radius:8px;font:inherit;cursor:pointer}
+.morepop button:hover:not(:disabled),.morepop button:focus-visible{background:var(--soft)}
+.morepop .switch{padding:8px 10px}
+@media(max-width:700px){.xs-hide{display:none!important}.toolrow .tbend{margin-left:0}}
+.toolrow .wkstatus{flex:0 1 auto;white-space:nowrap!important;padding:6px 12px!important;border-radius:999px!important;line-height:1.2}
+@media(max-width:700px){.toolrow .wkstatus{white-space:normal!important;flex:1 1 100%;border-radius:12px!important}}

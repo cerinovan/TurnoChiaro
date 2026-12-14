@@ -41,9 +41,11 @@ test('ogni finestra si chiude con la ×; quelle senza campi anche toccando fuori
   await page.click('#dlgX'); assert.equal(await open(), false);
 });
 
-test('Genera proposta riempie la settimana e il menu «Altro» contiene le azioni secondarie', async () => {
+test('Genera proposta riempie la settimana e il menu «⋯» contiene le azioni secondarie', async () => {
   const { page } = await demo(env);
-  assert.deepEqual((await page.locator('.morebox button, .morebox label').allTextContents()).map(t => t.trim()), ['Svuota settimana', 'Scarta tutte le bozze', 'Trascina i turni']);
+  assert.equal(await page.locator('.morepop').count(), 0, 'il menu è chiuso di base');
+  await page.click('#moreBtn');
+  assert.deepEqual((await page.locator('.morepop button, .morepop label').allTextContents()).map(t => t.trim()), ['Svuota settimana', 'Scarta tutte le bozze', 'Trascina i turni']);
   const n0 = await page.locator('.boardwrap .chip').count();
   await page.click('#clearwk'); await page.waitForSelector('#clrOk'); await page.click('#clrOk'); await page.waitForTimeout(200);
   assert.ok(await page.locator('.boardwrap .chip').count() < n0, 'svuotata');

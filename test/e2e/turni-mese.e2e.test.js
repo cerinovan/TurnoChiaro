@@ -7,8 +7,9 @@ test('Turni, vista del mese: griglia, problemi per giorno, modifica e aggiunta d
   assert.deepEqual((await page.locator('.pmodes button').allTextContents()).map(t => t.trim()), ['Settimana', 'Mese']);
   await page.click('.pmodes [data-pmode=month]'); await page.waitForSelector('.pmgrid');
   assert.match(await text(page, '.toolbar .cap'), /dicembre 2026/);
-  assert.match(await text(page, '.hero h1'), /da sistemare|pubblicat|pronti|preparare/, 'l\'intestazione blu c\'è anche nel mese');
-  assert.match(await text(page, '.hero .stat'), /turni coperti.*persone che tornano.*extra/);
+  assert.equal(await page.locator('.hero').count(), 0, 'niente intestazione blu: tutto in una riga');
+  assert.match(await text(page, '.toolrow .wkstatus'), /da sistemare|tutto a posto/);
+  assert.deepEqual((await page.locator('.toolrow .pill.stat').allTextContents()).map(t => t.replace(/[\d/]+/g, '#').trim()), ['# coperti', '# tornano', '# extra']);
   assert.equal(await page.locator('.pmgrid tbody tr').count(), 5, 'cinque settimane');
   assert.ok(await page.locator('.pmgrid button.mk').count() > 20, 'i turni del mese sono tessere');
   assert.ok(await page.locator('.pmgrid td.gap, .pmgrid td.bad').count() > 0, 'i giorni con qualcosa da sistemare sono evidenziati');
@@ -120,5 +121,22 @@ test('Il menu del negozio compare solo se i negozi attivi sono più di uno (sett
   await page.click('.pmodes [data-pmode=month]'); await page.waitForSelector('.pmgrid');
   assert.equal(await page.locator('#fstore').count(), 0, 'né nel mese');
   assert.ok(inactive >= 1);
+  assert.deepEqual(errors, []);
+});
+
+test('Il menu «⋯» è una tendina: non sposta la pagina, si chiude toccando fuori e con Esc', async () => {
+  const { page, errors } = await demo(env);
+  const y0 = (await page.locator('.boardwrap').boundingBox()).y;
+  await page.click('#moreBtn'); assert.equal(await page.locator('.morepop').isVisible(), true);
+  assert.equal((await page.locator('.boardwrap').boundingBox()).y, y0, 'il tabellone non si sposta quando il menu si apre');
+  assert.equal(await page.getAttribute('#moreBtn', 'aria-expanded'), 'true');
+  await page.mouse.click(5, 400); await page.waitForTimeout(100);
+  assert.equal(await page.locator('.morepop').count(), 0, 'toccando fuori si chiude');
+  await page.click('#moreBtn'); await page.keyboard.press('Escape'); await page.waitForTimeout(100);
+  assert.equal(await page.locator('.morepop').count(), 0, 'con Esc si chiude');
+  // anche nel mese
+  await page.click('.pmodes [data-pmode=month]'); await page.waitForSelector('.pmgrid');
+  await page.click('#moreBtn');
+  assert.deepEqual((await page.locator('.morepop button, .morepop label').allTextContents()).map(t => t.trim()), ['Scarta tutte le bozze', 'Trascina i turni']);
   assert.deepEqual(errors, []);
 });

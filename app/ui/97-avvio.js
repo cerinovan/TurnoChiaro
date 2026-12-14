@@ -95,7 +95,7 @@ $('#main').addEventListener('submit', async e => {
     btn.disabled = false;
   }
 });
-$('#nav').onclick = e => { const v = e.target.closest('button')?.dataset.v; if (v) { st.addPerson = false; st.addStore = false; st.rulePv = null; if (v === 'mine') st.self = null; st.view = v; render(); $('#main h1')?.setAttribute('tabindex', '-1'); $('#main h1')?.focus(); } };
+$('#nav').onclick = e => { const v = e.target.closest('button')?.dataset.v; if (v) { st.menuOpen = false; st.addPerson = false; st.addStore = false; st.rulePv = null; if (v === 'mine') st.self = null; st.view = v; render(); $('#main h1')?.setAttribute('tabindex', '-1'); $('#main h1')?.focus(); } };
 $('#bell').onclick = () => openBell();
 $('#main').addEventListener('toggle', e => { const el = e.target; if (el && el.matches && el.matches('details.pcard')) { st.hopen = st.hopen || new Set(); if (el.open) st.hopen.add(el.dataset.pid); else st.hopen.delete(el.dataset.pid); } }, true);
 // Ogni finestra si chiude con la × in alto; le finestre senza campi da compilare anche toccando fuori.
@@ -104,6 +104,8 @@ $('#dlg').addEventListener('click', e => { if (e.target === e.currentTarget && !
 $('#main').addEventListener('input', e => { if (st.view === 'setup') setupInput(e); });
 $('#main').addEventListener('click', e => {
   if (st.view === 'setup') return setupClick(e);
+  if (st.menuOpen && !e.target.closest('.moremenu')) { st.menuOpen = false; document.querySelector('.morepop')?.remove(); document.getElementById('moreBtn')?.setAttribute('aria-expanded', 'false'); }
+  if (e.target.closest('.morepop') && e.target.closest('button')) { st.menuOpen = false; setTimeout(() => { document.querySelector('.morepop')?.remove(); document.getElementById('moreBtn')?.setAttribute('aria-expanded', 'false'); }); }
   const md = e.target.closest('[data-mday]');
   if (md && !e.target.closest('button')) { st.mday = md.dataset.mday; render(); return $('#mdet')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
   const b = e.target.closest('button'); if (!b) return;
@@ -121,6 +123,7 @@ $('#main').addEventListener('click', e => {
   if (d.mtab) { st.mtab = d.mtab; return render(); }
   if (d.impopen) return openImport(d.impopen);
   if (d.impagain) return impAgain(d.impagain);
+  if (b.id === 'moreBtn') { st.menuOpen = !st.menuOpen; return render(); }
   if (d.pmode) return setPlanMode(d.pmode);
   if ((d.tday || d.madd) && st.brush && st.view === 'plan' && planMode() === 'month') return assignInMonth(st.brush, d.tday || d.madd);
   if (d.tday) { st.tday = st.tday === d.tday ? null : d.tday; render(); return $('#pmday')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }

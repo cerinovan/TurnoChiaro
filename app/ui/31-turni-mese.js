@@ -47,24 +47,22 @@ function viewPlanMonth() {
   rows.flat().forEach(d => { if (!d.startsWith(m + '-')) return; const k = wk(d); if (k.inp) k.inp.stores.filter(s => !only || s.id === only.id).forEach(s => { const dd = s.days[d]; if (dd) reqTot += dd.reqs.reduce((n, r) => n + r.staff, 0); }); const sh = dayShifts(d); nSh += sh.length; extras += sh.filter(x => x.kind === 'extra').length; });
   const covered = reqTot - chk.block.filter(i => i.code === 'copertura-mancante' || i.code === 'compresenza-scoperta').length, [pk] = pubState(chk);
   const sheet = E.monthSheet(c, m, ledgerData() || undefined), team = sheet.people.filter(p => !only || p.baseStoreId === only.id || (p.byStore[only.id] || 0) > 0), onTarget = team.filter(p => p.diff === 0).length;
-  const heroTitle = chk.block.length ? `${chk.block.length} ${chk.block.length === 1 ? 'cosa da sistemare' : 'cose da sistemare'}` : pk === 'pubblicato' ? 'Turni pubblicati' : nSh ? 'Turni pronti da pubblicare' : 'Mese da preparare';
-  const hero = `<section class="band hero" aria-labelledby="t1"><div class="page"><div><h1 id="t1">${heroTitle}</h1>
-    <p>${esc(c.name)} · ${esc(title)}${only ? ' · ' + esc(only.name) : ''}${nSh ? '' : ' · nessun turno: apri una settimana e tocca «Genera proposta»'}</p></div>
-    <div class="stat"><div><span class="num">${covered}/${reqTot}</span><span>turni coperti</span></div><div><span class="num">${onTarget}/${team.length}</span><span>persone che tornano</span></div><div><span class="num">${extras}</span><span>extra</span></div></div></div></section>`;
   const people = c.employees.filter(e => e.active !== false);
   const hrs = {}; rows.flat().forEach(d => { if (d.startsWith(m + '-')) dayShifts(d).forEach(x => { hrs[x.empId] = (hrs[x.empId] || 0) + x.end - x.start; }); });
   const palOrder = people.slice().sort((a, b) => ((only && a.baseStoreId !== only.id) - (only && b.baseStoreId !== only.id)) || (a.firstName + a.lastName).localeCompare(b.firstName + b.lastName));
   const palChip = e => { const [bg, dk] = pcol(e.id), away = only && e.baseStoreId !== only.id, nm = (e.firstName + ' ' + (e.lastName || '')).trim();
     return `<button type="button" class="chip pal${canDrag ? ' dnd' : ''}${away ? ' away' : ''}" data-pal="${esc(e.id)}" aria-pressed="${st.brush === e.id}" style="--pc:${bg};--pd:${dk}" aria-label="${esc(nm)}, ${(hrs[e.id] || 0) / 60} ore nel mese: ${st.brush === e.id ? 'smetti di assegnare' : 'assegna toccando i giorni'}"><span class="av">${esc(initials(nm))}</span><span>${esc(e.firstName)}<small class="num">${(hrs[e.id] || 0) / 60} h</small></span></button>`; };
   const bp = st.brush && people.find(e => e.id === st.brush);
-  const palette = !staff && c.status === 'attiva' ? `<div class="card palette${bp ? ' on' : ''}" role="group" aria-label="Persone da assegnare"><div class="palrow">${palOrder.map(palChip).join('')}</div>
+  const palette = !staff && c.status === 'attiva' ? `<div class="card palette${bp ? ' on' : ''}" role="group" aria-label="Persone da assegnare"><div class="palrow">${palOrder.map(palChip).join('')}<select id="hl" aria-label="Evidenzia una persona" style="margin-left:auto"><option value="">Evidenzia: nessuno</option>${people.map(e => `<option value="${esc(e.id)}"${st.hl === e.id ? ' selected' : ''}>${esc(empLabel(c, e.id))}</option>`).join('')}</select></div>
       <p class="note palhint" aria-live="polite">${bp ? `<b>${esc(bp.firstName)}:</b> tocca un giorno (il numero o il +) per assegnarla alla prima casella scoperta. Tocca di nuovo il nome per smettere.` : `${dndOn() ? 'Trascina un nome su un giorno: va nella prima casella ancora scoperta. Trascina un turno su un altro giorno per spostarlo, fuori dal mese per toglierlo. ' : ''}Oppure tocca un nome e poi i giorni.`}</p></div>` : '';
-  return `${hero}
-  <div class="band toolbar"><div class="page"><div class="row">${planModeTabs()}
+  const mErr = chk.errs.length, mGap = chk.gaps.length, mWarn = chk.warn.length, mState = pk === 'pubblicato' ? 'Pubblicato' : pk === 'completare' ? 'Pubblicato (da completare)' : 'Bozza';
+  const mTxt = [mErr ? `${mErr} ${mErr === 1 ? 'errore' : 'errori'}` : '', mGap ? `${mGap} da sistemare` : '', mWarn ? `${mWarn} ${mWarn === 1 ? 'avviso' : 'avvisi'}` : ''].filter(Boolean).join(' · ');
+  const mChip = mTxt ? `<button type="button" class="pill ${mErr ? 'bad' : mGap ? 'warn' : 'ok'} probbtn wkstatus" data-probs="${m}|${esc(scope)}" aria-haspopup="dialog">${mState} · ${esc(mTxt)} · vedi</button>` : `<span class="pill ok wkstatus" role="status">${mState} · tutto a posto ✓</span>`;
+  return `<div class="band toolbar"><div class="page"><div class="row toolrow">${planModeTabs()}
       <div class="week"><button id="mprev" aria-label="Mese precedente">‹</button><strong class="cap">${esc(title)}</strong><button id="mnext" aria-label="Mese successivo">›</button></div>
       ${stores.length > 1 ? `<select id="fstore" aria-label="Negozio"><option value="">Tutti i negozi</option>${stores.map(s => `<option value="${esc(s.id)}"${st.store === s.id ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}
-      <select id="hl" aria-label="Evidenzia una persona"><option value="">Evidenzia: nessuno</option>${people.map(e => `<option value="${esc(e.id)}"${st.hl === e.id ? ' selected' : ''}>${esc(empLabel(c, e.id))}</option>`).join('')}</select>
-      ${staff ? '' : `<label class="switch"><input type="checkbox" id="dnd" role="switch"${dndOn() ? ' checked' : ''}><span class="knob" aria-hidden="true"></span>Trascina i turni</label>`}</div></div></div>
+      ${mChip}${statPills(covered, reqTot, onTarget, team.length, extras, 'tornano')}
+      ${staff ? '' : `<span class="tbend">${moreMenu(`<button id="dropdrafts" type="button" role="menuitem">Scarta tutte le bozze</button><label class="switch"><input type="checkbox" id="dnd" role="switch"${dndOn() ? ' checked' : ''}><span class="knob" aria-hidden="true"></span>Trascina i turni</label>`)}</span>`}</div></div></div>
   <section class="band pmonth" aria-label="Turni di ${esc(title)}"><div class="page">${palette}${grid}${detail}${pubPanel(m, scope)}</div></section>`;
 }
 
@@ -131,3 +129,9 @@ function moveInMonth(id, fw, toDate) {
   toast(y ? `Scambio: ${nmOf(x.empId)} → ${longDate(toDate)}; ${nmOf(y.empId)} → ${longDate(x.date)}` : `${nmOf(x.empId)} → ${longDate(toDate)}, ${E.fmtRange(tp.start, tp.end)}${kind === 'extra' ? ' (extra)' : ''}` + (bad.length ? '. Attenzione: ' + bad[0].msg : ''),
     () => { ps.shifts = beforeS; pd.shifts = beforeD; audit('Annullato lo spostamento nel mese'); render(); say('Spostamento annullato'); }, bad.length > 0);
 }
+
+/** Le tre cifre del riepilogo, come pastiglie piccole (sul telefono restano solo i problemi). */
+const statPills = (covered, reqTot, onTarget, nTeam, extras, tgt) => `<span class="pill stat xs-hide" title="Turni coperti sul totale richiesto">${covered}/${reqTot} coperti</span><span class="pill stat xs-hide" title="Persone le cui ore tornano">${onTarget}/${nTeam} ${tgt}</span><span class="pill stat xs-hide" title="Turni extra, oltre la copertura richiesta">${extras} extra</span>`;
+/** Menu delle azioni meno usate: «⋯» con una tendina sopra la pagina (non sposta niente), si chiude toccando fuori o con Esc. */
+const moreMenu = items => `<span class="moremenu"><button type="button" id="moreBtn" class="morebtn" aria-haspopup="menu" aria-expanded="${st.menuOpen ? 'true' : 'false'}" aria-label="Altre azioni">⋯</button>${st.menuOpen ? `<div class="morepop" role="menu">${items}</div>` : ''}</span>`;
+addEventListener('keydown', e => { if (e.key === 'Escape' && st.menuOpen && !$('#dlg').open) { st.menuOpen = false; render(); $('#moreBtn')?.focus(); } });
