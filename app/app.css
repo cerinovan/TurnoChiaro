@@ -494,3 +494,12 @@ button.sm{min-height:34px;padding:0 12px}
 @media(max-width:700px){.moremenu{position:static}.morepop{left:0;right:0;top:calc(100% + 6px);min-width:0}}
 .toolrow .toolpills{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
 @media(max-width:700px){.toolrow .toolpills{order:2}.toolrow .tbend{order:3}}
+/* Ore delle persone (computer): tabella compatta con riga che si apre */
+table.hours.people th[scope=row]{position:sticky;left:0;background:var(--bg);z-index:1}
+table.hours.people .prow:hover th[scope=row],table.hours.people .prow:hover td{background:#fafaff}
+table.hours.people .rowtoggle{display:inline-flex;align-items:center;gap:8px;border:0;background:none;padding:2px 4px;min-height:0;font:inherit;font-weight:700;cursor:pointer;text-align:left;color:var(--ink)}
+table.hours.people .rowtoggle .chev{width:1.2em;color:var(--brand);font-size:13px}
+table.hours.people .prow.open th[scope=row],table.hours.people .prow.open td{background:var(--brandsoft)}
+table.hours.people tr.pdetail td{white-space:normal;background:#fafaff;padding:12px 16px}
+.pdt{display:grid;gap:10px}.pdt .hnums{display:flex;gap:10px;flex-wrap:wrap}.pdt .hnums div{min-width:7.5em}
+.pdact{align-items:center;gap:8px}.pdact .grow{flex:1}

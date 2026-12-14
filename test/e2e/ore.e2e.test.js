@@ -65,7 +65,7 @@ test('Ore: un turno in copertura in un altro negozio conta per la persona e per 
 test('Ore: con un negozio scelto si vedono solo quel negozio e i suoi titolari (non le persone degli altri negozi)', async () => {
   const { page, errors } = await demo(env, { start: 'month' });
   await openOre(page);
-  const wide = page.locator('.hours-wide'), names = async () => (await wide.locator('table.hours').nth(1).locator('tbody th').allTextContents()).map(t => t.replace(/\s+/g, ' ').trim());
+  const wide = page.locator('.hours-wide'), names = async () => (await wide.locator('table.hours').nth(1).locator('tbody th').allTextContents()).map(t => t.replace(/[▸▾]/g, '').replace(/\s+/g, ' ').trim());
   const stores = async () => (await wide.locator('table.hours').first().locator('tbody th').allTextContents()).map(t => t.trim());
   assert.deepEqual(await stores(), ['Centro', 'Stazione']);
   assert.equal((await names()).length, 7, 'tutti i negozi: tutte le persone');
@@ -75,5 +75,20 @@ test('Ore: con un negozio scelto si vedono solo quel negozio e i suoi titolari (
   assert.equal(await page.locator('details.pcard').count() > 0 && (await page.locator('.hours-narrow .hcard').count()), 1, 'anche sul telefono un solo negozio');
   await page.selectOption('#fstore', ''); await page.waitForTimeout(100);
   assert.equal((await names()).length, 7);
+  assert.deepEqual(errors, []);
+});
+
+test('Ore (computer): tabella compatta senza scorrimento laterale, riga che si apre con le scorciatoie', async () => {
+  const { page, errors } = await demo(env, { start: 'month' });
+  await openOre(page);
+  const tbl = page.locator('.hours-wide table.hours').nth(1);
+  assert.equal(await tbl.evaluate(t => t.parentElement.scrollWidth <= t.parentElement.clientWidth + 1), true, 'nessuno scorrimento laterale a 1280 px');
+  assert.deepEqual((await tbl.locator('thead th').allTextContents()).map(t => t.replace(/\s+/g, ' ').trim()).filter(t => !/^\d|dal|fino/.test(t)), ['Persona', 'Ore a settimana', 'Totale', 'Dovute', 'Differenza', 'Saldo a fine mese']);
+  await tbl.locator('tr.prow [data-ptoggle]').first().click(); await page.waitForTimeout(100);
+  assert.equal(await tbl.locator('tr.pdetail').count(), 1);
+  assert.equal(await tbl.locator('tr.pdetail .chipbtn').count(), 3, 'Base, +6, +12');
+  await tbl.locator('tr.pdetail .chipbtn').nth(1).click(); await page.waitForTimeout(150);
+  assert.match((await tbl.locator('tr.prow').first().textContent()).replace(/\s+/g, ' '), /proroga \+6/, 'la scorciatoia +6 cambia le ore');
+  assert.equal(await tbl.locator('tr.pdetail').count(), 1, 'la riga resta aperta');
   assert.deepEqual(errors, []);
 });

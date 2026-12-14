@@ -20,10 +20,18 @@ function viewHours() {
     <td>${r.budget == null ? '<span class="note">scrivi il monte ore</span>' : diffTxt(r.planned - r.budget)}</td><td>${hh(r.expected)}${crossNote(r)}${r.budget != null && r.expected !== r.budget ? ` <span class="note">(${r.expected < r.budget ? 'mancano ' + hh(r.budget - r.expected) : hh(r.expected - r.budget) + ' in più'} rispetto al monte ore)</span>` : ''}</td>
     <td>${canEdit ? `<button type="button" data-mprop="${esc(r.id)}|${m}">Proponi le ore</button>` : ''}</td></tr>`).join('');
   const order = sh.people.slice().sort((a, b) => (c.stores.findIndex(s => s.id === a.baseStoreId) + 1 || 99) - (c.stores.findIndex(s => s.id === b.baseStoreId) + 1 || 99) || a.name.localeCompare(b.name));
-  const rows = order.map(p => `<tr><th scope="row">${esc(p.name)}${p.baseStoreId ? `<small class="note"> ${esc((c.stores.find(s => s.id === p.baseStoreId) || {}).name || '')}</small>` : ''}</th>
-    <td>${hh(p.base)}</td><td>${inp(`data-mh="${esc(p.id)}|${m}" aria-label="Ore a settimana di ${esc(p.name)} in ${esc(title)}"`, p.prorogated ? p.weekly : 0, hh(p.base).replace(' h', ''))} h${p.prorogated ? ` <span class="pill warn">proroga +${hh(p.weekly - p.base).replace(' h', '')}</span>` : ''}</td>
+  // Tabella compatta: la riga mostra se il mese torna; saldo, correzione e scorciatoie stanno nella riga che si apre.
+  const openSet = st.hopen || new Set(), nCols = sh.weeks.length + 6;
+  const rows = order.map(p => { const open = openSet.has(p.id), plus = p.weekly - p.base;
+    const chip = (min, lbl) => `<button type="button" class="chipbtn${p.weekly === min ? ' on' : ''}" data-mhset="${esc(p.id)}|${m}|${min}"${canEdit ? '' : ' disabled'}>${lbl}</button>`;
+    return `<tr class="prow${open ? ' open' : ''}"><th scope="row"><button type="button" class="rowtoggle" data-ptoggle="${esc(p.id)}" aria-expanded="${open}" aria-label="${open ? 'Chiudi' : 'Apri'} i dettagli di ${esc(p.name)}"><span class="chev" aria-hidden="true">${open ? '▾' : '▸'}</span><span>${esc(p.name)}${p.baseStoreId ? `<small class="note"> ${esc((c.stores.find(x => x.id === p.baseStoreId) || {}).name || '')}</small>` : ''}</span></button></th>
+    <td>${inp(`data-mh="${esc(p.id)}|${m}" aria-label="Ore a settimana di ${esc(p.name)} in ${esc(title)}"`, p.prorogated ? p.weekly : 0, hh(p.base).replace(' h', ''))} h${p.prorogated ? ` <span class="pill warn">proroga ${plus > 0 ? '+' : ''}${hh(plus).replace(' h', '')}</span>` : ''}</td>
     ${p.cells.map(x => `<td>${x.counted ? hh(x.counted) : '—'}${x.credit ? `<small class="note" title="Ferie e permessi contano come ore pagate"> (${hh(x.credit)} ferie)</small>` : ''}${x.away ? `<small class="note" title="Ore fatte in un altro negozio: contano per lui e per il negozio dove le fa"> (${hh(x.away)} altrove)</small>` : ''}</td>`).join('')}
-    <td><b>${hh(p.total)}</b></td><td>${hh(p.due)}${sfalsoNote(p)}</td><td>${diffTxt(p.diff)}</td>${ledgerCells(p)}</tr>`).join('');
+    <td><b>${hh(p.total)}</b></td><td>${hh(p.due)}${sfalsoNote(p)}</td><td>${diffTxt(p.diff)}</td><td>${balTxt(p)}</td></tr>`
+    + (open ? `<tr class="pdetail"><td colspan="${nCols}"><div class="pdt">
+        <div class="hnums ledger"><div><small>Contratto base</small><b>${hh(p.base)}</b></div><div><small>Saldo prec.</small><b>${hh(p.opening)}</b></div><div><small>REC</small><b>${p.rec ? hh(p.rec) : '—'}</b></div><div><small>Correzione</small><b>${p.adjust ? sgn(p.adjust) : '—'}</b></div><div><small>Extra</small><b>${p.extra ? '+' + hh(p.extra) : '—'}</b></div><div><small>Saldo a fine mese</small>${balTxt(p)}</div></div>
+        <div class="row pdact"><span class="note">Ore a settimana:</span>${chip(p.base, 'Base ' + hh(p.base))}${chip(p.base + 360, '+6 → ' + hh(p.base + 360))}${chip(p.base + 720, '+12 → ' + hh(p.base + 720))}
+          <span class="grow"></span><button type="button" data-ledg="${esc(p.id)}">Saldo…</button><button type="button" data-adj="${esc(p.id)}">Correggi ore…</button></div></div></td></tr>` : ''); }).join('');
   const totDue = sh.people.reduce((n, p) => n + p.due, 0), totTot = sh.people.reduce((n, p) => n + p.total, 0);
   // ---- Telefono: un biglietto per negozio e uno per persona (si apre toccando) ----
   const badP = sh.people.filter(p => p.diff !== 0).length, badS = sh.stores.filter(r => r.budget != null && r.planned !== r.budget).length;
@@ -58,10 +66,10 @@ function viewHours() {
       <p class="note" style="margin-top:0">Il monte ore lo dà l'azienda: è il totale delle ore dei turni del negozio (compresenze comprese). L'obiettivo è che a fine mese il conto torni. «Proponi le ore» parte dai contratti base e distribuisce le ore in più alle persone del negozio, un turno intero a settimana alla volta.</p>
       <div class="scroll"><table class="hours"><thead><tr><th>Negozio</th><th>Monte ore</th><th>Pianificate</th><th>Differenza</th><th>Ore dovute dalle persone</th><th></th></tr></thead><tbody>${storeRows || '<tr><td colspan="6">Nessun negozio.</td></tr>'}</tbody></table></div></section>
     <section class="card" aria-labelledby="hp"><h2 id="hp">Ore delle persone · ${sh.days} giorni</h2>
-      <p class="note" style="margin-top:0">«Ore a settimana del mese» è la proroga firmata: se è vuota vale il contratto base. Il monte ore è mensile: contano solo i giorni di ${esc(title)} (${sh.days} giorni = ${eq} settimane); le settimane a cavallo contano per i giorni che cadono nel mese. Le ore dovute sono quelle × ${eq} settimane. Le ore di ogni settimana possono differire, conta il totale. Ferie e permessi contano come ore pagate.</p>
-      <div class="scroll"><table class="hours"><thead><tr><th>Persona</th><th>Base</th><th>Ore a settimana del mese</th>${sh.weekInfo.map(x => `<th>${dl(x.w)}${x.partial ? `<small class="note" style="display:block;font-weight:400">${x.from > x.w ? 'dal ' + dl(x.from) : 'fino al ' + dl(x.to)}</small>` : ''}</th>`).join('')}<th>Totale</th><th>Dovute</th><th>Differenza</th><th>Saldo prec.</th><th>REC</th><th>Correzione</th><th>Extra</th><th>Saldo a fine mese</th><th></th></tr></thead>
-      <tbody>${rows || '<tr><td colspan="15">Nessuna persona.</td></tr>'}</tbody>
-      <tfoot><tr><th scope="row">Totale</th><td></td><td></td>${sh.weeks.map((w, i) => `<td>${hh(sh.people.reduce((n, p) => n + p.cells[i].counted, 0))}</td>`).join('')}<td><b>${hh(totTot)}</b></td><td>${hh(totDue)}</td><td>${diffTxt(totTot - totDue)}</td><td colspan="6"></td></tr></tfoot></table></div></section>
+      <p class="note" style="margin-top:0">«Ore a settimana» è la proroga firmata: se è vuota vale il contratto base. Tocca ▸ davanti a una persona per saldo, correzione e scorciatoie. Il monte ore è mensile: contano solo i giorni di ${esc(title)} (${sh.days} giorni = ${eq} settimane); le settimane a cavallo contano per i giorni che cadono nel mese. Le ore dovute sono quelle × ${eq} settimane. Le ore di ogni settimana possono differire, conta il totale. Ferie e permessi contano come ore pagate.</p>
+      <div class="scroll"><table class="hours people"><thead><tr><th>Persona</th><th>Ore a settimana</th>${sh.weekInfo.map(x => `<th>${dl(x.w)}${x.partial ? `<small class="note" style="display:block;font-weight:400">${x.from > x.w ? 'dal ' + dl(x.from) : 'fino al ' + dl(x.to)}</small>` : ''}</th>`).join('')}<th>Totale</th><th>Dovute</th><th>Differenza</th><th>Saldo a fine mese</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="${nCols}">Nessuna persona.</td></tr>`}</tbody>
+      <tfoot><tr><th scope="row">Totale</th><td></td>${sh.weeks.map((w, i) => `<td>${hh(sh.people.reduce((n, p) => n + p.cells[i].counted, 0))}</td>`).join('')}<td><b>${hh(totTot)}</b></td><td>${hh(totDue)}</td><td>${diffTxt(totTot - totDue)}</td><td></td></tr></tfoot></table></div></section>
   </div></div>`;
 }
 /** Cambia le ore a settimana di una persona in un mese (minuti); se coincidono con il contratto base si torna a «vuoto». */
@@ -185,10 +193,6 @@ async function loadLedger(force) {
   catch (e) { /* il server non ha ancora il registro delle ore: resta vuoto */ }
 }
 const balTxt = p => p.balanceEnd < 0 ? `<span class="warnt" title="I recuperi superano le ore da recuperare">${sgn(p.balanceEnd)}</span>` : `<b>${hh(p.balanceEnd)}</b>`;
-function ledgerCells(p) {
-  return `<td>${hh(p.opening)}</td><td>${p.rec ? hh(p.rec) : '—'}</td><td>${p.adjust ? sgn(p.adjust) : '—'}</td><td>${p.extra ? '+' + hh(p.extra) : '—'}</td><td>${balTxt(p)}</td>
-    <td>${staffMode() ? '' : `<button type="button" data-ledg="${esc(p.id)}">Saldo…</button> <button type="button" data-adj="${esc(p.id)}">Correggi ore…</button>`}</td>`;
-}
 function ledgerBlock(p, can) {
   return `<div class="hnums ledger"><div><small>Saldo prec.</small><b>${hh(p.opening)}</b></div><div><small>REC</small><b>${p.rec ? hh(p.rec) : '—'}</b></div><div><small>Extra</small><b>${p.extra ? '+' + hh(p.extra) : '—'}</b></div><div><small>Saldo a fine mese</small>${balTxt(p)}</div></div>
     ${p.adjust ? `<p class="note" style="margin:2px 0">Correzione delle ore fatte: <b>${sgn(p.adjust)}</b></p>` : ''}
