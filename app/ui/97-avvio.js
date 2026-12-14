@@ -122,6 +122,7 @@ $('#main').addEventListener('click', e => {
   if (d.impopen) return openImport(d.impopen);
   if (d.impagain) return impAgain(d.impagain);
   if (d.pmode) return setPlanMode(d.pmode);
+  if ((d.tday || d.madd) && st.brush && st.view === 'plan' && planMode() === 'month') return assignInMonth(st.brush, d.tday || d.madd);
   if (d.tday) { st.tday = st.tday === d.tday ? null : d.tday; render(); return $('#pmday')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
   if (b.id === 'tdclose') { st.tday = null; return render(); }
   if (d.madd) return addInMonth(d.madd);

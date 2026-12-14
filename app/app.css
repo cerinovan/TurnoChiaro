@@ -465,3 +465,11 @@ dialog label{display:grid;gap:4px;font-size:14px;font-weight:600}
   .pmgrid button.mk{display:block;flex-direction:row;font-size:14px;line-height:1.4;padding:6px 8px;margin:4px 0;font-weight:600}
   .pmgrid .mk b{order:0;font-weight:800}.pmgrid .mk .nm,.pmgrid .mk em{display:inline}.pmgrid .mk .in{display:none}
 }
+.pmgrid button.mk.dnd{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;cursor:grab}
+.mk.dragghost{position:fixed;left:0;top:0;z-index:60;pointer-events:none;margin:0;box-shadow:0 14px 34px rgb(20 20 60/.28);cursor:grabbing;font-size:13px;padding:3px 8px;display:block;width:auto}
+.mk.dragghost.trash{background:var(--redbg)!important;outline:2px solid var(--red);opacity:.9}
+.mk.dragghost.trash::after{content:"Rimuovi";position:absolute;top:-22px;left:0;background:var(--red);color:#fff;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px}
+.mk.dragging{opacity:.3}
+.dragmode .pmgrid td[data-mdcell]{outline:2px dashed #c7c2ff;outline-offset:-2px}
+.dragmode .pmgrid td[data-mdcell].over{outline:2px solid var(--brand);background:#eef0ff}
+.pmonth .palette{position:static}

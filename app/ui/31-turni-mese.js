@@ -23,8 +23,9 @@ function viewPlanMonth() {
   chk.weeks.forEach(x => x.issues.forEach(i => { const d = i.ref && i.ref.date; if (!d) return; const o = perDay[d] || (perDay[d] = { err: 0, gap: 0, warn: 0, items: [] }); if (i.level === 'bloccante') { if (E.isGap(i)) o.gap++; else o.err++; } else if (i.level === 'avviso') o.warn++; else return; o.items.push(i); }));
   const rows = []; for (let d = E.weekStartOf(m + '-01', 0); d <= last || E.dow(d) !== 0; d = E.addDays(d, 1)) { if (E.dow(d) === 0) rows.push([]); rows[rows.length - 1].push(d); }
   const dayShifts = d => { const k = wk(d); return k.plan ? k.plan.shifts.filter(x => x.date === d && live.has(x.storeId) && (!only || x.storeId === only.id)).sort((a, b) => a.start - b.start || a.end - b.end) : []; };
+  const canDrag = dndOn() && c.status === 'attiva' && !staff;
   const chip = (x, w) => { const [bg, dk] = pcol(x.empId), lk = lockedAt(c.plans[w], x.storeId, x.date), dim = hl && x.empId !== hl ? ' dim' : hl && x.empId === hl ? ' me' : '', sn = (c.stores.find(s => s.id === x.storeId) || {}).name || '';
-    return `<button type="button" class="mk${x.kind === 'extra' ? ' ex' : ''}${lk ? ' lk' : ''}${dim}" style="--pc:${bg};--pd:${dk}" data-edit="${esc(x.id)}" data-mwk="${w}" title="${esc(empLabel(c, x.empId) + ' · ' + E.fmtRange(x.start, x.end) + (sn ? ' · ' + sn : '') + (lk ? ' · pubblicato' : ''))}"${lk ? ' aria-label="' + esc(names[x.empId] + ' ' + E.fmtRange(x.start, x.end) + ', pubblicato') + '"' : ''}>${multi ? `<em>${esc((c.stores.find(s => s.id === x.storeId) || {}).code || '')}</em>` : ''}<b>${shortRange(x)}</b> <span class="nm">${esc(names[x.empId])}</span></button>`; };
+    return `<button type="button" class="mk${x.kind === 'extra' ? ' ex' : ''}${lk ? ' lk' : ''}${canDrag && !lk ? ' dnd' : ''}${dim}" style="--pc:${bg};--pd:${dk}" data-edit="${esc(x.id)}" data-mwk="${w}" title="${esc(empLabel(c, x.empId) + ' · ' + E.fmtRange(x.start, x.end) + (sn ? ' · ' + sn : '') + (lk ? ' · pubblicato' : ''))}"${lk ? ' aria-label="' + esc(names[x.empId] + ' ' + E.fmtRange(x.start, x.end) + ', pubblicato') + '"' : ''}>${multi ? `<em>${esc((c.stores.find(s => s.id === x.storeId) || {}).code || '')}</em>` : ''}<b>${shortRange(x)}</b> <span class="nm">${esc(names[x.empId])}</span></button>`; };
   const cell = d => {
     const k = wk(d), out = d.slice(0, 7) !== m, sh = dayShifts(d), st0 = perDay[d] || { err: 0, gap: 0, warn: 0 };
     const days = k.inp ? k.inp.stores.filter(s => !only || s.id === only.id).map(s => s.days[d]).filter(Boolean) : [];
@@ -42,11 +43,19 @@ function viewPlanMonth() {
       ${(perDay[sel] && perDay[sel].items.length) ? `<ul class="issues">${perDay[sel].items.map(i => issueItem(i, selK.w, selK.plan ? selK.plan.shifts : [])).join('')}</ul>` : '<p class="note" style="margin:6px 0">Nessun problema in questo giorno.</p>'}
       ${staff ? '' : `<div class="row"><button type="button" data-madd="${sel}">+ Aggiungi un turno</button></div>`}</section>` : '<p class="note noprint" style="margin:8px 0">Tocca un turno per modificarlo, «+» per aggiungerne uno, un giorno per vedere cosa manca. Il bordo rosso è un errore, il giallo ciò che resta da sistemare.</p>';
   const people = c.employees.filter(e => e.active !== false);
+  const hrs = {}; rows.flat().forEach(d => { if (d.startsWith(m + '-')) dayShifts(d).forEach(x => { hrs[x.empId] = (hrs[x.empId] || 0) + x.end - x.start; }); });
+  const palOrder = people.slice().sort((a, b) => ((only && a.baseStoreId !== only.id) - (only && b.baseStoreId !== only.id)) || (a.firstName + a.lastName).localeCompare(b.firstName + b.lastName));
+  const palChip = e => { const [bg, dk] = pcol(e.id), away = only && e.baseStoreId !== only.id, nm = (e.firstName + ' ' + (e.lastName || '')).trim();
+    return `<button type="button" class="chip pal${canDrag ? ' dnd' : ''}${away ? ' away' : ''}" data-pal="${esc(e.id)}" aria-pressed="${st.brush === e.id}" style="--pc:${bg};--pd:${dk}" aria-label="${esc(nm)}, ${(hrs[e.id] || 0) / 60} ore nel mese: ${st.brush === e.id ? 'smetti di assegnare' : 'assegna toccando i giorni'}"><span class="av">${esc(initials(nm))}</span><span>${esc(e.firstName)}<small class="num">${(hrs[e.id] || 0) / 60} h</small></span></button>`; };
+  const bp = st.brush && people.find(e => e.id === st.brush);
+  const palette = !staff && c.status === 'attiva' ? `<div class="card palette${bp ? ' on' : ''}" role="group" aria-label="Persone da assegnare"><div class="palrow">${palOrder.map(palChip).join('')}</div>
+      <p class="note palhint" aria-live="polite">${bp ? `<b>${esc(bp.firstName)}:</b> tocca un giorno (il numero o il +) per assegnarla alla prima casella scoperta. Tocca di nuovo il nome per smettere.` : `${dndOn() ? 'Trascina un nome su un giorno: va nella prima casella ancora scoperta. Trascina un turno su un altro giorno per spostarlo, fuori dal mese per toglierlo. ' : ''}Oppure tocca un nome e poi i giorni.`}</p></div>` : '';
   return `<div class="band toolbar"><div class="page"><div class="row">${planModeTabs()}
       <div class="week"><button id="mprev" aria-label="Mese precedente">‹</button><strong class="cap">${esc(title)}</strong><button id="mnext" aria-label="Mese successivo">›</button></div>
       ${stores.length > 1 ? `<select id="fstore" aria-label="Negozio"><option value="">Tutti i negozi</option>${stores.map(s => `<option value="${esc(s.id)}"${st.store === s.id ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}
-      <select id="hl" aria-label="Evidenzia una persona"><option value="">Evidenzia: nessuno</option>${people.map(e => `<option value="${esc(e.id)}"${st.hl === e.id ? ' selected' : ''}>${esc(empLabel(c, e.id))}</option>`).join('')}</select></div></div></div>
-  <section class="band pmonth" aria-label="Turni di ${esc(title)}"><div class="page">${grid}${detail}${pubPanel(m, scope)}</div></section>`;
+      <select id="hl" aria-label="Evidenzia una persona"><option value="">Evidenzia: nessuno</option>${people.map(e => `<option value="${esc(e.id)}"${st.hl === e.id ? ' selected' : ''}>${esc(empLabel(c, e.id))}</option>`).join('')}</select>
+      ${staff ? '' : `<label class="switch"><input type="checkbox" id="dnd" role="switch"${dndOn() ? ' checked' : ''}><span class="knob" aria-hidden="true"></span>Trascina i turni</label>`}</div></div></div>
+  <section class="band pmonth" aria-label="Turni di ${esc(title)}"><div class="page">${palette}${grid}${detail}${pubPanel(m, scope)}</div></section>`;
 }
 
 /** «+» su un giorno del mese: apre la scheda di un nuovo turno nel negozio scelto (o nel primo aperto quel giorno). */
@@ -58,4 +67,57 @@ function addInMonth(date) {
   const tp = c.templates.find(t => t.id === s.days[date].slots[0]) || c.templates.find(t => t.enabled);
   if (!tp) return toast('Non c\'è nessuna fascia: creala in Impostazioni.', null, true);
   openShift({ id: newId(), empId: (c.employees.find(x => x.active !== false) || {}).id, storeId: s.id, date, templateId: tp.id, start: tp.start, end: tp.end, kind: 'required', locked: true }, true);
+}
+
+/** Caselle richieste ancora scoperte in un giorno, nell'ordine in cui compaiono. */
+function uncoveredSlots(date) {
+  const c = co(), w = E.weekStartOf(date, 0), inp = E.resolveInput(c, w), sh = (c.plans[w] || { shifts: [] }).shifts, out = [];
+  inp.stores.filter(s => !st.store || s.id === st.store).forEach(s => { const d = s.days[date]; if (!d || !d.ranges.length) return;
+    d.reqs.forEach(r => { const n = sh.filter(x => x.storeId === s.id && x.date === date && x.templateId === r.templateId && x.kind !== 'extra').length; if (n < r.staff) out.push({ storeId: s.id, templateId: r.templateId }); }); });
+  return out;
+}
+/** Un nome trascinato (o toccato) su un giorno del mese: va nella prima casella scoperta in cui può stare. */
+function assignInMonth(empId, date) {
+  const c = co(), w = E.weekStartOf(date, 0), e = c.employees.find(x => x.id === empId); if (!e) return;
+  st.week = w; const inp = input(), nm = (e.firstName + ' ' + (e.lastName || '')).trim(), mine = (c.plans[w] || { shifts: [] }).shifts.filter(o => o.empId === empId && o.date === date);
+  const slots = uncoveredSlots(date), fit = slots.find(sl => { const tp = c.templates.find(t => t.id === sl.templateId); if (!tp) return false;
+    if (mine.some(o => o.start < tp.end && o.end > tp.start)) return false;
+    const av = E.employeeAvailability(e, w, date); if (av.absence) return false;
+    return av.ranges.some(([a, b]) => a <= tp.start && b >= tp.end); });
+  if (!fit) return toast(slots.length ? `${nm} non può coprire le caselle scoperte di ${longDate(date)} (già in turno, assente o non disponibile).` : `Nessuna casella scoperta ${longDate(date)}: per un turno in più usa il «+» del giorno.`, null, true);
+  addFromPalette(empId, fit.storeId, date, fit.templateId);
+}
+/** Un turno trascinato su un altro giorno del mese: stesso negozio e fascia; se la casella è già coperta le due persone si scambiano. */
+function moveInMonth(id, fw, toDate) {
+  const c = co(), tw = E.weekStartOf(toDate, 0); fw = fw || tw;
+  const ps0 = c.plans[fw], i0 = ps0 ? ps0.shifts.findIndex(s => s.id === id) : -1; if (i0 < 0) return;
+  const x0 = ps0.shifts[i0]; if (x0.date === toDate) return;
+  if (fw === tw) { st.week = fw; return moveShift(id, { dataset: { drop: `${x0.storeId}|${toDate}|${x0.templateId}` } }); }
+  // da una settimana a un'altra: lavora su due piani
+  const inpD = E.resolveInput(c, tw), s = inpD.stores.find(z => z.id === x0.storeId), day = s && s.days[toDate], tp = c.templates.find(t => t.id === x0.templateId);
+  if (!s || !day || !tp) return;
+  const pd0 = c.plans[tw] || (c.plans[tw] = { status: 'bozza', version: 1, shifts: [], versions: [] });
+  if (lockedAt(pd0, x0.storeId, toDate) || lockedAt(ps0, x0.storeId, x0.date)) return toast(`${longDate(toDate)} è già pubblicato: turno non spostato.`, null, true);
+  if (!day.ranges.length) return toast(`${s.name} è chiuso ${longDate(toDate)}: turno non spostato.`, null, true);
+  if (!day.slots.includes(x0.templateId)) return toast(`La fascia ${E.fmtRange(tp.start, tp.end)} è fuori dall'orario di ${s.name} ${longDate(toDate)}: turno non spostato.`, null, true);
+  const was = st.week; st.week = fw; const ps = editable(); st.week = tw; const pd = editable(); st.week = was;
+  const beforeS = ps.shifts.map(x => ({ ...x })), beforeD = pd.shifts.map(x => ({ ...x })), x = ps.shifts[i0];
+  const req = day.reqs.find(r => r.templateId === x0.templateId);
+  const occ = pd.shifts.filter(o => o.storeId === x0.storeId && o.date === toDate && o.templateId === x0.templateId && o.kind !== 'extra');
+  const busy = o => ps.shifts.some(z => z !== x && z.empId === o.empId && z.date === x.date && z.start < x.end && z.end > x.start);
+  const y = req && occ.length >= req.staff && x.kind !== 'extra' ? occ.filter(o => o.empId !== x.empId).sort((a, b) => busy(a) - busy(b))[0] : null;
+  const nmOf = eid => { const e = c.employees.find(z => z.id === eid); return e ? (e.firstName + ' ' + (e.lastName || '')).trim() : 'Turno'; };
+  let kind;
+  ps.shifts = ps.shifts.filter(z => z !== x);
+  if (y) { kind = y.kind; pd.shifts = pd.shifts.filter(z => z !== y); ps.shifts.push(Object.assign({}, y, { storeId: x.storeId, date: x.date, templateId: x.templateId, start: x.start, end: x.end, kind: x.kind, locked: true, forced: false })); }
+  else kind = req && occ.length < req.staff ? (tp.type === 'overlap' ? 'overlap' : 'required') : 'extra';
+  pd.shifts.push(Object.assign({}, x, { date: toDate, templateId: x0.templateId, start: tp.start, end: tp.end, kind, locked: true, forced: false }));
+  const who = new Set([x.empId, y && y.empId]);
+  const check = (w, p) => E.validate(E.resolveInput(c, w), p.shifts).filter(i => i.level === 'bloccante' && who.has(i.ref.empId) && /sovrapposizione|limite|target-superato|indisponibile|assenza|doppio-turno/.test(i.code));
+  const bad = check(fw, ps).concat(check(tw, pd)), dbl = bad.find(i => i.code === 'doppio-turno');
+  if (dbl) { ps.shifts = beforeS; pd.shifts = beforeD; render(); return toast(`Spostamento annullato: ${dbl.msg}${isAdmin() ? ' Per forzarlo apri la scheda del turno.' : ''}`, null, true); }
+  audit(y ? `Scambio con trascinamento nel mese — ${nmOf(x.empId)} a ${longDate(toDate)}, ${nmOf(y.empId)} a ${longDate(x.date)}` : `Spostato con trascinamento nel mese il turno di ${nmOf(x.empId)} a ${s.name}, ${toDate} ${E.fmtRange(tp.start, tp.end)}`);
+  render();
+  toast(y ? `Scambio: ${nmOf(x.empId)} → ${longDate(toDate)}; ${nmOf(y.empId)} → ${longDate(x.date)}` : `${nmOf(x.empId)} → ${longDate(toDate)}, ${E.fmtRange(tp.start, tp.end)}${kind === 'extra' ? ' (extra)' : ''}` + (bad.length ? '. Attenzione: ' + bad[0].msg : ''),
+    () => { ps.shifts = beforeS; pd.shifts = beforeD; audit('Annullato lo spostamento nel mese'); render(); say('Spostamento annullato'); }, bad.length > 0);
 }

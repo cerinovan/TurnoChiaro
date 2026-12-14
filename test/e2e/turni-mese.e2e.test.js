@@ -42,3 +42,65 @@ test('Turni, vista del mese (telefono): elenco giorno per giorno senza scorrimen
   await page.locator('.pmgrid td:not(.out) button.mk:not(.lk)').first().click(); await page.waitForSelector('#dlgT');
   assert.deepEqual(errors, []);
 });
+
+const drag = async (page, from, to) => {   // trascinamento con il mouse: parte dopo qualche pixel
+  const a = await from.boundingBox(), b = typeof to.x === 'number' ? to : await to.boundingBox();
+  await page.mouse.move(a.x + 12, a.y + a.height / 2); await page.mouse.down();
+  await page.mouse.move(a.x + 40, a.y + a.height / 2 + 12, { steps: 4 });
+  await page.mouse.move(b.x + (b.width || 0) / 2, b.y + (b.height || 0) / 2, { steps: 8 });
+  await page.mouse.up(); await page.waitForTimeout(250);
+};
+const cellOf = (page, date) => page.locator(`.pmgrid td[data-mdcell="${date}"]`);
+const chips = (page, date) => cellOf(page, date).locator('button.mk');
+
+test('Turni, vista del mese: trascinare un turno su un altro giorno (stessa settimana e altra settimana), scambio e annulla', async () => {
+  const { page, errors } = await demo(env, { size: { width: 1280, height: 1700 } });   // tutto il mese in vista: il test non scorre la pagina
+  await page.click('.pmodes [data-pmode=month]'); await page.waitForSelector('.pmgrid');
+  assert.ok(await page.locator('.pmgrid button.mk.dnd').count() > 0, 'le tessere delle bozze sono trascinabili');
+  assert.equal(await page.locator('.pmgrid button.mk.lk.dnd').count(), 0, 'quelle pubblicate no');
+  assert.ok(await page.locator('.palette .chip.pal').count() >= 5, 'la legenda delle persone c\'è');
+  // stessa settimana: 14/12 → 16/12 (stessa fascia: scambio con chi la copre)
+  const src = chips(page, '2026-12-14').first(), nm = (await src.locator('.nm').textContent()).trim(), before = await chips(page, '2026-12-16').count();
+  await drag(page, src, cellOf(page, '2026-12-16'));
+  assert.match(await text(page, '#toast'), new RegExp('Scambio|→'), 'spostamento o scambio con messaggio');
+  // annulla
+  if (await page.locator('#undo').count()) { await page.click('#undo'); await page.waitForTimeout(200); }
+  assert.equal(await chips(page, '2026-12-16').count(), before, 'annullato: stesse tessere');
+  // altra settimana: 15/12 → 22/12
+  const s2 = chips(page, '2026-12-15').first(), nm2 = (await s2.locator('.nm').textContent()).trim();
+  const b22 = await chips(page, '2026-12-22').count(), b15 = await chips(page, '2026-12-15').count();
+  await drag(page, s2, cellOf(page, '2026-12-22'));
+  assert.match(await text(page, '#toast'), /→/);
+  assert.equal(await chips(page, '2026-12-22').count(), b22 + 1, 'il turno è arrivato nell\'altra settimana');
+  assert.equal(await chips(page, '2026-12-15').count(), b15 - 1, 'e non è più dov\'era');
+  assert.ok((await chips(page, '2026-12-22').allTextContents()).some(t => t.includes(nm2.toUpperCase())));
+  await page.click('#undo'); await page.waitForTimeout(200);
+  assert.equal(await chips(page, '2026-12-22').count(), b22, 'annullato anche tra settimane');
+  assert.equal(await chips(page, '2026-12-15').count(), b15);
+  assert.deepEqual(errors, []);
+});
+
+test('Turni, vista del mese: togliere un turno trascinandolo fuori, e assegnare un nome dalla legenda', async () => {
+  const { page, errors } = await demo(env, { size: { width: 1280, height: 1700 } });
+  await page.click('.pmodes [data-pmode=month]'); await page.waitForSelector('.pmgrid');
+  // fuori dalla griglia = rimuovi
+  const c = chips(page, '2026-12-16').first(), n0 = await chips(page, '2026-12-16').count();
+  const bb = await page.locator('.toolbar').boundingBox();
+  await drag(page, c, { x: bb.x + 50, y: bb.y + 6, width: 0, height: 0 });
+  assert.equal(await chips(page, '2026-12-16').count(), n0 - 1, 'il turno trascinato fuori è stato tolto');
+  assert.match(await text(page, '#toast'), /rimosso/);
+  await page.click('#undo'); await page.waitForTimeout(150);
+  assert.equal(await chips(page, '2026-12-16').count(), n0);
+  // la legenda: un nome su un giorno con una casella scoperta (nelle settimane vuote tutte lo sono)
+  const pal = page.locator('.palette .chip.pal').first(), who = (await pal.locator('span').nth(1).textContent()).replace(/\d.*$/, '').trim();
+  const n1 = await chips(page, '2026-12-23').count();
+  await drag(page, pal, cellOf(page, '2026-12-23'));
+  assert.equal(await chips(page, '2026-12-23').count(), n1 + 1, 'il nome è andato nella prima casella scoperta');
+  // tocca il nome e poi i giorni: assegnazione a ripetizione
+  await page.waitForTimeout(500);   // il clic subito dopo un trascinamento viene ignorato apposta
+  await page.locator('.palette .chip.pal').nth(1).click(); await page.waitForTimeout(100);
+  assert.match(await text(page, '.palhint'), /tocca un giorno/i);
+  await page.locator('.pmgrid td[data-mdcell="2026-12-24"] [data-tday]').click(); await page.waitForTimeout(250);
+  await page.locator('.palette .chip.pal').nth(1).click();
+  assert.deepEqual(errors, []);
+});

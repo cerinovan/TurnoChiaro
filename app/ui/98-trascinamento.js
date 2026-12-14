@@ -15,20 +15,20 @@ function toast(msg, undo, bad) {
 }
 function dragStart(chip, x, y) {
   const r = chip.getBoundingClientRect(), g = chip.cloneNode(true);
-  g.classList.add('dragghost'); g.removeAttribute('data-edit'); g.removeAttribute('data-pal'); g.setAttribute('aria-hidden', 'true'); g.tabIndex = -1;
+  g.classList.add('dragghost'); g.removeAttribute('data-edit'); g.removeAttribute('data-pal'); g.removeAttribute('data-mwk'); g.setAttribute('aria-hidden', 'true'); g.tabIndex = -1;
   g.style.width = r.width + 'px';
-  Object.assign(drag, { active: true, id: chip.dataset.edit, pal: chip.dataset.pal || null, src: chip, ghost: g, dx: x - r.left, dy: y - r.top, target: null });
+  Object.assign(drag, { active: true, id: chip.dataset.edit, pal: chip.dataset.pal || null, wk: chip.dataset.mwk || null, src: chip, ghost: g, dx: x - r.left, dy: y - r.top, target: null });
   document.body.appendChild(g); chip.classList.add('dragging'); document.body.classList.add('dragmode');
   try { navigator.vibrate && navigator.vibrate(12); } catch { /* non supportato */ }
   dragMove(x, y);
 }
 function dropAt(x, y) {
   const el = document.elementFromPoint(x, y);
-  return el ? el.closest('[data-drop]') || el.closest('.days [data-day]') : null;
+  return el ? el.closest('[data-drop]') || el.closest('.days [data-day]') || el.closest('[data-mdcell]') : null;
 }
 function outsideCal(x, y) {
   const el = document.elementFromPoint(x, y);
-  return !el || !el.closest('.boardwrap .board, .agenda .card, .agenda .days, #toast');
+  return !el || !el.closest('.boardwrap .board, .agenda .card, .agenda .days, .pmgrid, #toast');
 }
 function dragMove(x, y) {
   drag.x = x; drag.y = y;
@@ -59,11 +59,12 @@ function dragEnd(cancel) {
   drag.active = false; drag.suppress = true; setTimeout(() => { drag.suppress = false; }, 400);
   drag.ghost.remove(); drag.src.classList.remove('dragging'); document.body.classList.remove('dragmode');
   const t = drag.target; if (t) t.classList.remove('over');
-  if (!cancel && t && drag.pal) {
+  if (!cancel && t && t.dataset.mdcell) { if (drag.pal) assignInMonth(drag.pal, t.dataset.mdcell); else moveInMonth(drag.id, drag.wk, t.dataset.mdcell); }
+  else if (!cancel && t && drag.pal) {
     if (t.dataset.drop) { const [sid, d, tid] = t.dataset.drop.split('|'); addFromPalette(drag.pal, sid, d, tid); }
     else { st.day = Number(t.dataset.day); render(); toast('Lascia il nome su una casella del giorno per assegnarlo.'); }
   } else if (!cancel && t) moveShift(drag.id, t);
-  else if (!cancel && drag.trash && !drag.pal) removeShifts([drag.id], 'trascinato fuori dal calendario');
+  else if (!cancel && drag.trash && !drag.pal) { if (drag.wk) st.week = drag.wk; removeShifts([drag.id], 'trascinato fuori dal calendario'); }
   else if (cancel) say('Spostamento annullato');
   drag.trash = false;
 }
@@ -211,7 +212,7 @@ function moveShift(id, t) {
 // mouse (e penna): il trascinamento parte dopo qualche pixel di movimento
 $('#main').addEventListener('pointerdown', e => {
   if (e.pointerType === 'touch' || e.button !== 0) return;
-  const chip = e.target.closest('.chip');
+  const chip = e.target.closest('.chip, .pmgrid button.mk');
   if (dragReady(chip)) Object.assign(drag, { pending: chip, x0: e.clientX, y0: e.clientY });
 });
 addEventListener('pointermove', e => {
@@ -222,7 +223,7 @@ addEventListener('pointermove', e => {
 addEventListener('pointerup', e => { if (e.pointerType !== 'touch') dragEnd(false); });
 // dita: pressione lunga (mezzo secondo) senza muoversi, così lo scorrimento della pagina resta normale
 $('#main').addEventListener('touchstart', e => {
-  const chip = e.target.closest('.chip');
+  const chip = e.target.closest('.chip, .pmgrid button.mk');
   if (e.touches.length !== 1 || !dragReady(chip)) return;
   const t = e.touches[0];
   Object.assign(drag, { pending: chip, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY });
@@ -238,7 +239,7 @@ addEventListener('touchend', () => dragEnd(false));
 addEventListener('touchcancel', () => dragEnd(true));
 addEventListener('keydown', e => { if (e.key === 'Escape' && drag.active) dragEnd(true); else if (e.key === 'Escape' && st.brush && !$('#dlg').open) { st.brush = null; render(); say('Assegnazione a ripetizione terminata'); } });
 addEventListener('click', e => { if (drag.suppress && e.target.closest && e.target.closest('#main')) { e.preventDefault(); e.stopPropagation(); } drag.suppress = false; }, true);
-$('#main').addEventListener('contextmenu', e => { if (dndOn() && e.target.closest('.chip')) e.preventDefault(); });
+$('#main').addEventListener('contextmenu', e => { if (dndOn() && e.target.closest('.chip, .pmgrid button.mk')) e.preventDefault(); });
 
 $('#main').addEventListener('change', e => {
   const t = e.target, d = t.dataset, c = co();
